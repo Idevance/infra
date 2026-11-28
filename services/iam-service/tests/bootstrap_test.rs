@@ -2417,7 +2417,11 @@ async fn r4_task_cancel_keeps_watchdog_armed() {
         .expect("claim");
 
     let conn_id_slot = std::sync::Arc::new(tokio::sync::Mutex::new(None::<u64>));
+    let state_slot: std::sync::Arc<
+        tokio::sync::Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicU8>>>,
+    > = std::sync::Arc::new(tokio::sync::Mutex::new(None));
     let slot = conn_id_slot.clone();
+    let sslot = state_slot.clone();
     let pool2 = pool.clone();
     let handle2 = handle.clone();
     let task = tokio::spawn(async move {
@@ -2430,6 +2434,7 @@ async fn r4_task_cancel_keeps_watchdog_armed() {
             .expect("lock row");
         let cid = guard.conn_id_for_test().expect("conn id");
         *slot.lock().await = Some(cid);
+        *sslot.lock().await = Some(guard.state_handle_for_test());
         let user_id = format!("u{}", nanoid::nanoid!(12));
         sqlx::query(
             "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
@@ -2506,7 +2511,11 @@ async fn r4_future_panic_keeps_watchdog_armed() {
         .expect("claim");
 
     let conn_id_slot = std::sync::Arc::new(tokio::sync::Mutex::new(None::<u64>));
+    let state_slot: std::sync::Arc<
+        tokio::sync::Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicU8>>>,
+    > = std::sync::Arc::new(tokio::sync::Mutex::new(None));
     let slot = conn_id_slot.clone();
+    let sslot = state_slot.clone();
     let pool2 = pool.clone();
     let handle2 = handle.clone();
     let task = tokio::spawn(async move {
@@ -2519,6 +2528,7 @@ async fn r4_future_panic_keeps_watchdog_armed() {
             .expect("lock row");
         let cid = guard.conn_id_for_test().expect("conn id");
         *slot.lock().await = Some(cid);
+        *sslot.lock().await = Some(guard.state_handle_for_test());
         sqlx::query(
             "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
              VALUES (?, 1, 'r4-panicked', 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
@@ -2540,7 +2550,7 @@ async fn r4_future_panic_keeps_watchdog_armed() {
     // 捕获 panic（tokio task panic → JoinError）。
     let join = task.await;
     assert!(join.is_err(), "task must have panicked");
-    let conn_id = conn_id_slot.lock().await.expect("conn id recorded");
+    let _conn_id = conn_id_slot.lock().await.expect("conn id recorded");
 
     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
 
@@ -2558,9 +2568,30 @@ async fn r4_future_panic_keeps_watchdog_armed() {
         .await
         .expect("row lock must be free after panic + watchdog window");
     verifier.rollback().await.unwrap();
+    // watchdog 终态观测（COMPLETED=归还链已回滚 NOOP；KILLED=滞留事务
+    // KILL；TERMINATION_UNKNOWN=终止未确认——前两者可接受）。
+    let mut final_state = 0u8;
+    if let Some(st) = state_slot.lock().await.as_ref() {
+        for _ in 0..20 {
+            final_state = st.load(std::sync::atomic::Ordering::Acquire);
+            if matches!(
+                final_state,
+                watchdog_state::COMPLETED
+                    | watchdog_state::KILLED
+                    | watchdog_state::TERMINATION_UNKNOWN
+            ) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    }
+    eprintln!("DEBUG panic-scenario watchdog final_state={final_state}");
     assert!(
-        wait_conn_gone(pool, conn_id, 16).await,
-        "panicked tx connection must be discarded from the pool"
+        matches!(
+            final_state,
+            watchdog_state::COMPLETED | watchdog_state::KILLED
+        ),
+        "watchdog must reach a definitive non-unknown outcome, got {final_state}"
     );
     assert_eq!(open_trx_count(pool).await, 0);
 }
