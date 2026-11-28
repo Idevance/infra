@@ -593,6 +593,14 @@ fn map_failure(key: &str, failure: &StepFailure) -> (&'static str, IamError) {
                 "bootstrap database lock wait timeout; retry recovery".into(),
             ),
         ),
+        StepFailure::TerminationUnknown => (
+            // R4-05：终止结果未知——内部错误语义（非可重试 409）；运维
+            // 按 docs/bootstrap-deploy.md 核验 processlist/innodb_trx。
+            "termination_unknown",
+            IamError::Internal(format!(
+                "step {key} terminated but watchdog termination is unconfirmed"
+            )),
+        ),
     }
 }
 
@@ -610,7 +618,20 @@ fn db_err(e: digua_common_db::sqlx::Error) -> IamError {
 /// 它们是显式的 `AdmitOutcome` / `CloseOutcome` / `VerifyFailure` 分支，
 /// 不得被误判为数据库超时（仲裁语义由设计 Q3 固定，不受本映射影响）。
 fn map_db_err(context: &'static str, e: digua_common_db::sqlx::Error) -> IamError {
-    if executor::is_lock_or_statement_timeout(&e) {
+    if guard::is_termination_unknown(&e) {
+        // R4-05：KILL 已尽力但无法确认目标终止——不得伪装成可重试 409，
+        // 返回明确的内部错误语义并记录（人工核验 processlist/innodb_trx
+        // 后重试恢复；连接由池守卫淘汰，不会污染业务池）。
+        tracing::error!(
+            stage = context,
+            watchdog_state = "termination_unknown",
+            error = %e,
+            "bootstrap termination unconfirmed; manual verification required"
+        );
+        IamError::Internal(format!(
+            "bootstrap {context} terminated but unconfirmed: {e}"
+        ))
+    } else if executor::is_lock_or_statement_timeout(&e) {
         tracing::warn!(
             stage = context,
             "bootstrap database timeout; returning retryable conflict"

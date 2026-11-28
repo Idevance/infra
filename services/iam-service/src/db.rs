@@ -74,6 +74,14 @@ const V012_MARKER_TABLE: &str = "iam_migration_v012_applied";
 pub async fn connect(config: &DatabaseConfig) -> anyhow::Result<DbPool> {
     // 按URL判方言建池（PG 分支由 `init_pool_with` 锁定会话时区为 UTC）。
     let pool = digua_common_db::init_pool_with(&config.url, config.max_connections).await?;
+    // R4-02：MySQL watchdog 独立管理通道（KILL CONNECTION / 终止确认）。
+    // 与业务池隔离；同一数据库 URL/凭据；未初始化时 Bootstrap 事务会
+    // fail-fast（见 guard::BoundedTx::begin）。PG/SQLite URL 上是 no-op。
+    if config.url.starts_with("mysql") || config.url.starts_with("mariadb") {
+        crate::service::bootstrap::guard::init_mgmt_pool(&config.url)
+            .await
+            .map_err(|e| anyhow::anyhow!("bootstrap mgmt pool init failed: {e}"))?;
+    }
     ensure_schema(&pool).await?;
     Ok(pool)
 }

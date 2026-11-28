@@ -222,19 +222,39 @@ pub fn is_lock_or_statement_timeout(e: &Error) -> bool {
 }
 
 /// 在有界短事务中执行语句块（R2-02：claim / 续租 / fencing 写入等池级
-/// 单语句路径统一走这里；R3-01+02 起经由 [`super::guard::BoundedTx`]）。
+/// 单语句路径统一走这里；R3-01+02 起经由 [`super::guard::BoundedTx`]；
+/// R4 起 watchdog 生命周期独立于业务 Future，终止经独立管理通道）。
 ///
 /// 语义：BEGIN → `apply_bounded_timeouts`（锁前生效）→ watchdog 总时长
-/// 上限（MySQL，数据库端 `KILL CONNECTION` 强制）→ `$body`（`$tx` 为
-/// `&mut Transaction`）→ 成功：restore 会话变量（失败禁止提交并淘汰
-/// 连接）→ COMMIT；失败：显式 ROLLBACK + restore（失败淘汰）→ 业务错误
-/// 向上传播（watchdog 已 KILL 时替换为可重试超时标记；**无部分提交**）。
+/// 上限（MySQL，独立管理通道 `KILL CONNECTION` + 双重终止确认强制）→
+/// `$body`（`$tx` 为 `&mut Transaction`）→ 收尾经状态机仲裁：业务方
+/// `CAS(RUNNING→COMMITTING|ROLLING_BACK)` 赢得收尾权才 restore+提交/
+/// 回滚；watchdog 赢得终止权时禁止提交，按其终态返回（KILLED → 可重试
+/// 409；TERMINATION_UNKNOWN → 内部错误标记）。**无部分提交**。
+///
+/// 三参数形式携带 request_id / epoch（watchdog 结构化日志上下文）。
 ///
 /// **body 内禁止 `return`**：宏展开位于外层函数体内，`return` 会从外层
 /// 函数直接返回，绕过守卫收尾（restore/commit）——连接带着临时会话
 /// 变量回池，由 `after_release` 兜底丢弃（池连接白白消耗）。失败分支
 /// 一律用表达式（`Ok(None)` / `Err(..)`）而非 `return`。
 macro_rules! bounded_exec {
+    ($pool:expr, $req:expr, $ep:expr, |$tx:ident| $body:block) => {{
+        match super::guard::BoundedTx::begin($pool).await {
+            Ok(mut __guard) => {
+                __guard.set_watchdog_context($req, $ep);
+                let __r = {
+                    let $tx = &mut *__guard;
+                    $body
+                };
+                match __r {
+                    Ok(v) => __guard.commit().await.map(|_| v),
+                    Err(e) => __guard.rollback_with(e).await,
+                }
+            }
+            Err(__e) => Err(__e),
+        }
+    }};
     ($pool:expr, |$tx:ident| $body:block) => {{
         match super::guard::BoundedTx::begin($pool).await {
             Ok(mut __guard) => {
@@ -411,7 +431,7 @@ pub async fn claim_execution(
 ) -> Result<Option<ExecutionHandle>, Error> {
     // 有界短事务（R2-02）：锁等待受 lock_timeout 约束；UPDATE 与 epoch
     // 读回在同一事务内（claim 成功后同 owner 读取不会看到别的 claimer）。
-    bounded_exec!(pool, |tx| {
+    bounded_exec!(pool, request_id, -1, |tx| {
         let now = tx_now(tx).await?;
         let lease_end = now + Duration::seconds(LEASE_SECS);
         let n = db_tx_execute!(
@@ -455,7 +475,7 @@ pub async fn claim_execution(
 /// 续租（owner+epoch 条件更新；返回 false = 执行权已丢失）。
 /// 有界短事务（R2-02）。
 pub async fn renew_lease(pool: &DbPool, handle: &ExecutionHandle) -> Result<bool, Error> {
-    bounded_exec!(pool, |tx| {
+    bounded_exec!(pool, handle.request_id, handle.epoch, |tx| {
         let now = tx_now(tx).await?;
         let lease_end = now + Duration::seconds(LEASE_SECS);
         let n = db_tx_execute!(
@@ -482,7 +502,7 @@ pub async fn persist_step_progress(
     now: DateTime<Utc>,
 ) -> Result<bool, Error> {
     // 有界短事务（R2-02）。
-    bounded_exec!(pool, |tx| {
+    bounded_exec!(pool, handle.request_id, handle.epoch, |tx| {
         let n = db_tx_execute!(
             tx,
             "UPDATE iam_bootstrap_init_requests SET steps = ?, status = 'running', last_error = NULL, updated_at = ? \
@@ -509,7 +529,7 @@ pub async fn mark_step_failed(
 ) -> Result<bool, Error> {
     let summary = truncate_summary(error_summary);
     // 有界短事务（R2-02）。
-    bounded_exec!(pool, |tx| {
+    bounded_exec!(pool, handle.request_id, handle.epoch, |tx| {
         let n = db_tx_execute!(
             tx,
             "UPDATE iam_bootstrap_init_requests \
@@ -536,7 +556,7 @@ pub async fn mark_completed(
     now: DateTime<Utc>,
 ) -> Result<bool, Error> {
     // 有界短事务（R2-02）：completed 唯一入口同样有界，超时不误标完成。
-    bounded_exec!(pool, |tx| {
+    bounded_exec!(pool, handle.request_id, handle.epoch, |tx| {
         let n = db_tx_execute!(
             tx,
             "UPDATE iam_bootstrap_init_requests \

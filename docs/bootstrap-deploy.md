@@ -151,35 +151,81 @@ ensure-grants 幂等且无冲突 → 禁用行以 conflict 上报且不被覆盖
    owner/epoch fencing 拒绝；
 6. 超时必须回滚，不能通过延长租约替代数据库事务超时。
 
-### 9.4 MySQL 事务总时长上限与连接生命周期（R3 补充）
+### 9.4 MySQL 事务总时长上限、watchdog 状态机与独立终止通道
+   （R3 引入 / R4 重设计）
 
 **事务总时长由数据库端强制，不依赖客户端超时**：
 
 - `guard::BoundedTx`（所有 Bootstrap 事务的统一生命周期守卫）在 `BEGIN`
-  后武装 watchdog（15s，远小于 90s 租约）；到期仍未收尾时，从**另一条**
-  池连接发送 `KILL CONNECTION <victim>`——MySQL 服务器端终止执行中的
+  后武装 watchdog（15s，远小于 90s 租约）；到期仍未收尾时，经**独立管理
+  通道**发送 `KILL CONNECTION <victim>`——MySQL 服务器端终止执行中的
   语句、回滚整个事务、释放行锁（真机实证：`innodb_trx` 清空、锁立即可
   获取、客户端收到连接断开）。
-- 客户端收到的断连错误由 watchdog 的 `killed` 标记归因为总时长超限
-  （可重试 409）。disarm 与 KILL 之间的毫秒级竞态（deadline 恰撞
-  COMMIT 阶段）下提交结果未知——**不假定回滚也不假定提交**：上层返回
-  可重试 409，重试经幂等恢复协议（Check-first + 唯一约束 + admin 认领
-  单值列）对权威数据库状态裁决。
 - MySQL `SET_VAR` 优化器 hint 对 `innodb_lock_wait_timeout` **无效**
   （真机实证：hint 下锁等待仍为会话默认值），会话级 SET 不可避免——
   因此有下述连接生命周期管理。
 
-**连接生命周期**（`acquire → BEGIN → SET → 业务 → restore → COMMIT/
-ROLLBACK → release`，全部由 `BoundedTx` 集中管理）：
+**watchdog 生命周期状态机（R4-01）——终止权经 `AtomicU8` CAS 仲裁**：
+
+```text
+RUNNING ──业务 CAS──▶ COMMITTING ──restore+COMMIT──▶ COMPLETED
+RUNNING ──业务 CAS──▶ ROLLING_BACK ──ROLLBACK──────▶ COMPLETED
+RUNNING ──watchdog CAS──▶ TIMED_OUT ──KILL+双确认──▶ KILLED
+                    │                            └─无法确认─▶ TERMINATION_UNKNOWN
+RUNNING ──Drop(未收尾)──▶ ABANDONED ──watchdog CAS──▶ TIMED_OUT ─▶ …
+```
+
+- **谁先 CAS 成功谁拥有终止权**：业务收尾必须先
+  `CAS(RUNNING → COMMITTING|ROLLING_BACK)`——失败即 watchdog 已取得
+  终止权，**禁止 COMMIT**，等待其终态并按结论返回（KILLED → 可重试
+  409；TERMINATION_UNKNOWN → 内部错误语义，不伪装成功）。watchdog
+  醒来 CAS 失败即业务已收尾 → 直接退出不 KILL。
+- **Drop 不取消 watchdog**（R4-01/P1-01）：显式收尾赢得 CAS 后才
+  abort（职责已解除）；未收尾的 Drop 只置 ABANDONED，watchdog 保持
+  武装——deadline 后继续负责数据库端终止。ABANDONED 目标 KILL 前经
+  `innodb_trx` 滞留事务校验：归还链已完成回滚（事务行消失）则 NOOP
+  不杀（防误杀复用连接）；仍有滞留事务则必然是滞留事务持有者，KILL
+  安全。
+- watchdog 由**独立于业务 Future 的 Tokio task** 持有：task 取消 /
+  panic 只影响事务句柄，终止保障仍在（B/C 用例真机验证）。
+
+**独立管理通道（R4-02）**：KILL 与终止确认**不经业务连接池**——
+`guard::init_mgmt_pool` 建立独立管理池（同一数据库 URL/凭据，
+max=min=1、acquire 超时 3s、断线由池自动有限重建）；服务启动时接线
+（`db::connect`），未初始化时 MySQL 侧 Bootstrap 事务 fail-fast。
+KILL 执行限时 3s、最多 3 轮；每轮后 **processlist + innodb_trx 双重
+确认**目标终止；**KILL 失败/超时绝不当成功**——无法确认置
+TERMINATION_UNKNOWN（内部错误语义 + 结构化日志；目标连接已带未
+restore 的会话值，池 `after_release` 基线守卫丢弃，绝不复用）。
+`information_schema` 表（processlist/innodb_trx）在 sqlx binary
+prepare 下带参解析失败（ER 1054）——查询以数值 conn_id 内联（无注入
+面，源自 CONNECTION_ID()）。
+
+**最小权限（部署要求）**：管理通道账号（与业务同一凭据，不引入第二套
+秘密）需要 `GRANT CONNECTION_ADMIN ON *.* TO '<db_user>'@'<host>'`
+（MySQL 8.0 最小授权）才能 KILL 其他连接；缺权限时 KILL 报 ER 1095 →
+不伪装成功 → TERMINATION_UNKNOWN（真机测试覆盖）。SQL 客户端若走
+非 TLS 的 caching_sha2 首次全量认证需 RSA 交换——部署侧可配置
+`ssl-mode=REQUIRED` 规避（管理通道与应用同 URL）。
+
+**连接生命周期**（全部由 `BoundedTx` 集中管理）：
 
 1. 正常路径：COMMIT 前先 `SET innodb_lock_wait_timeout = DEFAULT`（恢复
-   失败 → 禁止提交，并淘汰连接——见下）；
-2. 失败路径：ROLLBACK + restore；restore 失败（连接异常/注入）→ 守卫
-   从池内另一连接 `KILL CONNECTION <自身>` 淘汰该连接，业务事务不提交；
-3. 早退路径（`?` 传播 / 任务取消）：`Transaction::drop` 排队 ROLLBACK，
-   连接归还时由 sqlx 的 on-release ping flush 到服务器（事务保证回滚）；
-   会话变量残留由连接池 `after_release` 回调（`init_pool_with` 第二道
-   防线）检测——偏离池基线即 `Err` → sqlx `close_hard()` 丢弃，污染连接
-   不进入空闲队列；
+   失败 → 禁止提交 + 管理通道 KILL 淘汰并确认，失败 →
+   TERMINATION_UNKNOWN）；
+2. 失败路径：ROLLBACK + restore；restore 失败 → 管理通道 KILL 自身
+   连接并确认终止；
+3. 早退路径（`?` / 取消 / panic）：`Transaction::drop` 排队 ROLLBACK，
+   归还链 flush 送达（`close_hard` 的 flush 亦会送达排队 ROLLBACK）；
+   归还链 flush 被服务器长语句卡住时，watchdog 滞留事务检测
+   `innodb_trx` → KILL 确定性终止；会话变量残留由池 `after_release`
+   基线守卫丢弃（drifted 连接绝不进入空闲队列）；
 4. 宏（`bounded_exec!`）body 内禁止 `return`（会绕过守卫收尾从外层函数
    直接返回）；失败分支一律用表达式。
+
+**错误映射（R4-05）**：正常锁等待/语句超时/watchdog 确认终止 →
+可重试 409；KILL 已尽力但无法确认终止 → **内部错误语义（500）**
+（`StepFailure::TerminationUnknown` → `Internal`，绝不伪装成可重试
+成功）；普通数据库故障 → 500；Token Service 不可用 → 502。结构化
+日志含 request_id / epoch / connection_id / deadline / watchdog
+state / termination attempt / result / confirmation（无任何秘密）。

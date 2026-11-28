@@ -51,6 +51,9 @@ pub enum StepFailure {
     /// 状态未污染；调用方直接返回 409，不写入 failed 状态，用户再次访问
     /// 同一 Bootstrap URL 即可恢复。
     Timeout,
+    /// watchdog 终止动作已尽力但无法确认目标终止（R4-02/05）：内部错误
+    /// 语义——不伪装成可重试成功；连接由池守卫淘汰，等待人工核验。
+    TerminationUnknown,
 }
 
 impl StepFailure {
@@ -192,6 +195,9 @@ impl From<StepFailure> for AdminTxOutcome {
             StepFailure::Failed(c) => AdminTxOutcome::Failed(c),
             StepFailure::Dependency(c) => AdminTxOutcome::Failed(c),
             StepFailure::Timeout => AdminTxOutcome::Timeout,
+            // 终止未知不能走"业务失败回滚"路径——它只在收尾（commit）
+            // 阶段产生，此处不会出现；防御性按 Failed 分类。
+            StepFailure::TerminationUnknown => AdminTxOutcome::Failed("termination unknown"),
         }
     }
 }
@@ -208,7 +214,12 @@ async fn finish_admin_tx(
         AdminTxOutcome::Done(user_id) => match guard.commit().await {
             Ok(()) => Ok(user_id),
             Err(e) => {
-                if super::guard::is_tx_total_timeout(&e) {
+                if super::guard::is_termination_unknown(&e) {
+                    // KILL 已尽力但无法确认目标终止（R4-02/05）：不得
+                    // 伪装成可重试成功——内部错误语义，人工核验。
+                    tracing::error!(stage = "business_tx", "bootstrap termination unconfirmed");
+                    Err(StepFailure::TerminationUnknown)
+                } else if super::guard::is_tx_total_timeout(&e) {
                     // watchdog 总时长超限 / 恢复失败淘汰：事务已终止、
                     // 状态未污染、连接已淘汰 → 可重试（幂等恢复裁决，
                     // 不假定回滚也不假定提交）。
@@ -289,6 +300,7 @@ pub async fn run_first_admin_user(
             let mut guard = super::guard::BoundedTx::begin(&state.db)
                 .await
                 .map_err(|_| StepFailure::Failed("admin tx begin failed"))?;
+            guard.set_watchdog_context(handle.request_id, handle.epoch);
             let outcome = first_admin_mysql(
                 &mut MysqlStmtTx(&mut guard),
                 state,
@@ -309,6 +321,7 @@ pub async fn run_first_admin_user(
             let mut guard = super::guard::BoundedTx::begin(&state.db)
                 .await
                 .map_err(|_| StepFailure::Failed("admin tx begin failed"))?;
+            guard.set_watchdog_context(handle.request_id, handle.epoch);
             let outcome = first_admin_pg(
                 &mut PgStmtTx(&mut guard),
                 state,
@@ -640,6 +653,7 @@ async fn bind_admin_role(
             let mut guard = super::guard::BoundedTx::begin(&state.db)
                 .await
                 .map_err(|_| StepFailure::Failed("binding tx begin failed"))?;
+            guard.set_watchdog_context(handle.request_id, handle.epoch);
             let outcome = binding_body(&mut MysqlStmtTx(&mut guard), state, handle, role_id).await;
             finish_admin_tx(guard, outcome).await.map(|_| ())
         }
@@ -649,6 +663,7 @@ async fn bind_admin_role(
             let mut guard = super::guard::BoundedTx::begin(&state.db)
                 .await
                 .map_err(|_| StepFailure::Failed("binding tx begin failed"))?;
+            guard.set_watchdog_context(handle.request_id, handle.epoch);
             let outcome = binding_body(&mut PgStmtTx(&mut guard), state, handle, role_id).await;
             finish_admin_tx(guard, outcome).await.map(|_| ())
         }
