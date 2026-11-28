@@ -196,33 +196,42 @@ impl From<StepFailure> for AdminTxOutcome {
     }
 }
 
-/// 事务收尾：Conflict/Failed 显式回滚，Done 提交（drop 兜底回滚仍在）。
+/// 事务收尾（R3-01）：生命周期守卫统一处理——Done 先 restore 会话变量
+/// （失败禁止提交并淘汰连接，映射可重试 Timeout），再提交；Conflict/
+/// Failed/Timeout 显式回滚（restore 失败同样淘汰连接）。早退路径由守卫
+/// Drop 兜底（rollback + restore + 失败淘汰）。
 async fn finish_admin_tx(
-    mut tx: digua_common_db::Transaction<'_>,
+    guard: super::guard::BoundedTx<'_>,
     outcome: AdminTxOutcome,
 ) -> Result<String, StepFailure> {
-    // R2-01：MySQL 会话超时变量在事务结束前还原（PG 为 no-op）。
-    if let Err(e) = executor::restore_session_timeouts(&mut tx).await {
-        tracing::error!(error = %e, "bootstrap restore session timeouts failed before finish");
-    }
     match outcome {
-        AdminTxOutcome::Done(user_id) => match tx.commit().await {
+        AdminTxOutcome::Done(user_id) => match guard.commit().await {
             Ok(()) => Ok(user_id),
             Err(e) => {
-                tracing::error!(error = %e, "bootstrap business tx commit failed");
-                Err(StepFailure::Failed("business tx commit failed"))
+                if super::guard::is_tx_total_timeout(&e) {
+                    // watchdog 总时长超限 / 恢复失败淘汰：事务已终止、
+                    // 状态未污染、连接已淘汰 → 可重试（幂等恢复裁决，
+                    // 不假定回滚也不假定提交）。
+                    tracing::warn!(
+                        "bootstrap business tx terminated by watchdog or restore failure"
+                    );
+                    Err(StepFailure::Timeout)
+                } else {
+                    tracing::error!(error = %e, "bootstrap business tx commit failed");
+                    Err(StepFailure::Failed("business tx commit failed"))
+                }
             }
         },
         AdminTxOutcome::Conflict(msg) => {
-            let _ = tx.rollback().await;
+            guard.rollback_quiet().await;
             Err(StepFailure::Conflict(msg))
         }
         AdminTxOutcome::Failed(code) => {
-            let _ = tx.rollback().await;
+            guard.rollback_quiet().await;
             Err(StepFailure::Failed(code))
         }
         AdminTxOutcome::Timeout => {
-            let _ = tx.rollback().await;
+            guard.rollback_quiet().await;
             Err(StepFailure::Timeout)
         }
     }
@@ -274,14 +283,14 @@ pub async fn run_first_admin_user(
 
     match &state.db {
         #[cfg(feature = "mysql")]
-        digua_common_db::DbPool::Mysql(p) => {
-            let sqlx_tx = p
-                .begin()
+        digua_common_db::DbPool::Mysql(_) => {
+            // R3-01+02：生命周期守卫（锁前超时 / watchdog 总时长上限 /
+            // restore 成功才提交 / 恢复失败淘汰连接 / Drop 兜底）。
+            let mut guard = super::guard::BoundedTx::begin(&state.db)
                 .await
                 .map_err(|_| StepFailure::Failed("admin tx begin failed"))?;
-            let mut tx = digua_common_db::Transaction::Mysql(sqlx_tx);
             let outcome = first_admin_mysql(
-                &mut MysqlStmtTx(&mut tx),
+                &mut MysqlStmtTx(&mut guard),
                 state,
                 handle,
                 creds,
@@ -290,19 +299,18 @@ pub async fn run_first_admin_user(
                 &nickname,
             )
             .await;
-            finish_admin_tx(tx, outcome)
+            finish_admin_tx(guard, outcome)
                 .await
                 .map(|user_id| FirstAdminOutcome { user_id })
         }
         #[cfg(feature = "postgres")]
-        digua_common_db::DbPool::Postgres(p) => {
-            let sqlx_tx = p
-                .begin()
+        digua_common_db::DbPool::Postgres(_) => {
+            // 同上（PG：SET LOCAL 事务级自动失效，守卫为直通）。
+            let mut guard = super::guard::BoundedTx::begin(&state.db)
                 .await
                 .map_err(|_| StepFailure::Failed("admin tx begin failed"))?;
-            let mut tx = digua_common_db::Transaction::Postgres(sqlx_tx);
             let outcome = first_admin_pg(
-                &mut PgStmtTx(&mut tx),
+                &mut PgStmtTx(&mut guard),
                 state,
                 handle,
                 creds,
@@ -311,7 +319,7 @@ pub async fn run_first_admin_user(
                 &nickname,
             )
             .await;
-            finish_admin_tx(tx, outcome)
+            finish_admin_tx(guard, outcome)
                 .await
                 .map(|user_id| FirstAdminOutcome { user_id })
         }
@@ -626,32 +634,23 @@ async fn bind_admin_role(
 ) -> Result<(), StepFailure> {
     match &state.db {
         #[cfg(feature = "mysql")]
-        digua_common_db::DbPool::Mysql(p) => {
-            let sqlx_tx = p
-                .begin()
+        digua_common_db::DbPool::Mysql(_) => {
+            // R3-01+02：生命周期守卫（业务行锁 FOR UPDATE 之前已由守卫
+            // 设置有界超时；watchdog 强制总时长上限）。
+            let mut guard = super::guard::BoundedTx::begin(&state.db)
                 .await
                 .map_err(|_| StepFailure::Failed("binding tx begin failed"))?;
-            let mut tx = digua_common_db::Transaction::Mysql(sqlx_tx);
-            // R2-01：业务行锁（FOR UPDATE）之前设置有界超时。
-            executor::apply_bounded_timeouts(&mut tx)
-                .await
-                .map_err(|_| StepFailure::Failed("apply timeouts failed"))?;
-            let outcome = binding_body(&mut MysqlStmtTx(&mut tx), state, handle, role_id).await;
-            finish_admin_tx(tx, outcome).await.map(|_| ())
+            let outcome = binding_body(&mut MysqlStmtTx(&mut guard), state, handle, role_id).await;
+            finish_admin_tx(guard, outcome).await.map(|_| ())
         }
         #[cfg(feature = "postgres")]
-        digua_common_db::DbPool::Postgres(p) => {
-            let sqlx_tx = p
-                .begin()
+        digua_common_db::DbPool::Postgres(_) => {
+            // 同上（PG：SET LOCAL 事务级自动失效，守卫为直通）。
+            let mut guard = super::guard::BoundedTx::begin(&state.db)
                 .await
                 .map_err(|_| StepFailure::Failed("binding tx begin failed"))?;
-            let mut tx = digua_common_db::Transaction::Postgres(sqlx_tx);
-            // R2-01：业务行锁（FOR UPDATE）之前设置有界超时（SET LOCAL）。
-            executor::apply_bounded_timeouts(&mut tx)
-                .await
-                .map_err(|_| StepFailure::Failed("apply timeouts failed"))?;
-            let outcome = binding_body(&mut PgStmtTx(&mut tx), state, handle, role_id).await;
-            finish_admin_tx(tx, outcome).await.map(|_| ())
+            let outcome = binding_body(&mut PgStmtTx(&mut guard), state, handle, role_id).await;
+            finish_admin_tx(guard, outcome).await.map(|_| ())
         }
         #[allow(unreachable_patterns)]
         _ => Err(StepFailure::Failed("dialect not enabled")),

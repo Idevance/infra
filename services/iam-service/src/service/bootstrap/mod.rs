@@ -19,6 +19,7 @@
 pub mod admin_steps;
 pub mod executor;
 pub mod gate;
+pub mod guard;
 pub mod steps;
 pub mod token_steps;
 
@@ -256,17 +257,9 @@ impl BootstrapService {
         let owner = executor::instance_id();
         executor::claim_execution(&self.state.db, request_id, &owner)
             .await
-            // R2-06：claim 的锁等待超时 = 可重试 409（区分于真正 DB 故障）。
-            .map_err(|e| {
-                if executor::is_lock_or_statement_timeout(&e) {
-                    tracing::warn!(request_id, "bootstrap claim timed out on lock wait");
-                    IamError::BootstrapConflict(
-                        "bootstrap claim lock wait timeout; retry recovery".into(),
-                    )
-                } else {
-                    IamError::Internal(format!("bootstrap claim failed: {e}"))
-                }
-            })?
+            // R3-03：claim 锁等待/watchdog 超时 = 可重试 409（与 gate /
+            // step 路径同一映射语义）。
+            .map_err(|e| map_db_err("claim", e))?
             .ok_or_else(|| {
                 // 租约未到期（另一实例执行中）或记录不可执行 → 409。
                 IamError::BootstrapConflict(
@@ -280,7 +273,8 @@ impl BootstrapService {
     async fn close_and_claim(&self) -> Result<ExecutionHandle, IamError> {
         match gate::try_close_window(&self.state.db)
             .await
-            .map_err(|e| IamError::Internal(format!("bootstrap close failed: {e}")))?
+            // R3-03：gate 关闭的锁等待超时 = 可重试 409（原为 500）。
+            .map_err(|e| map_db_err("bootstrap close", e))?
         {
             gate::CloseOutcome::Closed { winner: Some(id) }
             | gate::CloseOutcome::AlreadyClosed { winner: Some(id) } => {
@@ -296,7 +290,8 @@ impl BootstrapService {
     async fn admit_wait_close_and_claim(&self) -> Result<ExecutionHandle, IamError> {
         let my_request_id = match gate::admit_candidate(&self.state.db)
             .await
-            .map_err(|e| IamError::Internal(format!("bootstrap admit failed: {e}")))?
+            // R3-03：gate 准入的锁等待超时 = 可重试 409（原为 500）。
+            .map_err(|e| map_db_err("bootstrap admit", e))?
         {
             gate::AdmitOutcome::Admitted {
                 request_id,
@@ -320,7 +315,8 @@ impl BootstrapService {
         for _ in 0..CLOSE_POLL_MAX {
             match gate::try_close_window(&self.state.db)
                 .await
-                .map_err(|e| IamError::Internal(format!("bootstrap close failed: {e}")))?
+                // R3-03：关闭轮询中的锁等待超时同样映射可重试 409。
+                .map_err(|e| map_db_err("bootstrap close", e))?
             {
                 gate::CloseOutcome::Closed { winner: w }
                 | gate::CloseOutcome::AlreadyClosed { winner: w } => {
@@ -426,7 +422,8 @@ impl BootstrapService {
         // 唯一完成入口：全部 Step 完成 → 总状态 completed（此后接口 404）。
         let ok = executor::mark_completed(&self.state.db, &handle, &steps.to_value(), Utc::now())
             .await
-            .map_err(|e| IamError::Internal(format!("bootstrap completion failed: {e}")))?;
+            // R3-03：完成标记的锁等待/watchdog 超时 = 可重试 409（不误标完成）。
+            .map_err(|e| map_db_err("bootstrap completion", e))?;
         if !ok {
             return Err(IamError::BootstrapConflict(
                 "bootstrap execution lost to a newer epoch".into(),
@@ -446,7 +443,8 @@ impl BootstrapService {
     async fn ensure_lease(&self, handle: &ExecutionHandle) -> Result<(), IamError> {
         if executor::renew_lease(&self.state.db, handle)
             .await
-            .map_err(|e| IamError::Internal(format!("bootstrap lease renew failed: {e}")))?
+            // R3-03：租约续期的锁等待/watchdog 超时 = 可重试 409。
+            .map_err(|e| map_db_err("lease renew", e))?
         {
             Ok(())
         } else {
@@ -463,7 +461,8 @@ impl BootstrapService {
     ) -> Result<bool, IamError> {
         executor::persist_step_progress(&self.state.db, handle, &steps.to_value(), Utc::now())
             .await
-            .map_err(|e| IamError::Internal(format!("bootstrap step persist failed: {e}")))
+            // R3-03：步骤持久化的锁等待/watchdog 超时 = 可重试 409。
+            .map_err(|e| map_db_err("step persist", e))
     }
 
     async fn run_single_step(
@@ -599,6 +598,41 @@ fn map_failure(key: &str, failure: &StepFailure) -> (&'static str, IamError) {
 
 fn db_err(e: digua_common_db::sqlx::Error) -> IamError {
     IamError::Internal(format!("bootstrap db clock read failed: {e}"))
+}
+
+/// Bootstrap 数据库错误统一映射（R3-03）：锁等待超时 / 语句执行超时 /
+/// watchdog 事务总时长超限 → **可重试 409**（守卫保证事务已终止——回滚
+/// 或连接淘汰——状态未污染；用户再次访问同一 URL 即可恢复）；其余 →
+/// 500（真正的内部错误）。调用点覆盖 gate 准入/关闭、claim、租约续期、
+/// 步骤持久化、完成标记（claim 路径的既有映射与该函数语义一致）。
+///
+/// Gate 已关闭、候选仲裁失败、执行权冲突等**业务**冲突不走本函数——
+/// 它们是显式的 `AdmitOutcome` / `CloseOutcome` / `VerifyFailure` 分支，
+/// 不得被误判为数据库超时（仲裁语义由设计 Q3 固定，不受本映射影响）。
+fn map_db_err(context: &'static str, e: digua_common_db::sqlx::Error) -> IamError {
+    if executor::is_lock_or_statement_timeout(&e) {
+        tracing::warn!(
+            stage = context,
+            "bootstrap database timeout; returning retryable conflict"
+        );
+        IamError::BootstrapConflict("bootstrap database lock wait timeout; retry recovery".into())
+    } else {
+        tracing::error!(stage = context, error = %e, "bootstrap database error");
+        IamError::Internal(format!("bootstrap {context} failed: {e}"))
+    }
+}
+
+/// 集成测试断言用（生产代码勿用）：暴露统一映射的 IamError 结果。
+#[doc(hidden)]
+pub fn map_db_err_for_test(e: &digua_common_db::sqlx::Error) -> IamError {
+    // 克隆不可行（sqlx::Error 非 Clone）——经同一分类函数重映射：
+    // 超时类 → BootstrapConflict；其余分类需要错误值本身，这里仅对
+    // 超时类给出结论，其余映射为 Internal 占位（测试只断言超时路径）。
+    if executor::is_lock_or_statement_timeout(e) {
+        IamError::BootstrapConflict("bootstrap database lock wait timeout; retry recovery".into())
+    } else {
+        IamError::Internal(format!("bootstrap db error: {e}"))
+    }
 }
 
 #[cfg(test)]

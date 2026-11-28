@@ -1271,3 +1271,93 @@ async fn pg_completed_request_not_claimable() {
             .is_none());
     });
 }
+
+// ── R3（WP-BOOTSTRAP-01-R3）：PG 超时语义回归 ─────────────────────────────
+
+/// PG 事务级 statement_timeout 仍由服务器强制：guard 事务内的长语句
+/// （pg_sleep）在 SET LOCAL 上限（10s）处被服务器终止（SQLSTATE 57014），
+/// 错误分类为可重试超时，事务回滚、无写入残留、无会话泄漏。
+#[tokio::test]
+async fn pg_r3_statement_timeout_enforced_and_rolls_back() {
+    pg_case!("pg_r3_statement_timeout_enforced_and_rolls_back", pool, {
+        use iam_service::service::bootstrap::{executor, guard::BoundedTx};
+
+        let mut guard = BoundedTx::begin(pool).await.expect("guard begin");
+        // 事务内业务写入（必须随 statement_timeout 回滚消失）。
+        let user_id = format!("u{}", uuid::Uuid::new_v4().simple());
+        digua_common_db::db_tx_execute!(
+            &mut *guard,
+            "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
+             VALUES (?, 1, 'pg-r3-watchdog', 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
+            user_id
+        )
+        .expect("in-tx business insert");
+
+        let started = std::time::Instant::now();
+        // db_tx 宏内部已含 .await；pg_sleep(20) 受 SET LOCAL
+        // statement_timeout(10s) 服务器端终止 → SQLSTATE 57014。
+        let body_err = digua_common_db::db_tx_fetch_optional!(
+            &mut *guard,
+            (Option<String>,),
+            "SELECT pg_sleep(20)::text"
+        )
+        .err()
+        .expect("pg_sleep(20) must be killed by statement_timeout(10s)");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= Duration::from_secs(8) && elapsed <= Duration::from_secs(14),
+            "statement_timeout must fire near the 10s bound, took {elapsed:?}"
+        );
+        assert!(
+            executor::is_lock_or_statement_timeout(&body_err),
+            "expected statement timeout (57014), got {body_err:?}"
+        );
+
+        let out: Result<(), _> = guard.rollback_with(body_err).await;
+        assert!(out.is_err(), "business error propagates");
+
+        // 无写入残留（事务被服务器终止 + 显式回滚）。
+        let (n,): (i64,) = db_fetch_one!(
+            pool,
+            (i64,),
+            "SELECT COUNT(*) FROM iam_users WHERE username = 'pg-r3-watchdog'"
+        )
+        .unwrap();
+        assert_eq!(n, 0, "statement_timeout must roll back the transaction");
+    });
+}
+
+/// PG 会话无泄漏回归：SET LOCAL（lock_timeout / statement_timeout）随
+/// 事务结束自动失效——完整 Bootstrap 后池连接的会话值恒为默认（0）。
+#[tokio::test]
+async fn pg_r3_set_local_does_not_leak_to_session() {
+    pg_case!("pg_r3_set_local_does_not_leak_to_session", pool, {
+        let app = pg_app_state(pool);
+        let stub = pg_stub_token_service(true).await;
+        pg_full_bootstrap(&app, &stub.uri(), "admin").await;
+
+        // 多次借还（覆盖复用连接与归还路径）。
+        for _ in 0..3 {
+            let (lock_to,): (i64,) = db_fetch_one!(
+                pool,
+                (i64,),
+                "SELECT current_setting('lock_timeout')::bigint"
+            )
+            .unwrap();
+            let (stmt_to,): (i64,) = db_fetch_one!(
+                pool,
+                (i64,),
+                "SELECT current_setting('statement_timeout')::bigint"
+            )
+            .unwrap();
+            assert_eq!(
+                lock_to, 0,
+                "SET LOCAL lock_timeout must not leak to the session"
+            );
+            assert_eq!(
+                stmt_to, 0,
+                "SET LOCAL statement_timeout must not leak to the session"
+            );
+        }
+    });
+}

@@ -16,8 +16,17 @@
 //!   超时错误 SQLSTATE：`55P03`（lock_not_available）/ `57014`（query_canceled）。
 //! - MySQL（会话级，事务结束前显式恢复 DEFAULT，避免残留到池内其他业务）：
 //!   `SET innodb_lock_wait_timeout = 5`。超时错误：`1205`（ER_LOCK_WAIT_TIMEOUT）。
-//!   MySQL 无事务级 statement timeout；事务总时长 = 固定短语句序列 × 各自
-//!   锁等待上限（见 `apply_bounded_timeouts` doc 的论证），并有租约 90s 上限。
+//!   MySQL 无事务级 statement timeout；事务**总时长**由 watchdog 强制
+//!   （`TX_TOTAL_TIMEOUT_SECS`，超时从另一连接 `KILL CONNECTION` 数据库端
+//!   终止并回滚——见 `super::guard` 模块 doc 与 `BoundedTx`）。
+//!
+//! # 事务生命周期（WP-BOOTSTRAP-01-R3 / R3-01+R3-02）
+//!
+//! MySQL 会话级变量不随 COMMIT/ROLLBACK 还原：所有 Bootstrap 事务必须经
+//! [`super::guard::BoundedTx`] 构造（BEGIN → 锁前超时 → watchdog → 统一
+//! 收尾：restore 成功才提交、恢复失败淘汰连接、Drop 兜底清理）。本文件
+//! 的 `bounded_exec!`（池级短事务：claim / 续租 / fencing 写）已接入守卫；
+//! gate 准入/关闭与 S02~S04 业务事务同守卫。
 //!
 //! 超时后的行为：事务回滚（`in_bounded_tx` 显式 rollback，无部分提交），
 //! 错误映射为**可重试**的 409 Conflict（`IamError::BootstrapConflict`），
@@ -48,8 +57,8 @@ pub const LEASE_SECS: i64 = 90;
 pub const LOCK_WAIT_TIMEOUT_SECS: u64 = 5;
 
 /// PostgreSQL 单语句执行上限（秒；`SET LOCAL statement_timeout`）。
-/// MySQL 无事务级等价物——其事务总时长由"固定语句数 × 锁等待上限 +
-/// 毫秒级语句执行"有界化（见模块 doc）。
+/// MySQL 无事务级等价物——其事务总时长由 watchdog `KILL CONNECTION`
+/// 数据库端强制（`guard::TX_TOTAL_TIMEOUT_SECS`）。
 pub const STATEMENT_TIMEOUT_SECS: u64 = 10;
 
 /// 当前执行权句柄（fencing 三元组）。
@@ -112,9 +121,9 @@ pub async fn fetch_request(pool: &DbPool, id: i64) -> Result<Option<RequestRow>,
 /// - PG：`SET LOCAL lock_timeout = '<N>s'` + `SET LOCAL statement_timeout =
 ///   '<N>s'`——事务级，随 COMMIT/ROLLBACK 自动失效，不污染连接池其他业务；
 /// - MySQL：`SET innodb_lock_wait_timeout = <N>`——会话级立即生效且对目标
-///   事务生效；**事务结束（commit/rollback）前必须调用
-///   [`restore_session_timeouts`] 还原 DEFAULT**，避免残留值影响池内
-///   非 Bootstrap 请求。应用层超时不用于 MySQL 事务（避免取消路径残留）。
+///   事务生效；还原责任由 [`super::guard::BoundedTx`] 统一承担（成功路径
+///   提交前恢复、恢复失败淘汰连接、早退路径 Drop 兜底），调用方不得手动
+///   `pool.begin()`。
 ///
 /// 超时值来自代码常量（无外部输入），SET 语句不含可注入参数。
 pub async fn apply_bounded_timeouts(tx: &mut Transaction<'_>) -> Result<(), Error> {
@@ -148,7 +157,10 @@ pub async fn apply_bounded_timeouts(tx: &mut Transaction<'_>) -> Result<(), Erro
     }
 }
 
-/// MySQL 会话超时还原（事务结束前调用；PG 为 no-op——`SET LOCAL` 自动失效）。
+/// MySQL 会话超时还原（PG 为 no-op——`SET LOCAL` 自动失效）。
+///
+/// R3-01 起由 [`super::guard::BoundedTx`] 统一调用（正常提交前恢复、
+/// 失败回滚时恢复、恢复失败淘汰连接）；不要在守卫之外手工成对调用。
 pub async fn restore_session_timeouts(tx: &mut Transaction<'_>) -> Result<(), Error> {
     match tx {
         #[cfg(feature = "mysql")]
@@ -186,8 +198,12 @@ fn tx_as_mysql<'a, 'b>(tx: &'b mut Transaction<'a>) -> &'b mut sqlx::Transaction
 }
 
 /// 判定数据库错误是否为锁等待/语句超时（R2-06：与业务失败区分，映射为
-/// 可重试 409 而非永久失败）。
+/// 可重试 409 而非永久失败）。R3 扩展：watchdog 总时长超限 / 会话恢复
+/// 失败淘汰的标记错误同样可重试（连接已淘汰、事务已终止、状态未污染）。
 pub fn is_lock_or_statement_timeout(e: &Error) -> bool {
+    if super::guard::is_tx_total_timeout(e) {
+        return true;
+    }
     match e {
         Error::Database(db) => {
             let code_owned = db.code();
@@ -206,35 +222,33 @@ pub fn is_lock_or_statement_timeout(e: &Error) -> bool {
 }
 
 /// 在有界短事务中执行语句块（R2-02：claim / 续租 / fencing 写入等池级
-/// 单语句路径统一走这里）。
+/// 单语句路径统一走这里；R3-01+02 起经由 [`super::guard::BoundedTx`]）。
 ///
-/// 语义：BEGIN → `apply_bounded_timeouts`（锁前生效）→ `$body`（语句 +
-/// 可选读回，`$tx` 为 `&mut Transaction`）→ 成功：还原会话超时 → COMMIT；
-/// 失败：尽力还原 → 显式 ROLLBACK → 错误向上传播（**无部分提交**）。
-/// `restore` 在错误路径是 best-effort（连接故障时连接本身会被池丢弃，
-/// 会话变量随之消失）。
+/// 语义：BEGIN → `apply_bounded_timeouts`（锁前生效）→ watchdog 总时长
+/// 上限（MySQL，数据库端 `KILL CONNECTION` 强制）→ `$body`（`$tx` 为
+/// `&mut Transaction`）→ 成功：restore 会话变量（失败禁止提交并淘汰
+/// 连接）→ COMMIT；失败：显式 ROLLBACK + restore（失败淘汰）→ 业务错误
+/// 向上传播（watchdog 已 KILL 时替换为可重试超时标记；**无部分提交**）。
+///
+/// **body 内禁止 `return`**：宏展开位于外层函数体内，`return` 会从外层
+/// 函数直接返回，绕过守卫收尾（restore/commit）——连接带着临时会话
+/// 变量回池，由 `after_release` 兜底丢弃（池连接白白消耗）。失败分支
+/// 一律用表达式（`Ok(None)` / `Err(..)`）而非 `return`。
 macro_rules! bounded_exec {
     ($pool:expr, |$tx:ident| $body:block) => {{
-        let __out: Result<_, Error>;
-        let mut tx = $pool.begin().await?;
-        apply_bounded_timeouts(&mut tx).await?;
-        let __r = (async {
-            let $tx = &mut tx;
-            $body
-        })
-        .await;
-        __out = match __r {
-            Ok(v) => {
-                restore_session_timeouts(&mut tx).await?;
-                tx.commit().await.map(|_| v)
+        match super::guard::BoundedTx::begin($pool).await {
+            Ok(mut __guard) => {
+                let __r = {
+                    let $tx = &mut *__guard;
+                    $body
+                };
+                match __r {
+                    Ok(v) => __guard.commit().await.map(|_| v),
+                    Err(e) => __guard.rollback_with(e).await,
+                }
             }
-            Err(e) => {
-                let _ = restore_session_timeouts(&mut tx).await;
-                let _ = tx.rollback().await;
-                Err(e)
-            }
-        };
-        __out
+            Err(__e) => Err(__e),
+        }
     }};
 }
 
@@ -415,23 +429,26 @@ pub async fn claim_execution(
             request_id,
             now
         )?;
+        // 注意：body 内禁止 `return`——会绕过守卫收尾（restore/commit），
+        // 从外层函数直接返回。失败走表达式分支。
         if n != 1 {
-            return Ok(None);
+            Ok(None)
+        } else {
+            // 读回新 epoch（同事务，行锁在手）。
+            let row: Option<(i64,)> = digua_common_db::db_tx_fetch_optional!(
+                tx,
+                (i64,),
+                "SELECT execution_epoch FROM iam_bootstrap_init_requests \
+                 WHERE id = ? AND execution_owner = ?",
+                request_id,
+                owner
+            )?;
+            Ok(row.map(|(epoch,)| ExecutionHandle {
+                request_id,
+                owner: owner.to_string(),
+                epoch,
+            }))
         }
-        // 读回新 epoch（同事务，行锁在手）。
-        let row: Option<(i64,)> = digua_common_db::db_tx_fetch_optional!(
-            tx,
-            (i64,),
-            "SELECT execution_epoch FROM iam_bootstrap_init_requests \
-             WHERE id = ? AND execution_owner = ?",
-            request_id,
-            owner
-        )?;
-        Ok(row.map(|(epoch,)| ExecutionHandle {
-            request_id,
-            owner: owner.to_string(),
-            epoch,
-        }))
     })
 }
 

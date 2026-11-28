@@ -118,18 +118,20 @@ ensure-grants 幂等且无冲突 → 禁用行以 conflict 上报且不被覆盖
 | 项目 | PostgreSQL | MySQL |
 | --- | --- | --- |
 | 锁等待超时 | `SET LOCAL lock_timeout = '5s'`（事务级，随事务结束自动失效） | `SET innodb_lock_wait_timeout = 5`（会话级，事务结束前还原 `DEFAULT`） |
-| 语句超时 | `SET LOCAL statement_timeout = '10s'`（事务级） | 无事务级等价物；由锁等待上限 × 固定短语句序列有界化 |
-| 超时值来源 | 代码常量 `LOCK_WAIT_TIMEOUT_SECS = 5` / `STATEMENT_TIMEOUT_SECS = 10`（`executor.rs`） | 同左 |
-| 生效位置 | 每个 Bootstrap 事务的 `BEGIN` 之后、任何 `FOR UPDATE` 之前（`executor::apply_bounded_timeouts`） | 同左 |
+| 语句超时 | `SET LOCAL statement_timeout = '10s'`（事务级） | 无语句级等价物；由**事务总时长 watchdog** 强制（见 9.4） |
+| 事务总时长上限 | 各语句受 statement_timeout 约束 | `TX_TOTAL_TIMEOUT_SECS = 15`（watchdog `KILL CONNECTION` 数据库端强制） |
+| 超时值来源 | 代码常量 `LOCK_WAIT_TIMEOUT_SECS = 5` / `STATEMENT_TIMEOUT_SECS = 10`（`executor.rs`）；总时长 `guard::TX_TOTAL_TIMEOUT_SECS` | 同左 |
+| 生效位置 | 每个 Bootstrap 事务的 `BEGIN` 之后、任何 `FOR UPDATE` 之前（`executor::apply_bounded_timeouts`） | 同左；watchdog 在 `guard::BoundedTx::begin` 时武装 |
 
 设置时机保证：先设置后取锁——锁等待从第一条锁语句起就有界。不修改数据库
-实例级全局参数；`SET LOCAL` 随事务结束自动失效，MySQL 会话变量在事务
-COMMIT/ROLLBACK **之前**显式还原，不影响非 Bootstrap 请求。
+实例级全局参数；`SET LOCAL` 随事务结束自动失效，MySQL 会话变量由事务守卫
+（`guard::BoundedTx`）在提交前显式还原。
 
 ### 9.2 超时后的行为
 
-- 事务回滚（显式 ROLLBACK，无部分业务写入）；
-- 锁等待/语句超时映射为**可重试**的 HTTP 409（错误摘要
+- 事务回滚（显式 ROLLBACK，无部分业务写入；watchdog 路径由数据库服务器端
+  回滚——`KILL CONNECTION` 终止执行中语句并回滚整个事务、释放行锁）；
+- 锁等待/语句超时/事务总时长超限统一映射为**可重试**的 HTTP 409（错误摘要
   `bootstrap database lock wait timeout; retry recovery`），不写入
   failed 状态、不误标 completed、不遗留错误的 owner/epoch；
 - 用户再次访问同一 Bootstrap URL 即可重新竞争执行权（Q7/Q8）。
@@ -149,10 +151,35 @@ COMMIT/ROLLBACK **之前**显式还原，不影响非 Bootstrap 请求。
    owner/epoch fencing 拒绝；
 6. 超时必须回滚，不能通过延长租约替代数据库事务超时。
 
-### 9.4 MySQL 事务总时长的论证
+### 9.4 MySQL 事务总时长上限与连接生命周期（R3 补充）
 
-MySQL 无事务级 statement timeout。Bootstrap 业务事务包含固定数量的短语句
-（执行权校验 1 条 + 业务读 1-2 条 + 业务写 1-2 条 + outbox 1 条），每条
-语句的锁等待受 `innodb_lock_wait_timeout = 5` 约束、执行为毫秒级——事务
-总时长存在确定上界（≈ 语句数 × 5s + ε），并由租约（90s）提供外层边界。
-语句序列在代码中静态固定，无动态拼接、无长查询。
+**事务总时长由数据库端强制，不依赖客户端超时**：
+
+- `guard::BoundedTx`（所有 Bootstrap 事务的统一生命周期守卫）在 `BEGIN`
+  后武装 watchdog（15s，远小于 90s 租约）；到期仍未收尾时，从**另一条**
+  池连接发送 `KILL CONNECTION <victim>`——MySQL 服务器端终止执行中的
+  语句、回滚整个事务、释放行锁（真机实证：`innodb_trx` 清空、锁立即可
+  获取、客户端收到连接断开）。
+- 客户端收到的断连错误由 watchdog 的 `killed` 标记归因为总时长超限
+  （可重试 409）。disarm 与 KILL 之间的毫秒级竞态（deadline 恰撞
+  COMMIT 阶段）下提交结果未知——**不假定回滚也不假定提交**：上层返回
+  可重试 409，重试经幂等恢复协议（Check-first + 唯一约束 + admin 认领
+  单值列）对权威数据库状态裁决。
+- MySQL `SET_VAR` 优化器 hint 对 `innodb_lock_wait_timeout` **无效**
+  （真机实证：hint 下锁等待仍为会话默认值），会话级 SET 不可避免——
+  因此有下述连接生命周期管理。
+
+**连接生命周期**（`acquire → BEGIN → SET → 业务 → restore → COMMIT/
+ROLLBACK → release`，全部由 `BoundedTx` 集中管理）：
+
+1. 正常路径：COMMIT 前先 `SET innodb_lock_wait_timeout = DEFAULT`（恢复
+   失败 → 禁止提交，并淘汰连接——见下）；
+2. 失败路径：ROLLBACK + restore；restore 失败（连接异常/注入）→ 守卫
+   从池内另一连接 `KILL CONNECTION <自身>` 淘汰该连接，业务事务不提交；
+3. 早退路径（`?` 传播 / 任务取消）：`Transaction::drop` 排队 ROLLBACK，
+   连接归还时由 sqlx 的 on-release ping flush 到服务器（事务保证回滚）；
+   会话变量残留由连接池 `after_release` 回调（`init_pool_with` 第二道
+   防线）检测——偏离池基线即 `Err` → sqlx `close_hard()` 丢弃，污染连接
+   不进入空闲队列；
+4. 宏（`bounded_exec!`）body 内禁止 `return`（会绕过守卫收尾从外层函数
+   直接返回）；失败分支一律用表达式。

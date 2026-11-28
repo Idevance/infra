@@ -1666,6 +1666,565 @@ async fn r2_test_c_timeout_leaves_consistent_state() {
     tx_b.commit().await.unwrap();
 }
 
+// ── R3（WP-BOOTSTRAP-01-R3）：MySQL 会话变量生命周期 / 事务总时长 / 409 映射 ──
+
+use digua_common_db::DbPool;
+use iam_service::service::bootstrap::guard::{self, BoundedTx};
+
+/// digua 方言事务 → 底层 sqlx MySQL 事务（测试内直接 sqlx 调用用）。
+fn tx_mysql<'a, 'b>(tx: &'b mut digua_common_db::Transaction<'a>) -> &'b mut sqlx::MySqlConnection {
+    match tx {
+        digua_common_db::Transaction::Mysql(t) => &mut **t,
+        #[allow(unreachable_patterns)]
+        _ => unreachable!("mysql test transaction"),
+    }
+}
+
+/// 池连接当前的 `innodb_lock_wait_timeout` 会话值（借一条池连接读取后
+/// 归还——该连接未被 Bootstrap 守卫动过会话，读值即池健康状态）。
+async fn pool_lock_wait_timeout(pool: &digua_common_db::DbPool) -> u64 {
+    let DbPool::Mysql(p) = pool else {
+        panic!("mysql pool expected");
+    };
+    let mut conn = p.acquire().await.expect("acquire for session var check");
+    let (v,): (u64,) = sqlx::query_as("SELECT @@innodb_lock_wait_timeout")
+        .fetch_one(&mut *conn)
+        .await
+        .expect("read session lock timeout");
+    v
+}
+
+/// 指定连接 id 是否仍存活（information_schema.processlist）。
+async fn conn_alive(pool: &digua_common_db::DbPool, conn_id: u64) -> bool {
+    let DbPool::Mysql(p) = pool else {
+        panic!("mysql pool expected");
+    };
+    let mut conn = p.acquire().await.expect("acquire for processlist check");
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM information_schema.processlist WHERE id = ?")
+            .bind(conn_id)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("processlist query");
+    n > 0
+}
+
+/// 池所属 database 内当前未结束事务数（information_schema.innodb_trx
+/// 是跨库全局视图，必须按 `pl.db = DATABASE()` 过滤——并行测试进程的
+/// 其他库事务不得计入）。
+async fn open_trx_count(pool: &digua_common_db::DbPool) -> i64 {
+    let DbPool::Mysql(p) = pool else {
+        panic!("mysql pool expected");
+    };
+    let mut conn = p.acquire().await.expect("acquire for trx check");
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM information_schema.innodb_trx trx          JOIN information_schema.processlist pl ON pl.id = trx.trx_mysql_thread_id          WHERE pl.db = DATABASE()",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("trx query");
+    n
+}
+
+/// R3-01/T1+T6：正常 Bootstrap 全流程后，池连接的会话变量为基线默认值；
+/// 后续普通数据库请求不受 Bootstrap 临时设置影响（借到的连接——无论
+/// 复用还是新建——变量恒为基线）。
+#[tokio::test]
+async fn r3_session_vars_restored_after_bootstrap_and_normal_queries() {
+    let ctx = setup().await;
+    let baseline = pool_lock_wait_timeout(&ctx.state.db).await;
+    let stub = stub_token_service(true).await;
+    let state = point_state_to(&ctx.state, &stub.uri());
+    let resp = BootstrapService::with_init_password(state, Some("init-pw-123"))
+        .with_token_service_url(stub.uri())
+        .bootstrap(admin_req("admin"), Some("init-pw-123".into()))
+        .await
+        .expect("bootstrap must succeed");
+    assert_eq!(resp.status, "completed");
+
+    // 多次借还（覆盖复用连接与归还路径 after_release 检查）。
+    for _ in 0..5 {
+        assert_eq!(
+            pool_lock_wait_timeout(&ctx.state.db).await,
+            baseline,
+            "pooled connections must carry the baseline session value"
+        );
+    }
+    // 普通请求不受影响。
+    let (n,): (i64,) =
+        db_fetch_one!(ctx.state.db, (i64,), "SELECT COUNT(*) FROM iam_users").unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(
+        open_trx_count(&ctx.state.db).await,
+        0,
+        "no leaked transactions"
+    );
+}
+
+/// R3-01/T2：SQL 失败（回滚路径）后会话变量恢复。守卫 begin（SET 生效）
+/// → 业务错误 → rollback_with → 池连接变量回到基线。
+#[tokio::test]
+async fn r3_session_vars_restored_after_sql_failure_rollback() {
+    let ctx = setup().await;
+    let baseline = pool_lock_wait_timeout(&ctx.state.db).await;
+
+    let mut guard = BoundedTx::begin(&ctx.state.db).await.expect("guard begin");
+    // 会话变量已在守卫连接上生效（SET 只影响被借出的那条连接——池内
+    // 其他连接仍为基线，这正是会话级隔离的证据）。
+    assert_eq!(
+        pool_lock_wait_timeout(&ctx.state.db).await,
+        baseline,
+        "other pooled connections must stay at baseline (session-scoped SET)"
+    );
+    let conn_id = guard.conn_id_for_test().expect("mysql conn id");
+    let in_guard: (u64,) = sqlx::query_as("SELECT @@innodb_lock_wait_timeout")
+        .fetch_one(tx_mysql(&mut *guard))
+        .await
+        .expect("read in-tx session var");
+    assert_ne!(
+        in_guard.0, baseline,
+        "SET innodb_lock_wait_timeout must be in effect"
+    );
+
+    // 业务失败 → 显式回滚收尾（守卫 restore）。
+    let err = sqlx::query("INSERT INTO iam_bootstrap_init_gate (id) VALUES (1)")
+        .execute(tx_mysql(&mut *guard))
+        .await
+        .expect_err("duplicate PK must fail (gate control row id=1 exists)");
+    let out: Result<(), _> = guard.rollback_with(err).await;
+    assert!(out.is_err(), "business error propagates");
+
+    // 池连接恢复基线（归还路径通过 after_release 基线检查）。
+    for _ in 0..3 {
+        assert_eq!(pool_lock_wait_timeout(&ctx.state.db).await, baseline);
+    }
+    assert!(
+        conn_alive(&ctx.state.db, conn_id).await,
+        "connection was not evicted on clean rollback"
+    );
+    assert_eq!(open_trx_count(&ctx.state.db).await, 0);
+}
+
+/// R3-01/T3：锁等待超时路径后会话变量恢复——A 持 request 行锁，B 的
+/// 绑定事务在锁上限内返回 Timeout（R2 语义保持），随后池连接变量回基线。
+#[tokio::test]
+async fn r3_session_vars_restored_after_lock_timeout() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let baseline = pool_lock_wait_timeout(pool).await;
+    let rid = seed_selected_request(pool).await;
+
+    let owner = executor::instance_id();
+    let handle_a = executor::claim_execution(pool, rid, &owner)
+        .await
+        .unwrap()
+        .expect("A claims");
+    let mut tx_a = pool.begin().await.unwrap();
+    executor::lock_and_verify_in_tx(&mut tx_a, &handle_a)
+        .await
+        .unwrap()
+        .expect("A holds row lock");
+
+    let state_b = ctx.state.clone();
+    let started = std::time::Instant::now();
+    let b_result =
+        iam_service::service::bootstrap::admin_steps::run_admin_platform_role(&state_b, &handle_a)
+            .await;
+    assert!(
+        started.elapsed()
+            <= std::time::Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS)
+                + std::time::Duration::from_millis(2500),
+        "B must return within the lock-wait bound"
+    );
+    assert!(
+        matches!(
+            b_result,
+            Err(iam_service::service::bootstrap::admin_steps::StepFailure::Timeout)
+        ),
+        "expected StepFailure::Timeout, got {b_result:?}"
+    );
+
+    tx_a.rollback().await.unwrap();
+    // 超时路径的连接已回池：变量回基线、无残留事务。
+    assert_eq!(pool_lock_wait_timeout(pool).await, baseline);
+    assert_eq!(open_trx_count(pool).await, 0);
+}
+
+/// R3-01/T4+T5：恢复失败 → 禁止提交业务事务 + KILL 连接淘汰 + 该连接
+/// 不再出现在 processlist + 后续池请求正常（受控注入 restore 失败，
+/// KILL/回滚是真实数据库行为）。
+#[tokio::test]
+async fn r3_restore_failure_forbids_commit_and_evicts_connection() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let baseline = pool_lock_wait_timeout(pool).await;
+
+    let mut guard = BoundedTx::begin(pool).await.expect("guard begin");
+    let conn_id = guard.conn_id_for_test().expect("mysql conn id");
+    // 业务写入（若守卫错误地提交，本行将存在）。
+    let user_id = format!("u-r3-evict-{}", nanoid::nanoid!(8));
+    sqlx::query(
+        "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
+         VALUES (?, 1, 'r3-evict-user', 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
+    )
+    .bind(&user_id)
+    .execute(tx_mysql(&mut *guard))
+    .await
+    .expect("business insert inside tx");
+
+    // 受控注入：restore 必失败 → 守卫必须拒绝提交并淘汰连接。
+    guard.force_restore_fail_for_test();
+    let commit_result = guard.commit().await;
+    let err = commit_result.expect_err("commit must be forbidden when restore fails");
+    assert!(
+        guard::is_tx_total_timeout(&err),
+        "restore failure must surface as the retryable watchdog-class error, got {err:?}"
+    );
+
+    // 1. 业务事务未提交（禁止提交不变量）。
+    let (n,): (i64,) = db_fetch_one!(
+        ctx.state.db,
+        (i64,),
+        "SELECT COUNT(*) FROM iam_users WHERE id = ?",
+        user_id
+    )
+    .unwrap();
+    assert_eq!(n, 0, "restore failure must prevent business commit");
+
+    // 2. 连接被 KILL 淘汰（processlist 无该 id）。
+    assert!(
+        !conn_alive(pool, conn_id).await,
+        "connection must be evicted (KILL CONNECTION) after restore failure"
+    );
+
+    // 3. 后续池请求正常：变量为基线，行为不受 Bootstrap 临时设置影响。
+    for _ in 0..3 {
+        assert_eq!(pool_lock_wait_timeout(pool).await, baseline);
+    }
+    assert_eq!(open_trx_count(pool).await, 0);
+}
+
+/// R3-02/T-A+T-B：事务总时长 watchdog——事务内长语句（SLEEP）被数据库
+/// 服务器端终止（KILL CONNECTION）：语句中断、事务回滚（无业务写入残留）、
+/// request 行锁释放、连接淘汰、池连接干净（变量基线 + 无未结束事务）。
+#[tokio::test]
+async fn r3_tx_total_timeout_kills_statement_rolls_back_and_frees_lock() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let baseline = pool_lock_wait_timeout(pool).await;
+    let rid = seed_selected_request(pool).await;
+
+    let owner = executor::instance_id();
+    let handle = executor::claim_execution(pool, rid, &owner)
+        .await
+        .unwrap()
+        .expect("claim before watchdog test");
+    // A（测试进程）持有 request 行锁（模拟业务事务已锁行、随后卡死）。
+    let mut guard = BoundedTx::begin_with_deadline(pool, std::time::Duration::from_secs(2))
+        .await
+        .expect("guard begin");
+    executor::lock_and_verify_in_tx(&mut guard, &handle)
+        .await
+        .unwrap()
+        .expect("lock request row");
+    let conn_id = guard.conn_id_for_test().expect("mysql conn id");
+    // 业务写入（必须随服务器端回滚消失）+ 长语句（watchdog 目标）。
+    let user_id = format!("u-r3-wd-{}", nanoid::nanoid!(8));
+    sqlx::query(
+        "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
+         VALUES (?, 1, 'r3-watchdog-user', 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
+    )
+    .bind(&user_id)
+    .execute(tx_mysql(&mut *guard))
+    .await
+    .expect("business insert");
+    let body_err = sqlx::query_as::<_, (u64,)>("SELECT SLEEP(60)")
+        .fetch_one(tx_mysql(&mut *guard))
+        .await
+        .expect_err("long statement must be killed by the watchdog");
+    let _ = body_err;
+
+    // 收尾：客户端错误按总时长超限归因（可重试语义）。
+    let out: Result<(), _> = guard.rollback_with(body_err).await;
+    let err = out.expect_err("watchdog kill must surface as error");
+    assert!(
+        guard::is_tx_total_timeout(&err) || executor::is_lock_or_statement_timeout(&err),
+        "expected retryable timeout error, got {err:?}"
+    );
+    // 等待 watchdog KILL 完成传播。
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    // 1. 服务器端事务已回滚：业务写入无残留。
+    let (n,): (i64,) = db_fetch_one!(
+        ctx.state.db,
+        (i64,),
+        "SELECT COUNT(*) FROM iam_users WHERE id = ?",
+        user_id
+    )
+    .unwrap();
+    assert_eq!(
+        n, 0,
+        "watchdog kill must roll back the transaction server-side"
+    );
+
+    // 2. request 行锁已释放：新连接立即可锁（2s 锁等待上限内成功）。
+    let mut verifier = pool.begin().await.expect("fresh tx after kill");
+    let locked: Result<Option<(i64,)>, _> =
+        sqlx::query_as("SELECT id FROM iam_bootstrap_init_requests WHERE id = ? FOR UPDATE")
+            .bind(rid)
+            .fetch_optional(tx_mysql(&mut verifier))
+            .await;
+    locked.expect("row lock must be free after watchdog kill");
+    verifier.rollback().await.unwrap();
+
+    // 3. 连接已淘汰。
+    assert!(
+        !conn_alive(pool, conn_id).await,
+        "watchdog-killed connection must leave the processlist"
+    );
+
+    // 4. 池安全（T-B）：借出连接变量为基线、无未结束事务。
+    assert_eq!(pool_lock_wait_timeout(pool).await, baseline);
+    assert_eq!(open_trx_count(pool).await, 0);
+
+    // 5. 执行权可恢复（超时后流程可继续）。
+    db_execute!(
+        ctx.state.db,
+        "UPDATE iam_bootstrap_init_requests SET lease_expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND) WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    let handle2 = executor::claim_execution(pool, rid, "recovery-instance")
+        .await
+        .unwrap()
+        .expect("recovery claim after watchdog timeout");
+    assert_eq!(handle2.epoch, handle.epoch + 1);
+}
+
+/// R3-02/T-C：COMMIT 结果未知——客户端超时错误绝不意味着可以盲目重复
+/// 执行；重试依赖权威数据库状态（Check-first + 唯一约束 + admin 认领
+/// 单值列）幂等裁决：watchdog 回滚后重试创建一次成功；已存在时恢复
+/// 不重复。
+#[tokio::test]
+async fn r3_timeout_ambiguity_resolved_by_idempotent_recovery() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let rid = seed_selected_request(pool).await;
+    let owner = executor::instance_id();
+    let _ = owner;
+    let _handle = executor::claim_execution(pool, rid, "initial-owner")
+        .await
+        .unwrap()
+        .expect("claim");
+
+    // 第一次"执行"：S02 事务内写入 + 长语句 → watchdog 杀（2s）→ 客户端
+    // 收到超时错误、业务回滚、无成功信号。
+    let mut guard = BoundedTx::begin_with_deadline(pool, std::time::Duration::from_secs(2))
+        .await
+        .expect("guard begin");
+    let creds = iam_service::service::bootstrap::admin_steps::AdminCredentials {
+        username: "admin-ambiguity".into(),
+        password: "LongEnough1!".into(),
+        email: None,
+        nickname: None,
+    };
+    let password_hash = digua_common_crypto::password::hash(&creds.password).expect("hash");
+    sqlx::query(
+        "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
+         VALUES (?, 1, ?, ?, 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
+    )
+    .bind(format!("u-amb-{}", nanoid::nanoid!(8)))
+    .bind(creds.username.as_str())
+    .bind(&password_hash)
+    .execute(tx_mysql(&mut *guard))
+    .await
+    .expect("insert");
+    let body_err = sqlx::query_as::<_, (u64,)>("SELECT SLEEP(60)")
+        .fetch_one(tx_mysql(&mut *guard))
+        .await
+        .expect_err("killed by watchdog");
+    let _ = guard.rollback_with::<()>(body_err).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // 权威状态：未提交（回滚），admin_user_id 仍空。
+    let (users_named,): (i64,) = db_fetch_one!(
+        ctx.state.db,
+        (i64,),
+        "SELECT COUNT(*) FROM iam_users WHERE username = ?",
+        &creds.username
+    )
+    .unwrap();
+    assert_eq!(users_named, 0, "killed tx must be rolled back server-side");
+
+    // 重试（客户端未收到成功 → 重新走完整 S02 语义）：租约过期后显式
+    // 恢复 claim → 正式 S02 步骤成功创建一次。
+    db_execute!(
+        ctx.state.db,
+        "UPDATE iam_bootstrap_init_requests SET lease_expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND) WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    let handle2 = executor::claim_execution(pool, rid, "recovery")
+        .await
+        .unwrap()
+        .expect("recovery claim");
+    let state = ctx.state.clone();
+    iam_service::service::bootstrap::admin_steps::run_first_admin_user(&state, &handle2, &creds)
+        .await
+        .expect("recovery S02 must succeed");
+
+    // 幂等裁决：用户恰一条、认领唯一。
+    let (users_named,): (i64,) = db_fetch_one!(
+        ctx.state.db,
+        (i64,),
+        "SELECT COUNT(*) FROM iam_users WHERE username = ?",
+        &creds.username
+    )
+    .unwrap();
+    assert_eq!(users_named, 1);
+    let (claimed,): (Option<String>,) = db_fetch_one!(
+        ctx.state.db,
+        (Option<String>,),
+        "SELECT admin_user_id FROM iam_bootstrap_init_requests WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    assert!(
+        claimed.is_some(),
+        "admin must be atomically claimed exactly once"
+    );
+    // 再次恢复（不同 owner，同凭据）→ Check-first 幂等完成，不重复创建。
+    db_execute!(
+        ctx.state.db,
+        "UPDATE iam_bootstrap_init_requests SET lease_expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND) WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    let handle3 = executor::claim_execution(pool, rid, "another-recovery")
+        .await
+        .unwrap()
+        .expect("second recovery claim");
+    iam_service::service::bootstrap::admin_steps::run_first_admin_user(&state, &handle3, &creds)
+        .await
+        .expect("idempotent re-run must succeed");
+    let (users_named,): (i64,) = db_fetch_one!(
+        ctx.state.db,
+        (i64,),
+        "SELECT COUNT(*) FROM iam_users WHERE username = ?",
+        &creds.username
+    )
+    .unwrap();
+    assert_eq!(users_named, 1, "recovery must never duplicate the admin");
+}
+
+/// R3-03：Gate 准入锁等待超时 → 可重试 409（BootstrapConflict）。
+/// 持 gate 行锁阻断 admit（3 次重试耗尽），状态零污染。
+#[tokio::test]
+async fn r3_gate_admit_lock_timeout_maps_to_conflict() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let baseline = pool_lock_wait_timeout(pool).await;
+
+    // 持锁者：独立连接锁 gate 行不提交。
+    let DbPool::Mysql(p) = pool else { panic!() };
+    let mut holder_tx = p.begin().await.expect("holder tx");
+    sqlx::query("SELECT id FROM iam_bootstrap_init_gate WHERE id = 1 FOR UPDATE")
+        .fetch_one(&mut *holder_tx)
+        .await
+        .expect("lock gate row");
+
+    let service = svc(&ctx);
+    let started = std::time::Instant::now();
+    let err = service
+        .bootstrap(admin_req("admin"), Some("init-pw-123".into()))
+        .await
+        .expect_err("admit must fail while gate row is locked");
+    // 3 次重试 × 5s 锁上限 + backoff（允许超但不得无限）。
+    assert!(
+        started.elapsed() <= std::time::Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS * 3 + 4),
+        "admit retries must be bounded, took {:?}",
+        started.elapsed()
+    );
+    assert!(
+        matches!(err, iam_service::error::IamError::BootstrapConflict(_)),
+        "gate admit lock timeout must map to retryable 409, got {err:?}"
+    );
+
+    holder_tx.rollback().await.unwrap();
+    // 状态零污染：gate 仍 idle、无候选产生、池变量基线。
+    let (status,): (String,) = db_fetch_one!(
+        ctx.state.db,
+        (String,),
+        "SELECT status FROM iam_bootstrap_init_gate WHERE id = 1"
+    )
+    .unwrap();
+    assert_eq!(status, "idle", "failed admits must not mutate gate state");
+    let (requests,): (i64,) = db_fetch_one!(
+        ctx.state.db,
+        (i64,),
+        "SELECT COUNT(*) FROM iam_bootstrap_init_requests"
+    )
+    .unwrap();
+    assert_eq!(requests, 0, "no candidate must be inserted on lock timeout");
+    assert_eq!(pool_lock_wait_timeout(pool).await, baseline);
+}
+
+/// R3-03：Gate 窗口关闭锁等待超时 → 可重试 409；Claim 锁等待超时 →
+/// 可重试 409（函数级：错误分类 + 服务层映射已由 r2_test_b 覆盖 claim）。
+#[tokio::test]
+async fn r3_gate_close_lock_timeout_maps_to_conflict() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    // collecting + 窗口已到期：下一次关闭事务将真实关闭窗口。
+    db_execute!(
+        ctx.state.db,
+        "UPDATE iam_bootstrap_init_gate SET status = 'collecting', \
+         window_started_at = DATE_SUB(NOW(6), INTERVAL 10 SECOND), \
+         window_ends_at = DATE_SUB(NOW(6), INTERVAL 5 SECOND) WHERE id = 1"
+    )
+    .unwrap();
+
+    // 持锁者：锁 gate 行。
+    let DbPool::Mysql(p) = pool else { panic!() };
+    let mut holder_tx = p.begin().await.expect("holder tx");
+    sqlx::query("SELECT id FROM iam_bootstrap_init_gate WHERE id = 1 FOR UPDATE")
+        .fetch_one(&mut *holder_tx)
+        .await
+        .expect("lock gate row");
+
+    let started = std::time::Instant::now();
+    let close_err = gate::try_close_window(pool)
+        .await
+        .expect_err("close must fail while gate row is locked");
+    assert!(
+        started.elapsed() <= std::time::Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS * 3 + 4),
+        "close retries must be bounded, took {:?}",
+        started.elapsed()
+    );
+    assert!(
+        executor::is_lock_or_statement_timeout(&close_err),
+        "expected lock timeout error, got {close_err:?}"
+    );
+    // 服务层映射：同 map_db_err 语义（409）。
+    let mapped = iam_service::service::bootstrap::map_db_err_for_test(&close_err);
+    assert!(matches!(
+        mapped,
+        iam_service::error::IamError::BootstrapConflict(_)
+    ));
+
+    holder_tx.rollback().await.unwrap();
+    // 状态未污染：gate 仍 collecting（未关闭）。
+    let (status,): (String,) = db_fetch_one!(
+        ctx.state.db,
+        (String,),
+        "SELECT status FROM iam_bootstrap_init_gate WHERE id = 1"
+    )
+    .unwrap();
+    assert_eq!(
+        status, "collecting",
+        "failed close must not mutate gate state"
+    );
+}
+
 trait BootstrapResultExt {
     fn await_ok(self);
 }

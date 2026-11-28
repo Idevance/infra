@@ -167,53 +167,53 @@ pub async fn admit_candidate(pool: &DbPool) -> Result<AdmitOutcome, Error> {
 }
 
 async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
-    let mut tx = pool.begin().await?;
-    // R2-01：锁前设置有界超时（gate 行锁 + 候选 INSERT 全部有界）。
-    super::executor::apply_bounded_timeouts(&mut tx).await?;
+    // R3-01+02：事务生命周期由守卫统一管理（锁前超时 / watchdog 总时长
+    // 上限 / restore 成功才提交 / 恢复失败淘汰连接 / Drop 兜底清理）。
+    let mut guard = super::guard::BoundedTx::begin(pool).await?;
 
     // 1. 锁 gate 行（统一锁顺序第一步）。
     let gate: Option<GateRow> = db_tx_fetch_optional!(
-        &mut tx,
+        &mut *guard,
         GateRow,
         "SELECT status, window_ends_at, winner_request_id FROM iam_bootstrap_init_gate WHERE id = ? FOR UPDATE",
         GATE_ID
     )?;
     let Some(gate) = gate else {
         // gate 行缺失属迁移破坏，fail-closed 拒绝准入。
-        let _ = super::executor::restore_session_timeouts(&mut tx).await;
-        tx.rollback().await?;
-        return Ok(AdmitOutcome::RejectedClosed);
+        return guard
+            .rollback_with_value(AdmitOutcome::RejectedClosed)
+            .await;
     };
 
     // 2. 锁后读数据库时钟。
-    let now = tx_now(&mut tx).await?;
+    let now = tx_now(&mut guard).await?;
 
     // 3. 按 gate 状态判定。
     let window_ends_at;
     match gate.status.as_str() {
         "closed" => {
-            let _ = super::executor::restore_session_timeouts(&mut tx).await;
-            tx.rollback().await?;
-            return Ok(AdmitOutcome::RejectedClosed);
+            return guard
+                .rollback_with_value(AdmitOutcome::RejectedClosed)
+                .await;
         }
         "collecting" => match gate.window_ends_at {
             Some(ends) if now >= ends => {
-                let _ = super::executor::restore_session_timeouts(&mut tx).await;
-                tx.rollback().await?;
-                return Ok(AdmitOutcome::RejectedWindowExpired);
+                return guard
+                    .rollback_with_value(AdmitOutcome::RejectedWindowExpired)
+                    .await;
             }
             Some(ends) => window_ends_at = ends,
             // 窗口字段缺失属数据破坏，fail-closed。
             None => {
-                let _ = super::executor::restore_session_timeouts(&mut tx).await;
-                tx.rollback().await?;
-                return Ok(AdmitOutcome::RejectedWindowExpired);
+                return guard
+                    .rollback_with_value(AdmitOutcome::RejectedWindowExpired)
+                    .await;
             }
         },
         "idle" => {
             let ends = now + Duration::seconds(WINDOW_SECS);
             let n = db_tx_execute!(
-                &mut tx,
+                &mut *guard,
                 "UPDATE iam_bootstrap_init_gate SET status = 'collecting', window_started_at = ?, window_ends_at = ?, updated_at = ? WHERE id = ? AND status = 'idle'",
                 now,
                 ends,
@@ -223,24 +223,24 @@ async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
             if n != 1 {
                 // 并发下另一事务抢先开窗（理论上不可能：我们持有行锁），
                 // 防御性回滚重审。
-                let _ = super::executor::restore_session_timeouts(&mut tx).await;
-                tx.rollback().await?;
-                return Ok(AdmitOutcome::RejectedClosed);
+                return guard
+                    .rollback_with_value(AdmitOutcome::RejectedClosed)
+                    .await;
             }
             window_ends_at = ends;
         }
         other => {
             tracing::error!(status = %other, "bootstrap gate unknown status");
-            let _ = super::executor::restore_session_timeouts(&mut tx).await;
-            tx.rollback().await?;
-            return Ok(AdmitOutcome::RejectedClosed);
+            return guard
+                .rollback_with_value(AdmitOutcome::RejectedClosed)
+                .await;
         }
     }
 
     // 4. 同事务插入候选记录（自增 id 是窗口关闭后的仲裁顺序）。
     let request_id: i64 = match pool.dialect() {
         digua_common_db::dialect::DialectKind::Postgres => db_tx_fetch_scalar!(
-            &mut tx,
+            &mut *guard,
             i64,
             "INSERT INTO iam_bootstrap_init_requests (status, created_at, updated_at) \
                  VALUES ('collecting', ?, ?) RETURNING id",
@@ -249,18 +249,18 @@ async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
         )?,
         _ => {
             db_tx_execute!(
-                &mut tx,
+                &mut *guard,
                 "INSERT INTO iam_bootstrap_init_requests (status, created_at, updated_at) \
                  VALUES ('collecting', ?, ?)",
                 now,
                 now
             )?;
-            tx_last_insert_id(&mut tx).await?
+            tx_last_insert_id(&mut guard).await?
         }
     };
 
-    super::executor::restore_session_timeouts(&mut tx).await?;
-    tx.commit().await?;
+    // restore 成功才提交（守卫内部保证；恢复失败 → 淘汰连接 + Err）。
+    guard.commit().await?;
     Ok(AdmitOutcome::Admitted {
         request_id,
         window_ends_at,
@@ -282,89 +282,87 @@ pub async fn try_close_window(pool: &DbPool) -> Result<CloseOutcome, Error> {
 }
 
 async fn close_once(pool: &DbPool) -> Result<CloseOutcome, Error> {
-    let mut tx = pool.begin().await?;
-    // R2-01：锁前设置有界超时（关闭事务可能等待在途准入事务，必须可界）。
-    super::executor::apply_bounded_timeouts(&mut tx).await?;
+    // R3-01+02：事务生命周期由守卫统一管理（同 admit_once）。
+    let mut guard = super::guard::BoundedTx::begin(pool).await?;
 
     // 1. 锁 gate 行：等待所有在途准入事务提交/回滚（不会漏掉未提交候选）。
     let gate: Option<GateRow> = db_tx_fetch_optional!(
-        &mut tx,
+        &mut *guard,
         GateRow,
         "SELECT status, window_ends_at, winner_request_id FROM iam_bootstrap_init_gate WHERE id = ? FOR UPDATE",
         GATE_ID
     )?;
     let Some(gate) = gate else {
-        let _ = super::executor::restore_session_timeouts(&mut tx).await;
-        tx.rollback().await?;
-        return Ok(CloseOutcome::AlreadyClosed { winner: None });
+        return guard
+            .rollback_with_value(CloseOutcome::AlreadyClosed { winner: None })
+            .await;
     };
 
     match gate.status.as_str() {
         "closed" => {
-            let _ = super::executor::restore_session_timeouts(&mut tx).await;
-            tx.rollback().await?;
-            return Ok(CloseOutcome::AlreadyClosed {
-                winner: gate.winner_request_id,
-            });
+            return guard
+                .rollback_with_value(CloseOutcome::AlreadyClosed {
+                    winner: gate.winner_request_id,
+                })
+                .await;
         }
         "idle" => {
             // 尚无任何轮次：无窗口可关。
-            let _ = super::executor::restore_session_timeouts(&mut tx).await;
-            tx.rollback().await?;
-            return Ok(CloseOutcome::AlreadyClosed { winner: None });
+            return guard
+                .rollback_with_value(CloseOutcome::AlreadyClosed { winner: None })
+                .await;
         }
         _ => {}
     }
 
     // 2. 锁后读时钟确认到期。
-    let now = tx_now(&mut tx).await?;
+    let now = tx_now(&mut guard).await?;
     let Some(ends) = gate.window_ends_at else {
-        tx.rollback().await?;
-        return Ok(CloseOutcome::EmptyRound);
+        return guard.rollback_with_value(CloseOutcome::EmptyRound).await;
     };
     if now < ends {
-        tx.rollback().await?;
-        return Ok(CloseOutcome::NotYet {
-            window_ends_at: ends,
-        });
+        return guard
+            .rollback_with_value(CloseOutcome::NotYet {
+                window_ends_at: ends,
+            })
+            .await;
     }
 
     // 3. 选全部已提交候选中的最小自增 id 作为唯一胜出者。
     let winner: Option<(i64,)> = db_tx_fetch_optional!(
-        &mut tx,
+        &mut *guard,
         (i64,),
         "SELECT MIN(id) FROM iam_bootstrap_init_requests WHERE status = 'collecting'"
     )?;
     let Some((winner_id,)) = winner else {
         // 空轮：保持 collecting，等候选出现（候选行不会被删除）。
-        tx.rollback().await?;
-        return Ok(CloseOutcome::EmptyRound);
+        return guard.rollback_with_value(CloseOutcome::EmptyRound).await;
     };
 
     // 4. 同事务：败者置 rejected、胜者置 selected、gate 关闭并记录 winner。
     db_tx_execute!(
-        &mut tx,
+        &mut *guard,
         "UPDATE iam_bootstrap_init_requests SET status = 'rejected', updated_at = ? \
          WHERE status = 'collecting' AND id != ?",
         now,
         winner_id
     )?;
     db_tx_execute!(
-        &mut tx,
+        &mut *guard,
         "UPDATE iam_bootstrap_init_requests SET status = 'selected', updated_at = ? WHERE id = ?",
         now,
         winner_id
     )?;
     db_tx_execute!(
-        &mut tx,
+        &mut *guard,
         "UPDATE iam_bootstrap_init_gate SET status = 'closed', winner_request_id = ?, updated_at = ? WHERE id = ?",
         winner_id,
         now,
         GATE_ID
     )?;
 
-    super::executor::restore_session_timeouts(&mut tx).await?;
-    tx.commit().await?;
+    // restore 成功才提交（守卫内部保证；恢复失败 → 淘汰连接 + Err）。
+    guard.commit().await?;
     Ok(CloseOutcome::Closed {
         winner: Some(winner_id),
     })

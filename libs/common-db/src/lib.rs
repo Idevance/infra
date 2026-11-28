@@ -182,11 +182,61 @@ pub async fn init_pool_with(database_url: &str, max_connections: u32) -> AppResu
     match dialect {
         #[cfg(feature = "mysql")]
         DialectKind::Mysql => {
+            // 第二道防线（WP-BOOTSTRAP-01-R3 / R3-01）：会话级系统变量
+            // 残留检测。iam-service 的 Bootstrap 事务会临时把
+            // `innodb_lock_wait_timeout` 调小（正常路径由事务守卫还原；
+            // 异常路径兜底见此）——连接归还池时若发现会话值偏离该池
+            // 建立时观测的基线，返回 `Err` → sqlx 对该连接执行
+            // `close_hard()` 丢弃，绝不让被污染的连接进入空闲队列被
+            // 非 Bootstrap 请求复用。基线 = 池建立后第一条连接的会话
+            // 初值（继承服务器 global 配置；运行期只读，不感知运行中的
+            // global 变更——本仓库无此用法）。
+            let timeout_baseline = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(-1));
+            let baseline_for_hook = timeout_baseline.clone();
             let pool = sqlx::mysql::MySqlPoolOptions::new()
                 .max_connections(max_connections)
+                .after_release(move |conn, _meta| {
+                    let baseline = baseline_for_hook.clone();
+                    Box::pin(async move {
+                        // innodb_lock_wait_timeout 是 BIGINT UNSIGNED：
+                        // sqlx 需按 u64 解码（i64 会报类型不兼容）。
+                        let (current,): (u64,) =
+                            sqlx::query_as("SELECT @@innodb_lock_wait_timeout")
+                                .fetch_one(conn)
+                                .await?;
+                        let current = i64::try_from(current).map_err(|_| {
+                            sqlx::Error::Configuration("innodb_lock_wait_timeout overflow".into())
+                        })?;
+                        let expected = baseline.load(std::sync::atomic::Ordering::Acquire);
+                        if expected < 0 {
+                            // 首次归还：记录该池的会话基线（新鲜连接初值）。
+                            baseline.store(current, std::sync::atomic::Ordering::Release);
+                            Ok(true)
+                        } else if current != expected {
+                            Err(sqlx::Error::Configuration(
+                                format!(
+                                    "session variable innodb_lock_wait_timeout drifted \
+                                     (expected {expected}, got {current}); \
+                                     connection evicted by after_release guard"
+                                )
+                                .into(),
+                            ))
+                        } else {
+                            Ok(true)
+                        }
+                    })
+                })
                 .connect(database_url)
                 .await
                 .map_err(|e| AppError::internal("DB_CONNECT", e.to_string()))?;
+            let (observed,): (u64,) = sqlx::query_as("SELECT @@innodb_lock_wait_timeout")
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| AppError::internal("DB_CONNECT", e.to_string()))?;
+            let observed = i64::try_from(observed).map_err(|_| {
+                AppError::internal("DB_CONNECT", "innodb_lock_wait_timeout overflow")
+            })?;
+            timeout_baseline.store(observed, std::sync::atomic::Ordering::Release);
             Ok(DbPool::Mysql(pool))
         }
         #[cfg(feature = "postgres")]
@@ -216,6 +266,8 @@ pub async fn init_pool_with(database_url: &str, max_connections: u32) -> AppResu
                 .map_err(|e| AppError::internal("DB_CONNECT", e.to_string()))?;
             Ok(DbPool::Sqlite(pool))
         }
+        // 全方言启用时三臂已穷尽（clippy unreachable_patterns）。
+        #[allow(unreachable_patterns)]
         _ => Err(AppError::internal(
             "DB_FEATURE",
             "no database feature enabled for the requested dialect",
@@ -249,6 +301,12 @@ pub async fn run_migrations(pool: &DbPool, migrations_path: &str) -> AppResult<(
         )),
         #[cfg(feature = "sqlite")]
         DbPool::Sqlite(_p) => Err(AppError::internal(
+            "DB_MIGRATE",
+            "runtime migration path not supported; use embedded Migrator",
+        )),
+        // 全方言启用时三臂已穷尽（clippy unreachable_patterns）。
+        #[allow(unreachable_patterns)]
+        _ => Err(AppError::internal(
             "DB_MIGRATE",
             "runtime migration path not supported; use embedded Migrator",
         )),
