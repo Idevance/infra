@@ -1674,7 +1674,7 @@ use iam_service::service::bootstrap::guard::{self, BoundedTx};
 /// digua 方言事务 → 底层 sqlx MySQL 事务（测试内直接 sqlx 调用用）。
 fn tx_mysql<'a, 'b>(tx: &'b mut digua_common_db::Transaction<'a>) -> &'b mut sqlx::MySqlConnection {
     match tx {
-        digua_common_db::Transaction::Mysql(t) => &mut **t,
+        digua_common_db::Transaction::Mysql(t) => t,
         #[allow(unreachable_patterns)]
         _ => unreachable!("mysql test transaction"),
     }
@@ -1778,7 +1778,7 @@ async fn r3_session_vars_restored_after_sql_failure_rollback() {
     );
     let conn_id = guard.conn_id_for_test().expect("mysql conn id");
     let in_guard: (u64,) = sqlx::query_as("SELECT @@innodb_lock_wait_timeout")
-        .fetch_one(tx_mysql(&mut *guard))
+        .fetch_one(tx_mysql(&mut guard))
         .await
         .expect("read in-tx session var");
     assert_ne!(
@@ -1788,7 +1788,7 @@ async fn r3_session_vars_restored_after_sql_failure_rollback() {
 
     // 业务失败 → 显式回滚收尾（守卫 restore）。
     let err = sqlx::query("INSERT INTO iam_bootstrap_init_gate (id) VALUES (1)")
-        .execute(tx_mysql(&mut *guard))
+        .execute(tx_mysql(&mut guard))
         .await
         .expect_err("duplicate PK must fail (gate control row id=1 exists)");
     let out: Result<(), _> = guard.rollback_with(err).await;
@@ -1868,7 +1868,7 @@ async fn r3_restore_failure_forbids_commit_and_evicts_connection() {
          VALUES (?, 1, 'r3-evict-user', 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
     )
     .bind(&user_id)
-    .execute(tx_mysql(&mut *guard))
+    .execute(tx_mysql(&mut guard))
     .await
     .expect("business insert inside tx");
 
@@ -1935,11 +1935,11 @@ async fn r3_tx_total_timeout_kills_statement_rolls_back_and_frees_lock() {
          VALUES (?, 1, 'r3-watchdog-user', 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
     )
     .bind(&user_id)
-    .execute(tx_mysql(&mut *guard))
+    .execute(tx_mysql(&mut guard))
     .await
     .expect("business insert");
     let body_err = sqlx::query_as::<_, (u64,)>("SELECT SLEEP(60)")
-        .fetch_one(tx_mysql(&mut *guard))
+        .fetch_one(tx_mysql(&mut guard))
         .await
         .expect_err("long statement must be killed by the watchdog");
     let _ = body_err;
@@ -2036,11 +2036,11 @@ async fn r3_timeout_ambiguity_resolved_by_idempotent_recovery() {
     .bind(format!("u-amb-{}", nanoid::nanoid!(8)))
     .bind(creds.username.as_str())
     .bind(&password_hash)
-    .execute(tx_mysql(&mut *guard))
+    .execute(tx_mysql(&mut guard))
     .await
     .expect("insert");
     let body_err = sqlx::query_as::<_, (u64,)>("SELECT SLEEP(60)")
-        .fetch_one(tx_mysql(&mut *guard))
+        .fetch_one(tx_mysql(&mut guard))
         .await
         .expect_err("killed by watchdog");
     let _ = guard.rollback_with::<()>(body_err).await;
