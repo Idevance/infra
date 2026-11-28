@@ -256,7 +256,17 @@ impl BootstrapService {
         let owner = executor::instance_id();
         executor::claim_execution(&self.state.db, request_id, &owner)
             .await
-            .map_err(|e| IamError::Internal(format!("bootstrap claim failed: {e}")))?
+            // R2-06：claim 的锁等待超时 = 可重试 409（区分于真正 DB 故障）。
+            .map_err(|e| {
+                if executor::is_lock_or_statement_timeout(&e) {
+                    tracing::warn!(request_id, "bootstrap claim timed out on lock wait");
+                    IamError::BootstrapConflict(
+                        "bootstrap claim lock wait timeout; retry recovery".into(),
+                    )
+                } else {
+                    IamError::Internal(format!("bootstrap claim failed: {e}"))
+                }
+            })?
             .ok_or_else(|| {
                 // 租约未到期（另一实例执行中）或记录不可执行 → 409。
                 IamError::BootstrapConflict(
@@ -376,6 +386,20 @@ impl BootstrapService {
                             "bootstrap execution lost to a newer epoch".into(),
                         ));
                     }
+                }
+                Err(StepFailure::Timeout) => {
+                    // R2-02/R2-06：锁等待超时 = 可重试，非步骤失败——不写
+                    // failed/last_error（事务已回滚、状态未污染），直接返回
+                    // 409 让用户再次触发恢复。step 停留在 running（恢复时
+                    // 按 pending 语义重跑，幂等）。
+                    tracing::warn!(
+                        step = %key,
+                        request_id = handle.request_id,
+                        "bootstrap step tx timed out on lock wait; returning retryable conflict"
+                    );
+                    return Err(IamError::BootstrapConflict(
+                        "bootstrap database lock wait timeout; retry recovery".into(),
+                    ));
                 }
                 Err(failure) => {
                     let (summary, err) = map_failure(key, &failure);
@@ -561,6 +585,14 @@ fn map_failure(key: &str, failure: &StepFailure) -> (&'static str, IamError) {
         StepFailure::Dependency(_) => (
             "dependency_unavailable",
             IamError::BootstrapDependencyUnavailable,
+        ),
+        StepFailure::Timeout => (
+            // R2-06：锁等待/语句超时是可重试错误——错误摘要区分于业务失败，
+            // 不含 SQL/凭据；客户端可再次发起恢复。
+            "db_lock_timeout",
+            IamError::BootstrapConflict(
+                "bootstrap database lock wait timeout; retry recovery".into(),
+            ),
         ),
     }
 }

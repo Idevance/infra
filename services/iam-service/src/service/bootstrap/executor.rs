@@ -6,17 +6,51 @@
 //! 者在执行权被重新授予后无法继续写入。
 //!
 //! 不使用进程本地锁 / Mutex：跨实例互斥只由数据库保证。
+//!
+//! # 锁等待有界化（WP-BOOTSTRAP-01-R2 / R2-01）
+//!
+//! 所有 Bootstrap 事务都在**获取任何行锁之前**设置数据库级超时：
+//!
+//! - PostgreSQL（事务级，随事务结束自动失效，不污染其他连接）：
+//!   `SET LOCAL lock_timeout = '5s'` + `SET LOCAL statement_timeout = '10s'`。
+//!   超时错误 SQLSTATE：`55P03`（lock_not_available）/ `57014`（query_canceled）。
+//! - MySQL（会话级，事务结束前显式恢复 DEFAULT，避免残留到池内其他业务）：
+//!   `SET innodb_lock_wait_timeout = 5`。超时错误：`1205`（ER_LOCK_WAIT_TIMEOUT）。
+//!   MySQL 无事务级 statement timeout；事务总时长 = 固定短语句序列 × 各自
+//!   锁等待上限（见 `apply_bounded_timeouts` doc 的论证），并有租约 90s 上限。
+//!
+//! 超时后的行为：事务回滚（`in_bounded_tx` 显式 rollback，无部分提交），
+//! 错误映射为**可重试**的 409 Conflict（`IamError::BootstrapConflict`），
+//! 不写入 failed 状态、不影响 completed 判定——用户再次访问同一 Bootstrap
+//! URL 即可重新竞争执行权（设计 Q7/Q8）。
 
 use chrono::{DateTime, Duration, Utc};
-use digua_common_db::{db_execute, db_fetch_optional, db_tx_fetch_optional, DbPool, Transaction};
+use digua_common_db::{
+    db_fetch_optional, db_tx_execute, db_tx_fetch_optional, DbPool, Transaction,
+};
 use serde_json::Value;
 use sqlx::Error;
 
-use super::gate::{db_now, tx_now};
+use super::gate::tx_now;
 
 /// 执行租约时长（秒）。步骤失败时主动释放（Q7：释放或等待到期二选一，
 /// 本实现选择主动释放以便用户立即恢复）。
 pub const LEASE_SECS: i64 = 90;
+
+/// Bootstrap 事务的锁等待上限（秒）。
+///
+/// - PostgreSQL：`SET LOCAL lock_timeout`（事务级）。
+/// - MySQL：`SET innodb_lock_wait_timeout`（会话级，事务结束前恢复 DEFAULT）。
+///
+/// 取值依据：Bootstrap 事务都是固定短语句序列，正常锁竞争（与旧执行者
+/// 的业务事务/claim 竞争同一 request 行）持锁为毫秒级；5s 足够覆盖正常
+/// 竞争又让用户快速得到可重试错误，而不是无限等待。
+pub const LOCK_WAIT_TIMEOUT_SECS: u64 = 5;
+
+/// PostgreSQL 单语句执行上限（秒；`SET LOCAL statement_timeout`）。
+/// MySQL 无事务级等价物——其事务总时长由"固定语句数 × 锁等待上限 +
+/// 毫秒级语句执行"有界化（见模块 doc）。
+pub const STATEMENT_TIMEOUT_SECS: u64 = 10;
 
 /// 当前执行权句柄（fencing 三元组）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +104,140 @@ pub async fn fetch_request(pool: &DbPool, id: i64) -> Result<Option<RequestRow>,
     )
 }
 
+/// 在 Bootstrap 事务内设置数据库级超时（R2-01）。
+///
+/// **必须在事务内任何锁获取语句之前调用**——`SET LOCAL` / 会话变量只影响
+/// 其后获取的锁与语句。双方言适配：
+///
+/// - PG：`SET LOCAL lock_timeout = '<N>s'` + `SET LOCAL statement_timeout =
+///   '<N>s'`——事务级，随 COMMIT/ROLLBACK 自动失效，不污染连接池其他业务；
+/// - MySQL：`SET innodb_lock_wait_timeout = <N>`——会话级立即生效且对目标
+///   事务生效；**事务结束（commit/rollback）前必须调用
+///   [`restore_session_timeouts`] 还原 DEFAULT**，避免残留值影响池内
+///   非 Bootstrap 请求。应用层超时不用于 MySQL 事务（避免取消路径残留）。
+///
+/// 超时值来自代码常量（无外部输入），SET 语句不含可注入参数。
+pub async fn apply_bounded_timeouts(tx: &mut Transaction<'_>) -> Result<(), Error> {
+    match tx {
+        #[cfg(feature = "postgres")]
+        Transaction::Postgres(_) => {
+            let sql = format!(
+                "SET LOCAL lock_timeout = '{LOCK_WAIT_TIMEOUT_SECS}s'; \
+                 SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT_SECS}s'"
+            );
+            // 两条 SET 逐条执行（迁移执行器之外的常规语句路径）。
+            for stmt in sql.split(';') {
+                let s = stmt.trim();
+                if s.is_empty() {
+                    continue;
+                }
+                sqlx::query(s).execute(&mut **tx_as_pg(tx)).await?;
+            }
+            Ok(())
+        }
+        #[cfg(feature = "mysql")]
+        Transaction::Mysql(_) => {
+            let sql = format!("SET innodb_lock_wait_timeout = {LOCK_WAIT_TIMEOUT_SECS}");
+            sqlx::query(&sql).execute(&mut **tx_as_mysql(tx)).await?;
+            Ok(())
+        }
+        #[allow(unreachable_patterns)]
+        _ => Err(Error::Configuration(
+            "bootstrap: dialect not enabled".into(),
+        )),
+    }
+}
+
+/// MySQL 会话超时还原（事务结束前调用；PG 为 no-op——`SET LOCAL` 自动失效）。
+pub async fn restore_session_timeouts(tx: &mut Transaction<'_>) -> Result<(), Error> {
+    match tx {
+        #[cfg(feature = "mysql")]
+        Transaction::Mysql(_) => {
+            sqlx::query("SET innodb_lock_wait_timeout = DEFAULT")
+                .execute(&mut **tx_as_mysql(tx))
+                .await?;
+            Ok(())
+        }
+        #[cfg(feature = "postgres")]
+        Transaction::Postgres(_) => Ok(()),
+        #[allow(unreachable_patterns)]
+        _ => Err(Error::Configuration(
+            "bootstrap: dialect not enabled".into(),
+        )),
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn tx_as_pg<'a, 'b>(tx: &'b mut Transaction<'a>) -> &'b mut sqlx::Transaction<'a, sqlx::Postgres> {
+    match tx {
+        Transaction::Postgres(t) => t,
+        #[allow(unreachable_patterns)]
+        _ => unreachable!("pg tx"),
+    }
+}
+
+#[cfg(feature = "mysql")]
+fn tx_as_mysql<'a, 'b>(tx: &'b mut Transaction<'a>) -> &'b mut sqlx::Transaction<'a, sqlx::MySql> {
+    match tx {
+        Transaction::Mysql(t) => t,
+        #[allow(unreachable_patterns)]
+        _ => unreachable!("mysql tx"),
+    }
+}
+
+/// 判定数据库错误是否为锁等待/语句超时（R2-06：与业务失败区分，映射为
+/// 可重试 409 而非永久失败）。
+pub fn is_lock_or_statement_timeout(e: &Error) -> bool {
+    match e {
+        Error::Database(db) => {
+            let code_owned = db.code();
+            let code = code_owned.as_deref().unwrap_or("");
+            let msg = db.message();
+            // PG：55P03 lock_not_available（lock_timeout）、57014 query_canceled
+            //（statement_timeout）；MySQL：1205 ER_LOCK_WAIT_TIMEOUT。
+            matches!(code, "55P03" | "57014" | "1205")
+                || msg.contains("lock wait timeout")
+                || msg.contains("Lock wait timeout")
+                || msg.contains("statement timeout")
+                || msg.contains("canceling statement due to statement timeout")
+        }
+        _ => false,
+    }
+}
+
+/// 在有界短事务中执行语句块（R2-02：claim / 续租 / fencing 写入等池级
+/// 单语句路径统一走这里）。
+///
+/// 语义：BEGIN → `apply_bounded_timeouts`（锁前生效）→ `$body`（语句 +
+/// 可选读回，`$tx` 为 `&mut Transaction`）→ 成功：还原会话超时 → COMMIT；
+/// 失败：尽力还原 → 显式 ROLLBACK → 错误向上传播（**无部分提交**）。
+/// `restore` 在错误路径是 best-effort（连接故障时连接本身会被池丢弃，
+/// 会话变量随之消失）。
+macro_rules! bounded_exec {
+    ($pool:expr, |$tx:ident| $body:block) => {{
+        let __out: Result<_, Error>;
+        let mut tx = $pool.begin().await?;
+        apply_bounded_timeouts(&mut tx).await?;
+        let __r = (async {
+            let $tx = &mut tx;
+            $body
+        })
+        .await;
+        __out = match __r {
+            Ok(v) => {
+                restore_session_timeouts(&mut tx).await?;
+                tx.commit().await.map(|_| v)
+            }
+            Err(e) => {
+                let _ = restore_session_timeouts(&mut tx).await;
+                let _ = tx.rollback().await;
+                Err(e)
+            }
+        };
+        __out
+    }};
+}
+
 /// 读取 gate 指定的胜出记录（含 gate 关闭前的历史 winner）。
 pub async fn find_winner_request(
     pool: &DbPool,
@@ -113,6 +281,29 @@ pub async fn find_winner_request(
 ///
 /// 锁后 DB 时钟判定租约（`tx_now`，不用本地时钟）；过期 → `LeaseExpired`
 /// （fail-closed：等待用户显式恢复重新 claim，不自动续期）。
+///
+/// # 租约与业务事务的语义（R2-03，正式定义）
+///
+/// 1. **租约的用途**：只控制"新的执行者能否取得执行权"（claim 的 WHERE
+///    条件），不是业务事务的看门狗。
+/// 2. **持锁事务的合法性窗口**：业务事务在取得 request 行锁**之后**用
+///    锁后数据库当前时间（PG `clock_timestamp()` / MySQL `NOW(6)`，非
+///    事务开始时间）校验 owner/epoch/status/lease——校验通过即本次原子
+///    事务可以在其有界时间内（见 `apply_bounded_timeouts`）完成。
+/// 3. **不可绕过**：新执行者的 claim 需要同一行的排他行锁，因此不可能
+///    绕过尚未结束的业务事务并发执行同一 Step（R1 互斥证明）。
+/// 4. **锁等待期间租约过期**：若旧事务在租约过期后仍持有行锁，新执行者
+///    的 claim 事务会等待该事务结束，或等待 `lock_timeout`（5s）超时回滚
+///    ——两种结果都不会产生并发的双执行者。
+/// 5. **提交后重新校验**：旧事务提交后，新执行者的 claim 读到最新行；
+///    旧执行者后续的任何写入（lock_and_verify / persist / claim）都会因
+///    owner/epoch fencing 失败——不能继续使用旧执行权。
+/// 6. **超时即回滚**：锁等待超时或语句超时 → 事务回滚，无部分业务写入；
+///    超时映射为可重试 409（`StepFailure::Timeout`），不写入 failed、不
+///    误标 completed。
+/// 7. **租约不可替代事务超时**：不通过延长租约来规避锁等待；租约时长
+///    （90s）与锁超时（5s）是两个独立的有界量。
+///
 /// 锁定读的行形态（owner, epoch, status, lease, admin_user_id）。
 type LockedAuthorityRow = (
     Option<String>,
@@ -204,58 +395,64 @@ pub async fn claim_execution(
     request_id: i64,
     owner: &str,
 ) -> Result<Option<ExecutionHandle>, Error> {
-    let now = db_now(pool).await?;
-    let lease_end = now + Duration::seconds(LEASE_SECS);
-    let n = db_execute!(
-        pool,
-        "UPDATE iam_bootstrap_init_requests \
-         SET status = 'running', execution_owner = ?, execution_epoch = execution_epoch + 1, \
-             lease_expires_at = ?, started_at = ?, updated_at = ? \
-         WHERE id = ? \
-           AND status IN ('selected', 'failed', 'running') \
-           AND (lease_expires_at IS NULL OR lease_expires_at < ?)",
-        owner,
-        lease_end,
-        now,
-        now,
-        request_id,
-        now
-    )?;
-    if n != 1 {
-        return Ok(None);
-    }
-    // 读回新 epoch：claim 的 UPDATE 已把 owner 置为本次调用方且租约在手，
-    // 同 owner 读取不会看到别的 claimer 的 epoch。
-    let row: Option<(i64,)> = db_fetch_optional!(
-        pool,
-        (i64,),
-        "SELECT execution_epoch FROM iam_bootstrap_init_requests \
-         WHERE id = ? AND execution_owner = ?",
-        request_id,
-        owner
-    )?;
-    Ok(row.map(|(epoch,)| ExecutionHandle {
-        request_id,
-        owner: owner.to_string(),
-        epoch,
-    }))
+    // 有界短事务（R2-02）：锁等待受 lock_timeout 约束；UPDATE 与 epoch
+    // 读回在同一事务内（claim 成功后同 owner 读取不会看到别的 claimer）。
+    bounded_exec!(pool, |tx| {
+        let now = tx_now(tx).await?;
+        let lease_end = now + Duration::seconds(LEASE_SECS);
+        let n = db_tx_execute!(
+            tx,
+            "UPDATE iam_bootstrap_init_requests \
+             SET status = 'running', execution_owner = ?, execution_epoch = execution_epoch + 1, \
+                 lease_expires_at = ?, started_at = ?, updated_at = ? \
+             WHERE id = ? \
+               AND status IN ('selected', 'failed', 'running') \
+               AND (lease_expires_at IS NULL OR lease_expires_at < ?)",
+            owner,
+            lease_end,
+            now,
+            now,
+            request_id,
+            now
+        )?;
+        if n != 1 {
+            return Ok(None);
+        }
+        // 读回新 epoch（同事务，行锁在手）。
+        let row: Option<(i64,)> = digua_common_db::db_tx_fetch_optional!(
+            tx,
+            (i64,),
+            "SELECT execution_epoch FROM iam_bootstrap_init_requests \
+             WHERE id = ? AND execution_owner = ?",
+            request_id,
+            owner
+        )?;
+        Ok(row.map(|(epoch,)| ExecutionHandle {
+            request_id,
+            owner: owner.to_string(),
+            epoch,
+        }))
+    })
 }
 
 /// 续租（owner+epoch 条件更新；返回 false = 执行权已丢失）。
+/// 有界短事务（R2-02）。
 pub async fn renew_lease(pool: &DbPool, handle: &ExecutionHandle) -> Result<bool, Error> {
-    let now = db_now(pool).await?;
-    let lease_end = now + Duration::seconds(LEASE_SECS);
-    let n = db_execute!(
-        pool,
-        "UPDATE iam_bootstrap_init_requests SET lease_expires_at = ?, updated_at = ? \
-         WHERE id = ? AND execution_owner = ? AND execution_epoch = ? AND status = 'running'",
-        lease_end,
-        now,
-        handle.request_id,
-        &handle.owner,
-        handle.epoch
-    )?;
-    Ok(n == 1)
+    bounded_exec!(pool, |tx| {
+        let now = tx_now(tx).await?;
+        let lease_end = now + Duration::seconds(LEASE_SECS);
+        let n = db_tx_execute!(
+            tx,
+            "UPDATE iam_bootstrap_init_requests SET lease_expires_at = ?, updated_at = ? \
+             WHERE id = ? AND execution_owner = ? AND execution_epoch = ? AND status = 'running'",
+            lease_end,
+            now,
+            handle.request_id,
+            &handle.owner,
+            handle.epoch
+        )?;
+        Ok(n == 1)
+    })
 }
 
 /// 持久化步骤状态（fencing 写入：owner+epoch 条件，旧执行者写不进）。
@@ -267,18 +464,21 @@ pub async fn persist_step_progress(
     steps: &Value,
     now: DateTime<Utc>,
 ) -> Result<bool, Error> {
-    let n = db_execute!(
-        pool,
-        "UPDATE iam_bootstrap_init_requests SET steps = ?, status = 'running', last_error = NULL, updated_at = ? \
-         WHERE id = ? AND execution_owner = ? AND execution_epoch = ? \
-           AND status IN ('running', 'selected', 'failed')",
-        steps,
-        now,
-        handle.request_id,
-        &handle.owner,
-        handle.epoch
-    )?;
-    Ok(n == 1)
+    // 有界短事务（R2-02）。
+    bounded_exec!(pool, |tx| {
+        let n = db_tx_execute!(
+            tx,
+            "UPDATE iam_bootstrap_init_requests SET steps = ?, status = 'running', last_error = NULL, updated_at = ? \
+             WHERE id = ? AND execution_owner = ? AND execution_epoch = ? \
+               AND status IN ('running', 'selected', 'failed')",
+            steps,
+            now,
+            handle.request_id,
+            &handle.owner,
+            handle.epoch
+        )?;
+        Ok(n == 1)
+    })
 }
 
 /// 标记单个步骤失败并释放租约（Q7：失败 → 总状态 failed，保留已完成
@@ -291,20 +491,23 @@ pub async fn mark_step_failed(
     now: DateTime<Utc>,
 ) -> Result<bool, Error> {
     let summary = truncate_summary(error_summary);
-    let n = db_execute!(
-        pool,
-        "UPDATE iam_bootstrap_init_requests \
-         SET steps = ?, status = 'failed', last_error = ?, lease_expires_at = NULL, updated_at = ? \
-         WHERE id = ? AND execution_owner = ? AND execution_epoch = ? \
-           AND status IN ('running', 'selected', 'failed')",
-        steps,
-        summary,
-        now,
-        handle.request_id,
-        &handle.owner,
-        handle.epoch
-    )?;
-    Ok(n == 1)
+    // 有界短事务（R2-02）。
+    bounded_exec!(pool, |tx| {
+        let n = db_tx_execute!(
+            tx,
+            "UPDATE iam_bootstrap_init_requests \
+             SET steps = ?, status = 'failed', last_error = ?, lease_expires_at = NULL, updated_at = ? \
+             WHERE id = ? AND execution_owner = ? AND execution_epoch = ? \
+               AND status IN ('running', 'selected', 'failed')",
+            steps,
+            summary,
+            now,
+            handle.request_id,
+            &handle.owner,
+            handle.epoch
+        )?;
+        Ok(n == 1)
+    })
 }
 
 /// 全部步骤完成 → 总状态 completed（唯一完成入口；调用方必须先用
@@ -315,20 +518,23 @@ pub async fn mark_completed(
     steps: &Value,
     now: DateTime<Utc>,
 ) -> Result<bool, Error> {
-    let n = db_execute!(
-        pool,
-        "UPDATE iam_bootstrap_init_requests \
-         SET steps = ?, status = 'completed', finished_at = ?, lease_expires_at = NULL, updated_at = ? \
-         WHERE id = ? AND execution_owner = ? AND execution_epoch = ? \
-           AND status IN ('running', 'selected', 'failed')",
-        steps,
-        now,
-        now,
-        handle.request_id,
-        &handle.owner,
-        handle.epoch
-    )?;
-    Ok(n == 1)
+    // 有界短事务（R2-02）：completed 唯一入口同样有界，超时不误标完成。
+    bounded_exec!(pool, |tx| {
+        let n = db_tx_execute!(
+            tx,
+            "UPDATE iam_bootstrap_init_requests \
+             SET steps = ?, status = 'completed', finished_at = ?, lease_expires_at = NULL, updated_at = ? \
+             WHERE id = ? AND execution_owner = ? AND execution_epoch = ? \
+               AND status IN ('running', 'selected', 'failed')",
+            steps,
+            now,
+            now,
+            handle.request_id,
+            &handle.owner,
+            handle.epoch
+        )?;
+        Ok(n == 1)
+    })
 }
 
 /// last_error 列截断（列宽 255；摘要只含错误码与步骤 key，安全）。

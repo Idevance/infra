@@ -15,6 +15,7 @@
 #![cfg(feature = "postgres")]
 
 use digua_common_db::{db_execute, db_fetch_one, DbPool};
+use iam_service::service::bootstrap::executor::LOCK_WAIT_TIMEOUT_SECS;
 use iam_service::service::bootstrap::{executor, gate};
 use std::time::Duration;
 
@@ -547,6 +548,710 @@ async fn pg_r1_admin_claim_unique_across_requests() {
             "unique index must reject cross-run duplicate claim"
         );
         tx.rollback().await.unwrap();
+    });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// WP-BOOTSTRAP-01-R2：PG 全流程 fixture（AppState + token-service stub）
+// 与 R2-05 无凭据恢复测试、R2-04 锁等待超时测试（任务书要求真实 PG）。
+// ═══════════════════════════════════════════════════════════════════════════
+
+use std::sync::Arc as StdArc;
+
+/// PG 全流程：在 pg_case! 提供的**同一**测试库上构造真实 AppState。
+fn pg_app_state(pool: &DbPool) -> iam_service::state::AppState {
+    let url = "postgres://test-local".to_string();
+
+    let config = iam_service::config::Config {
+        smtp: Default::default(),
+        public: Default::default(),
+        app: iam_service::config::AppConfig {
+            name: "iam-service".into(),
+            host: "0.0.0.0".into(),
+            port: 8081,
+        },
+        database: iam_service::config::DatabaseConfig {
+            url: url.clone(),
+            max_connections: 20,
+            min_connections: 2,
+        },
+        redis: iam_service::config::RedisConfig {
+            url: "redis://x".into(),
+            ttl_sec: 86400,
+            prefix: "test:".into(),
+        },
+        jwt: iam_service::config::JwtConfig {
+            private_key_path: "/dev/null".into(),
+            public_key_path: "/dev/null".into(),
+            access_token_ttl_minutes: 15,
+            refresh_token_ttl_days: 7,
+        },
+        consul: iam_service::config::ConsulConfig {
+            host: "consul".into(),
+            port: 8500,
+            service_name: "iam-service".into(),
+        },
+    };
+    let cache = digua_common_cache::MemoryCache::new(10000);
+    let outbox_repo = StdArc::new(digua_common_event::MySqlOutboxRepo::new(pool.clone()));
+    let jwks = StdArc::new(
+        digua_common_jwt::JWKSCache::from_pem(include_str!(
+            "../../token-service/tests/fixtures/test_token_public.pem"
+        ))
+        .expect("test public key must parse"),
+    );
+    let service_jwt = StdArc::new(digua_common_jwt::ServiceJwtCache::new(
+        digua_common_jwt::ServiceJwtConfig {
+            token_service_url: "http://localhost:0".into(),
+            bootstrap_token: "test-bt".into(),
+            caller_service_name: "iam-service".into(),
+            caller_tenant: 1,
+            refresh_skew: Duration::from_secs(60),
+            request_timeout: Duration::from_secs(5),
+        },
+        reqwest::Client::new(),
+        String::new(),
+    ));
+    let token_forward = StdArc::new(
+        iam_service::service::token_forward::TokenForwardClient::new(
+            service_jwt.clone(),
+            String::new(),
+        ),
+    );
+    iam_service::state::AppState::new(
+        pool.clone(),
+        cache,
+        config,
+        None,
+        outbox_repo,
+        jwks,
+        service_jwt,
+        token_forward,
+    )
+}
+
+/// stub token-service（与 MySQL 套件同款：service-jwt mint + readiness +
+/// ensure-grants + user-jwt）。
+async fn pg_stub_token_service(identity_ready: bool) -> wiremock::MockServer {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    let now = chrono::Utc::now().timestamp();
+    let svc_claims = serde_json::json!({
+        "iss": "token-service", "sub": "iam-service", "aud": "token-service",
+        "tid": 1, "iat": now, "exp": now + 3600, "roles": ["service"],
+    });
+    let service_jwt = digua_common_jwt::sign_token(
+        include_str!("../../token-service/tests/fixtures/test_token_private.pem"),
+        &svc_claims,
+        Duration::from_secs(3600),
+    )
+    .expect("sign svc-jwt");
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": service_jwt, "expires_in": 3600,
+        })))
+        .mount(&server)
+        .await;
+
+    let identity_body = if identity_ready {
+        serde_json::json!({
+            "identities": [
+                {"owner": "iam-service", "exists": true, "status": "active"},
+                {"owner": "notification-service", "exists": true, "status": "active"}
+            ],
+            "grants": [
+                {"owner": "iam-service", "audience": "token-service", "exists": true, "status": "active", "system_managed": true},
+                {"owner": "notification-service", "audience": "iam-service", "exists": true, "status": "active", "system_managed": true}
+            ]
+        })
+    } else {
+        serde_json::json!({
+            "identities": [
+                {"owner": "iam-service", "exists": true, "status": "active"},
+                {"owner": "notification-service", "exists": false, "status": null}
+            ],
+            "grants": []
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path("/internal/bootstrap/readiness"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(identity_body))
+        .mount(&server)
+        .await;
+
+    let ensure_body = if identity_ready {
+        serde_json::json!({
+            "ensured": [
+                {"owner": "iam-service", "audience": "token-service", "exists": true, "status": "active", "system_managed": true},
+                {"owner": "notification-service", "audience": "iam-service", "exists": true, "status": "active", "system_managed": true}
+            ],
+            "conflicts": []
+        })
+    } else {
+        serde_json::json!({"ensured": [], "conflicts": []})
+    };
+    Mock::given(method("POST"))
+        .and(path("/internal/bootstrap/ensure-grants"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ensure_body))
+        .mount(&server)
+        .await;
+
+    server
+}
+
+fn pg_point_state_to(
+    state: &iam_service::state::AppState,
+    uri: &str,
+) -> iam_service::state::AppState {
+    let mut s = state.clone();
+    let service_jwt = StdArc::new(digua_common_jwt::ServiceJwtCache::new(
+        digua_common_jwt::ServiceJwtConfig {
+            token_service_url: uri.to_string(),
+            bootstrap_token: "test-bt".into(),
+            caller_service_name: "iam-service".into(),
+            caller_tenant: 1,
+            refresh_skew: Duration::from_secs(60),
+            request_timeout: Duration::from_secs(5),
+        },
+        reqwest::Client::new(),
+        String::new(),
+    ));
+    let token_forward = StdArc::new(
+        iam_service::service::token_forward::TokenForwardClient::new(
+            service_jwt.clone(),
+            uri.to_string(),
+        ),
+    );
+    s.service_jwt = service_jwt;
+    s.token_forward = token_forward;
+    s
+}
+
+fn pg_admin_req(username: &str) -> iam_service::dto::BootstrapRequest {
+    iam_service::dto::BootstrapRequest {
+        username: Some(username.into()),
+        password: Some("First-Admin-Passw0rd!".into()),
+        email: Some("admin@example.com".into()),
+        nickname: Some("Bootstrap Admin".into()),
+    }
+}
+
+fn pg_empty_req() -> iam_service::dto::BootstrapRequest {
+    iam_service::dto::BootstrapRequest {
+        username: None,
+        password: None,
+        email: None,
+        nickname: None,
+    }
+}
+
+async fn pg_full_bootstrap(app: &iam_service::state::AppState, stub_uri: &str, username: &str) {
+    let state = pg_point_state_to(app, stub_uri);
+    iam_service::service::bootstrap::BootstrapService::with_init_password(
+        state,
+        Some("init-pw-123"),
+    )
+    .with_token_service_url(stub_uri.to_string())
+    .bootstrap(pg_admin_req(username), Some("init-pw-123".into()))
+    .await
+    .expect("pg full bootstrap must succeed");
+}
+
+async fn pg_winner_id(pool: &DbPool) -> i64 {
+    let (id,): (i64,) = db_fetch_one!(
+        pool,
+        (i64,),
+        "SELECT MIN(id) FROM iam_bootstrap_init_requests WHERE status = 'completed'"
+    )
+    .unwrap();
+    id
+}
+
+async fn pg_reset_step(pool: &DbPool, rid: i64, key: &str) {
+    let (steps,): (Option<serde_json::Value>,) = db_fetch_one!(
+        pool,
+        (Option<serde_json::Value>,),
+        "SELECT steps FROM iam_bootstrap_init_requests WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    let mut steps = steps.unwrap();
+    for step in steps["steps"].as_array_mut().unwrap() {
+        if step["key"].as_str() == Some(key) {
+            step["status"] = serde_json::json!("pending");
+        }
+    }
+    db_execute!(
+        pool,
+        "UPDATE iam_bootstrap_init_requests SET steps = ?, status = 'failed', lease_expires_at = NULL WHERE id = ?",
+        steps,
+        rid
+    )
+    .unwrap();
+}
+
+// ── R2-05：PG S03/S04 无凭据恢复（与 MySQL 行为一致）────────────────────
+
+/// S02/S03 completed、S04 pending → 无凭据恢复成功，S04 绑定到持久化的
+/// admin_user_id，不重复创建管理员/角色。
+#[tokio::test]
+async fn pg_r2_s04_pending_recovers_without_credentials() {
+    pg_case!("pg_r2_s04_pending_recovers_without_credentials", pool, {
+        let app = pg_app_state(pool);
+        let stub = pg_stub_token_service(true).await;
+        pg_full_bootstrap(&app, &stub.uri(), "admin").await;
+        let rid = pg_winner_id(pool).await;
+
+        pg_reset_step(pool, rid, "admin_tenant_role").await;
+        // 使执行可 claim（总状态回 failed，租约释放）。
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET status = 'failed', lease_expires_at = NULL WHERE id = ?",
+            rid
+        )
+        .unwrap();
+
+        let state = pg_point_state_to(&app, &stub.uri());
+        let resp = iam_service::service::bootstrap::BootstrapService::with_init_password(
+            state,
+            Some("init-pw-123"),
+        )
+        .with_token_service_url(stub.uri().to_string())
+        .bootstrap(pg_empty_req(), Some("init-pw-123".into()))
+        .await
+        .expect("PG recovery after S02 must not require credentials");
+        assert_eq!(resp.status, "completed");
+        assert_eq!(resp.admin_username.as_deref(), Some("admin"));
+
+        let (admin_id,): (String,) = db_fetch_one!(
+            pool,
+            (String,),
+            "SELECT admin_user_id FROM iam_bootstrap_init_requests WHERE id = ?",
+            rid
+        )
+        .unwrap();
+        let (users,): (i64,) = db_fetch_one!(
+            pool,
+            (i64,),
+            "SELECT COUNT(*) FROM iam_users WHERE username = 'admin'"
+        )
+        .unwrap();
+        assert_eq!(users, 1, "no duplicate admin user");
+        let (bindings,): (i64,) = db_fetch_one!(
+            pool,
+            (i64,),
+            "SELECT COUNT(*) FROM iam_user_roles WHERE user_id = ?",
+            &admin_id
+        )
+        .unwrap();
+        assert_eq!(
+            bindings, 2,
+            "platform_admin + tenant_admin both bound to claimed admin"
+        );
+    });
+}
+
+/// S02 completed、S03 pending → 无凭据恢复成功且绑定幂等。
+#[tokio::test]
+async fn pg_r2_s03_pending_recovers_without_credentials() {
+    pg_case!("pg_r2_s03_pending_recovers_without_credentials", pool, {
+        let app = pg_app_state(pool);
+        let stub = pg_stub_token_service(true).await;
+        pg_full_bootstrap(&app, &stub.uri(), "admin").await;
+        let rid = pg_winner_id(pool).await;
+        pg_reset_step(pool, rid, "admin_platform_role").await;
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET status = 'failed', lease_expires_at = NULL WHERE id = ?",
+            rid
+        )
+        .unwrap();
+
+        let state = pg_point_state_to(&app, &stub.uri());
+        let resp = iam_service::service::bootstrap::BootstrapService::with_init_password(
+            state,
+            Some("init-pw-123"),
+        )
+        .with_token_service_url(stub.uri().to_string())
+        .bootstrap(pg_empty_req(), Some("init-pw-123".into()))
+        .await
+        .expect("PG S03 recovery must not require credentials");
+        assert_eq!(resp.status, "completed");
+        let (bindings,): (i64,) =
+            db_fetch_one!(pool, (i64,), "SELECT COUNT(*) FROM iam_user_roles").unwrap();
+        assert_eq!(bindings, 2, "role re-binding idempotent (no duplicates)");
+    });
+}
+
+/// 认领信息缺失 → fail-closed Conflict（不猜测管理员身份）。
+#[tokio::test]
+async fn pg_r2_missing_admin_claim_fails_closed() {
+    pg_case!("pg_r2_missing_admin_claim_fails_closed", pool, {
+        let app = pg_app_state(pool);
+        let stub = pg_stub_token_service(true).await;
+        pg_full_bootstrap(&app, &stub.uri(), "admin").await;
+        let rid = pg_winner_id(pool).await;
+        pg_reset_step(pool, rid, "admin_platform_role").await;
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET admin_user_id = NULL, status = 'failed', lease_expires_at = NULL WHERE id = ?",
+            rid
+        )
+        .unwrap();
+
+        let state = pg_point_state_to(&app, &stub.uri());
+        let err = iam_service::service::bootstrap::BootstrapService::with_init_password(
+            state,
+            Some("init-pw-123"),
+        )
+        .with_token_service_url(stub.uri().to_string())
+        .bootstrap(pg_empty_req(), Some("init-pw-123".into()))
+        .await
+        .expect_err("missing claim must fail closed on PG");
+        assert!(matches!(
+            err,
+            iam_service::error::IamError::BootstrapConflict(_)
+        ));
+    });
+}
+
+/// 认领用户被删除 → fail-closed，不自动重建替代用户。
+#[tokio::test]
+async fn pg_r2_claimed_user_missing_fails_closed() {
+    pg_case!("pg_r2_claimed_user_missing_fails_closed", pool, {
+        let app = pg_app_state(pool);
+        let stub = pg_stub_token_service(true).await;
+        pg_full_bootstrap(&app, &stub.uri(), "admin").await;
+        let rid = pg_winner_id(pool).await;
+        pg_reset_step(pool, rid, "admin_platform_role").await;
+        let (admin_id,): (String,) = db_fetch_one!(
+            pool,
+            (String,),
+            "SELECT admin_user_id FROM iam_bootstrap_init_requests WHERE id = ?",
+            rid
+        )
+        .unwrap();
+        db_execute!(
+            pool,
+            "UPDATE iam_users SET deleted_at = clock_timestamp() WHERE id = ?",
+            &admin_id
+        )
+        .unwrap();
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET status = 'failed', lease_expires_at = NULL WHERE id = ?",
+            rid
+        )
+        .unwrap();
+
+        let state = pg_point_state_to(&app, &stub.uri());
+        let err = iam_service::service::bootstrap::BootstrapService::with_init_password(
+            state,
+            Some("init-pw-123"),
+        )
+        .with_token_service_url(stub.uri().to_string())
+        .bootstrap(pg_empty_req(), Some("init-pw-123".into()))
+        .await
+        .expect_err("missing claimed user must fail closed on PG");
+        assert!(matches!(
+            err,
+            iam_service::error::IamError::BootstrapStepFailed(_)
+        ));
+    });
+}
+
+/// 不同用户名恢复 → Conflict，不替换已认领身份、不产生第二个管理员。
+#[tokio::test]
+async fn pg_r2_different_username_recovery_conflicts() {
+    pg_case!("pg_r2_different_username_recovery_conflicts", pool, {
+        let app = pg_app_state(pool);
+        let stub = pg_stub_token_service(true).await;
+        pg_full_bootstrap(&app, &stub.uri(), "admin").await;
+        let rid = pg_winner_id(pool).await;
+        pg_reset_step(pool, rid, "first_admin_user").await;
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET status = 'failed', lease_expires_at = NULL WHERE id = ?",
+            rid
+        )
+        .unwrap();
+
+        let intruder = iam_service::dto::BootstrapRequest {
+            username: Some("intruder".into()),
+            password: Some("Intruder-Pw-1!".into()),
+            email: None,
+            nickname: None,
+        };
+        let state = pg_point_state_to(&app, &stub.uri());
+        let err = iam_service::service::bootstrap::BootstrapService::with_init_password(
+            state,
+            Some("init-pw-123"),
+        )
+        .with_token_service_url(stub.uri().to_string())
+        .bootstrap(intruder, Some("init-pw-123".into()))
+        .await
+        .expect_err("different username must not replace claimed admin (PG)");
+        assert!(matches!(
+            err,
+            iam_service::error::IamError::BootstrapConflict(_)
+        ));
+
+        let (users,): (i64,) =
+            db_fetch_one!(pool, (i64,), "SELECT COUNT(*) FROM iam_users").unwrap();
+        assert_eq!(users, 1, "exactly one admin user");
+    });
+}
+
+// ── R2-04：PG 真实锁等待超时（测试 A/B/C）───────────────────────────────
+
+/// 测试 A（PG）：A 的业务事务持 request 行锁，B 执行同一 Step 的绑定事务
+/// ——PG 在 FOR UPDATE 上受 `lock_timeout = 5s` 约束，B 在上限内返回
+/// 超时错误；超时后无副作用；A 提交 + 恢复成功。
+#[tokio::test]
+async fn pg_r2_test_a_business_step_lock_wait_times_out() {
+    pg_case!("pg_r2_test_a_business_step_lock_wait_times_out", pool, {
+        let app = pg_app_state(pool);
+        let stub = pg_stub_token_service(true).await;
+        pg_full_bootstrap(&app, &stub.uri(), "admin").await;
+        let rid = pg_winner_id(pool).await;
+
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET status = 'failed', lease_expires_at = NULL WHERE id = ?",
+            rid
+        )
+        .unwrap();
+        pg_reset_step(pool, rid, "admin_platform_role").await;
+        let owner = executor::instance_id();
+        let handle_a = executor::claim_execution(pool, rid, &owner)
+            .await
+            .unwrap()
+            .expect("A claims");
+
+        // A 持锁不提交。
+        let mut tx_a = pool.begin().await.unwrap();
+        executor::lock_and_verify_in_tx(&mut tx_a, &handle_a)
+            .await
+            .unwrap()
+            .expect("A holds row lock");
+
+        // B 执行同一 Step（同 epoch 视角）→ FOR UPDATE 等待 → lock_timeout。
+        let state_b = app.clone();
+        let handle_b = handle_a.clone();
+        let started = std::time::Instant::now();
+        let b_result = iam_service::service::bootstrap::admin_steps::run_admin_platform_role(
+            &state_b, &handle_b,
+        )
+        .await;
+        let elapsed = started.elapsed();
+
+        assert!(
+            elapsed <= Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS) + Duration::from_millis(2500),
+            "PG B must return within lock_timeout bound, took {elapsed:?}"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(500),
+            "PG B must have actually waited on the lock, returned in {elapsed:?}"
+        );
+        match &b_result {
+            Err(iam_service::service::bootstrap::admin_steps::StepFailure::Timeout) => {}
+            other => panic!("expected StepFailure::Timeout, got {other:?}"),
+        }
+
+        // B 无副作用。
+        let (bindings,): (i64,) =
+            db_fetch_one!(pool, (i64,), "SELECT COUNT(*) FROM iam_user_roles").unwrap();
+        assert_eq!(bindings, 2, "B must not write business objects");
+
+        // A 提交释放锁 → 恢复成功，已完成 Step 不重复。
+        tx_a.commit().await.unwrap();
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET status = 'failed', lease_expires_at = NULL WHERE id = ?",
+            rid
+        )
+        .unwrap();
+        let state = pg_point_state_to(&app, &stub.uri());
+        let resp = iam_service::service::bootstrap::BootstrapService::with_init_password(
+            state,
+            Some("init-pw-123"),
+        )
+        .with_token_service_url(stub.uri().to_string())
+        .bootstrap(pg_empty_req(), Some("init-pw-123".into()))
+        .await
+        .expect("recovery after lock release must succeed");
+        assert_eq!(resp.status, "completed");
+        let (bindings,): (i64,) =
+            db_fetch_one!(pool, (i64,), "SELECT COUNT(*) FROM iam_user_roles").unwrap();
+        assert_eq!(bindings, 2, "completed steps not re-created");
+    });
+}
+
+/// 测试 B（PG）：执行权竞争锁等待超时。构造 lease 已过期（B 的 WHERE
+/// 命中，必须真实锁行）+ A 持锁 → B 的 claim UPDATE 等待 → lock_timeout
+/// 截断；A 提交后 B 正常取得执行权（epoch 递增）。
+#[tokio::test]
+async fn pg_r2_test_b_claim_lock_wait_times_out() {
+    pg_case!("pg_r2_test_b_claim_lock_wait_times_out", pool, {
+        let rid = seed_selected(pool).await;
+        let owner = executor::instance_id();
+        let handle_a = executor::claim_execution(pool, rid, &owner)
+            .await
+            .unwrap()
+            .expect("A claims");
+
+        // 先把租约拨到过期（已提交）——B 的 claim WHERE 命中，必须真实锁行
+        // （绕开 PG 锁前快照过滤，制造与 MySQL 等价的锁竞争）。
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = ?",
+            rid
+        )
+        .unwrap();
+
+        // A 持锁者：裸 SELECT ... FOR UPDATE（模拟任意持锁事务——lease 已
+        // 过期时执行者本人的 lock_and_verify 会被自身协议正确拒绝，此处
+        // 只测 claim 与持锁者的锁竞争有界性）。
+        let mut tx_a = pool.begin().await.unwrap();
+        let _lock_row: (i64,) = digua_common_db::db_tx_fetch_optional!(
+            &mut tx_a,
+            (i64,),
+            "SELECT id FROM iam_bootstrap_init_requests WHERE id = ? FOR UPDATE",
+            rid
+        )
+        .expect("lock row")
+        .unwrap();
+
+        // B claim：WHERE（lease 过期）满足 → 需要 X 锁 → 被 A 阻塞 →
+        // lock_timeout（5s）截断。
+        let pool2 = pool.clone();
+        let started = std::time::Instant::now();
+        let b_result = executor::claim_execution(&pool2, rid, "recovery").await;
+        let elapsed = started.elapsed();
+
+        assert!(
+            elapsed <= Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS) + Duration::from_millis(2500),
+            "PG B claim must return within lock_timeout bound, took {elapsed:?}"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(500),
+            "PG B claim must have contended on the lock, returned in {elapsed:?}"
+        );
+        let err = b_result.expect_err("lock timeout must surface as error");
+        assert!(
+            executor::is_lock_or_statement_timeout(&err),
+            "expected PG lock timeout error, got {err:?}"
+        );
+
+        // A 提交释放锁 → B 取得执行权（epoch 递增）。
+        tx_a.commit().await.unwrap();
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = ?",
+            rid
+        )
+        .unwrap();
+        let handle_b = executor::claim_execution(pool, rid, "recovery")
+            .await
+            .unwrap()
+            .expect("B claims after A releases lock");
+        assert_eq!(handle_b.epoch, handle_a.epoch + 1);
+    });
+}
+
+/// 测试 C（PG）：超时后事务完整性——未提交副作用回滚、状态未被误标
+/// completed、owner/epoch 未被污染、锁释放后下一执行者继续。
+#[tokio::test]
+async fn pg_r2_test_c_timeout_leaves_consistent_state() {
+    pg_case!("pg_r2_test_c_timeout_leaves_consistent_state", pool, {
+        let rid = seed_selected(pool).await;
+        let owner = executor::instance_id();
+        let handle_a = executor::claim_execution(pool, rid, &owner)
+            .await
+            .unwrap()
+            .expect("A claims epoch 1");
+
+        // lease 过期（制造 B 的真实锁竞争路径）。
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = ?",
+            rid
+        )
+        .unwrap();
+
+        // A 裸持锁 + 事务内认领（未提交；claim_admin 只查 owner+epoch，
+        // 合法模拟"旧执行者已写入但未提交"的竞态现场）。
+        let mut tx_a = pool.begin().await.unwrap();
+        let _lock_row: (i64,) = digua_common_db::db_tx_fetch_optional!(
+            &mut tx_a,
+            (i64,),
+            "SELECT id FROM iam_bootstrap_init_requests WHERE id = ? FOR UPDATE",
+            rid
+        )
+        .expect("lock row")
+        .unwrap();
+        assert!(
+            executor::claim_admin_in_tx(&mut tx_a, &handle_a, "u-tentative")
+                .await
+                .unwrap()
+        );
+
+        // B claim 锁超时。
+        let pool2 = pool.clone();
+        let b_start = std::time::Instant::now();
+        let b_err = executor::claim_execution(&pool2, rid, "racer")
+            .await
+            .expect_err("B must time out");
+        let b_elapsed = b_start.elapsed();
+        assert!(executor::is_lock_or_statement_timeout(&b_err));
+        assert!(
+            b_elapsed <= Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS) + Duration::from_millis(2500),
+            "B returned in {b_elapsed:?}"
+        );
+
+        // A 回滚：未提交认领不可见。
+        tx_a.rollback().await.unwrap();
+        let (admin,): (Option<String>,) = db_fetch_one!(
+            pool,
+            (Option<String>,),
+            "SELECT admin_user_id FROM iam_bootstrap_init_requests WHERE id = ?",
+            rid
+        )
+        .unwrap();
+        assert_eq!(admin, None, "uncommitted claim rolled back");
+
+        // 状态完整性。
+        let (status, owner_col, epoch): (String, Option<String>, i64) = db_fetch_one!(
+            pool,
+            (String, Option<String>, i64),
+            "SELECT status, execution_owner, execution_epoch FROM iam_bootstrap_init_requests WHERE id = ?",
+            rid
+        )
+        .unwrap();
+        assert_eq!(status, "running", "not falsely completed");
+        assert_eq!(owner_col.as_deref(), Some(owner.as_str()));
+        assert_eq!(epoch, 1);
+
+        // 锁释放后下一执行者继续（epoch 递增 + 认领）。
+        db_execute!(
+            pool,
+            "UPDATE iam_bootstrap_init_requests SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = ?",
+            rid
+        )
+        .unwrap();
+        let handle_b = executor::claim_execution(pool, rid, "next-instance")
+            .await
+            .unwrap()
+            .expect("next executor claims");
+        assert_eq!(handle_b.epoch, 2);
+        let mut tx_b = pool.begin().await.unwrap();
+        assert!(executor::claim_admin_in_tx(&mut tx_b, &handle_b, "u-final")
+            .await
+            .unwrap());
+        tx_b.commit().await.unwrap();
     });
 }
 

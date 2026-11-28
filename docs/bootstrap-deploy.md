@@ -110,3 +110,49 @@ ensure-grants 幂等且无冲突 → 禁用行以 conflict 上报且不被覆盖
 
 - 2026-11-28（WP-BOOTSTRAP-01-R1 / P2-01）：初版。明确 S05 readiness 职责
   与 token-service 启动 seed 的权威创建责任，补齐排查/恢复路径。
+
+## 9. 数据库锁等待有界化与租约语义（R2 补充）
+
+### 9.1 超时参数
+
+| 项目 | PostgreSQL | MySQL |
+| --- | --- | --- |
+| 锁等待超时 | `SET LOCAL lock_timeout = '5s'`（事务级，随事务结束自动失效） | `SET innodb_lock_wait_timeout = 5`（会话级，事务结束前还原 `DEFAULT`） |
+| 语句超时 | `SET LOCAL statement_timeout = '10s'`（事务级） | 无事务级等价物；由锁等待上限 × 固定短语句序列有界化 |
+| 超时值来源 | 代码常量 `LOCK_WAIT_TIMEOUT_SECS = 5` / `STATEMENT_TIMEOUT_SECS = 10`（`executor.rs`） | 同左 |
+| 生效位置 | 每个 Bootstrap 事务的 `BEGIN` 之后、任何 `FOR UPDATE` 之前（`executor::apply_bounded_timeouts`） | 同左 |
+
+设置时机保证：先设置后取锁——锁等待从第一条锁语句起就有界。不修改数据库
+实例级全局参数；`SET LOCAL` 随事务结束自动失效，MySQL 会话变量在事务
+COMMIT/ROLLBACK **之前**显式还原，不影响非 Bootstrap 请求。
+
+### 9.2 超时后的行为
+
+- 事务回滚（显式 ROLLBACK，无部分业务写入）；
+- 锁等待/语句超时映射为**可重试**的 HTTP 409（错误摘要
+  `bootstrap database lock wait timeout; retry recovery`），不写入
+  failed 状态、不误标 completed、不遗留错误的 owner/epoch；
+- 用户再次访问同一 Bootstrap URL 即可重新竞争执行权（Q7/Q8）。
+
+### 9.3 租约与业务事务的语义（正式定义）
+
+1. 租约（`lease_expires_at`，90s）只控制**新执行者能否 claim**，不是业务
+   事务的看门狗；
+2. 业务事务在取得 request 行锁**之后**用锁后数据库当前时间（PG
+   `clock_timestamp()` / MySQL `NOW(6)`，非事务开始时间）校验 owner /
+   epoch / status / lease——通过即可在该事务的有界时间内完成；
+3. 新执行者不能绕过尚未结束的业务事务并发执行同一 Step（claim 需要同一
+   行的排他行锁）；
+4. 旧事务在租约过期后仍持锁时，新执行者的 claim 要么等待其结束，要么在
+   5s 锁超时后回滚——不会产生双执行者；
+5. 旧事务提交后，新执行者读到最新行（epoch 已变）；旧执行者的后续写入被
+   owner/epoch fencing 拒绝；
+6. 超时必须回滚，不能通过延长租约替代数据库事务超时。
+
+### 9.4 MySQL 事务总时长的论证
+
+MySQL 无事务级 statement timeout。Bootstrap 业务事务包含固定数量的短语句
+（执行权校验 1 条 + 业务读 1-2 条 + 业务写 1-2 条 + outbox 1 条），每条
+语句的锁等待受 `innodb_lock_wait_timeout = 5` 约束、执行为毫秒级——事务
+总时长存在确定上界（≈ 语句数 × 5s + ε），并由租约（90s）提供外层边界。
+语句序列在代码中静态固定，无动态拼接、无长查询。

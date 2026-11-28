@@ -168,6 +168,8 @@ pub async fn admit_candidate(pool: &DbPool) -> Result<AdmitOutcome, Error> {
 
 async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
     let mut tx = pool.begin().await?;
+    // R2-01：锁前设置有界超时（gate 行锁 + 候选 INSERT 全部有界）。
+    super::executor::apply_bounded_timeouts(&mut tx).await?;
 
     // 1. 锁 gate 行（统一锁顺序第一步）。
     let gate: Option<GateRow> = db_tx_fetch_optional!(
@@ -178,6 +180,7 @@ async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
     )?;
     let Some(gate) = gate else {
         // gate 行缺失属迁移破坏，fail-closed 拒绝准入。
+        let _ = super::executor::restore_session_timeouts(&mut tx).await;
         tx.rollback().await?;
         return Ok(AdmitOutcome::RejectedClosed);
     };
@@ -189,17 +192,20 @@ async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
     let window_ends_at;
     match gate.status.as_str() {
         "closed" => {
+            let _ = super::executor::restore_session_timeouts(&mut tx).await;
             tx.rollback().await?;
             return Ok(AdmitOutcome::RejectedClosed);
         }
         "collecting" => match gate.window_ends_at {
             Some(ends) if now >= ends => {
+                let _ = super::executor::restore_session_timeouts(&mut tx).await;
                 tx.rollback().await?;
                 return Ok(AdmitOutcome::RejectedWindowExpired);
             }
             Some(ends) => window_ends_at = ends,
             // 窗口字段缺失属数据破坏，fail-closed。
             None => {
+                let _ = super::executor::restore_session_timeouts(&mut tx).await;
                 tx.rollback().await?;
                 return Ok(AdmitOutcome::RejectedWindowExpired);
             }
@@ -217,6 +223,7 @@ async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
             if n != 1 {
                 // 并发下另一事务抢先开窗（理论上不可能：我们持有行锁），
                 // 防御性回滚重审。
+                let _ = super::executor::restore_session_timeouts(&mut tx).await;
                 tx.rollback().await?;
                 return Ok(AdmitOutcome::RejectedClosed);
             }
@@ -224,6 +231,7 @@ async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
         }
         other => {
             tracing::error!(status = %other, "bootstrap gate unknown status");
+            let _ = super::executor::restore_session_timeouts(&mut tx).await;
             tx.rollback().await?;
             return Ok(AdmitOutcome::RejectedClosed);
         }
@@ -251,6 +259,7 @@ async fn admit_once(pool: &DbPool) -> Result<AdmitOutcome, Error> {
         }
     };
 
+    super::executor::restore_session_timeouts(&mut tx).await?;
     tx.commit().await?;
     Ok(AdmitOutcome::Admitted {
         request_id,
@@ -274,6 +283,8 @@ pub async fn try_close_window(pool: &DbPool) -> Result<CloseOutcome, Error> {
 
 async fn close_once(pool: &DbPool) -> Result<CloseOutcome, Error> {
     let mut tx = pool.begin().await?;
+    // R2-01：锁前设置有界超时（关闭事务可能等待在途准入事务，必须可界）。
+    super::executor::apply_bounded_timeouts(&mut tx).await?;
 
     // 1. 锁 gate 行：等待所有在途准入事务提交/回滚（不会漏掉未提交候选）。
     let gate: Option<GateRow> = db_tx_fetch_optional!(
@@ -283,12 +294,14 @@ async fn close_once(pool: &DbPool) -> Result<CloseOutcome, Error> {
         GATE_ID
     )?;
     let Some(gate) = gate else {
+        let _ = super::executor::restore_session_timeouts(&mut tx).await;
         tx.rollback().await?;
         return Ok(CloseOutcome::AlreadyClosed { winner: None });
     };
 
     match gate.status.as_str() {
         "closed" => {
+            let _ = super::executor::restore_session_timeouts(&mut tx).await;
             tx.rollback().await?;
             return Ok(CloseOutcome::AlreadyClosed {
                 winner: gate.winner_request_id,
@@ -296,6 +309,7 @@ async fn close_once(pool: &DbPool) -> Result<CloseOutcome, Error> {
         }
         "idle" => {
             // 尚无任何轮次：无窗口可关。
+            let _ = super::executor::restore_session_timeouts(&mut tx).await;
             tx.rollback().await?;
             return Ok(CloseOutcome::AlreadyClosed { winner: None });
         }
@@ -349,6 +363,7 @@ async fn close_once(pool: &DbPool) -> Result<CloseOutcome, Error> {
         GATE_ID
     )?;
 
+    super::executor::restore_session_timeouts(&mut tx).await?;
     tx.commit().await?;
     Ok(CloseOutcome::Closed {
         winner: Some(winner_id),

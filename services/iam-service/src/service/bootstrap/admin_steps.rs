@@ -47,6 +47,10 @@ pub enum StepFailure {
     Failed(&'static str),
     /// 跨服务依赖不可用（可稍后恢复）。
     Dependency(&'static str),
+    /// 数据库锁等待/语句超时（R2-01）：**可重试**——事务已回滚、无副作用、
+    /// 状态未污染；调用方直接返回 409，不写入 failed 状态，用户再次访问
+    /// 同一 Bootstrap URL 即可恢复。
+    Timeout,
 }
 
 impl StepFailure {
@@ -144,6 +148,27 @@ fn is_duplicate_code(code: Option<&str>, message: &str) -> bool {
         || message.contains("duplicate key")
 }
 
+/// 业务事务内的 sqlx 错误映射（R2-06）：锁等待/语句超时 → `Timeout`
+/// （可重试，不污染状态）；其余 → 稳定 slug 的 `Failed`。
+/// 日志只含错误形态与阶段，不含 SQL 文本/凭据（R2-06 可观测性要求）。
+fn map_sql_err(e: &sqlx::Error, fallback: &'static str) -> StepFailure {
+    if executor::is_lock_or_statement_timeout(e) {
+        tracing::warn!(
+            error_kind = "db_lock_or_statement_timeout",
+            stage = "business_tx",
+            "bootstrap business tx timed out on database lock or statement"
+        );
+        StepFailure::Timeout
+    } else {
+        tracing::error!(
+            error_kind = "db_error",
+            stage = "business_tx",
+            "bootstrap business tx database error"
+        );
+        StepFailure::Failed(fallback)
+    }
+}
+
 /// S02 成功结果：认领（或确认）的首管理员 user id。
 #[derive(Debug, Clone)]
 pub struct FirstAdminOutcome {
@@ -156,13 +181,30 @@ enum AdminTxOutcome {
     Done(String),
     Conflict(String),
     Failed(&'static str),
+    /// 数据库锁等待/语句超时（可重试，R2-01）。
+    Timeout,
+}
+
+impl From<StepFailure> for AdminTxOutcome {
+    fn from(f: StepFailure) -> Self {
+        match f {
+            StepFailure::Conflict(m) => AdminTxOutcome::Conflict(m),
+            StepFailure::Failed(c) => AdminTxOutcome::Failed(c),
+            StepFailure::Dependency(c) => AdminTxOutcome::Failed(c),
+            StepFailure::Timeout => AdminTxOutcome::Timeout,
+        }
+    }
 }
 
 /// 事务收尾：Conflict/Failed 显式回滚，Done 提交（drop 兜底回滚仍在）。
 async fn finish_admin_tx(
-    tx: digua_common_db::Transaction<'_>,
+    mut tx: digua_common_db::Transaction<'_>,
     outcome: AdminTxOutcome,
 ) -> Result<String, StepFailure> {
+    // R2-01：MySQL 会话超时变量在事务结束前还原（PG 为 no-op）。
+    if let Err(e) = executor::restore_session_timeouts(&mut tx).await {
+        tracing::error!(error = %e, "bootstrap restore session timeouts failed before finish");
+    }
     match outcome {
         AdminTxOutcome::Done(user_id) => match tx.commit().await {
             Ok(()) => Ok(user_id),
@@ -179,6 +221,10 @@ async fn finish_admin_tx(
             let _ = tx.rollback().await;
             Err(StepFailure::Failed(code))
         }
+        AdminTxOutcome::Timeout => {
+            let _ = tx.rollback().await;
+            Err(StepFailure::Timeout)
+        }
     }
 }
 
@@ -187,11 +233,7 @@ fn verify_outcome(
 ) -> Result<super::executor::VerifiedRow, AdminTxOutcome> {
     match r {
         Ok(v) => Ok(v),
-        Err(f) => Err(match StepFailure::from_verify(&f) {
-            StepFailure::Conflict(m) => AdminTxOutcome::Conflict(m),
-            StepFailure::Failed(c) => AdminTxOutcome::Failed(c),
-            StepFailure::Dependency(_) => AdminTxOutcome::Failed("unexpected dependency"),
-        }),
+        Err(f) => Err(AdminTxOutcome::from(StepFailure::from_verify(&f))),
     }
 }
 
@@ -290,9 +332,10 @@ async fn first_admin_body<S: StmtTx>(
     nickname: &str,
 ) -> AdminTxOutcome {
     // L1 + V2：锁定 request 行并校验执行权（含 lease，锁后 DB 时钟）。
+    // 锁等待超时 → Timeout（可重试，R2-02/R2-06）。
     let verified = match st.lock_and_verify(handle).await {
         Ok(r) => r,
-        Err(_) => return AdminTxOutcome::Failed("authority verify db error"),
+        Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "authority verify db error")),
     };
     let verified = match verify_outcome(verified) {
         Ok(v) => v,
@@ -314,7 +357,7 @@ async fn first_admin_body<S: StmtTx>(
         .await
     {
         Ok(v) => v.into_iter().next(),
-        Err(_) => return AdminTxOutcome::Failed("admin_check_db_error"),
+        Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "admin_check_db_error")),
     };
     if let Some((existing_id, existing_hash)) = existing {
         let ok = match digua_common_crypto::password::verify(&creds.password, &existing_hash) {
@@ -344,7 +387,7 @@ async fn first_admin_body<S: StmtTx>(
         .await
     {
         Ok(v) => v,
-        Err(_) => return AdminTxOutcome::Failed("admin_count_db_error"),
+        Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "admin_count_db_error")),
     };
     if count_rows.first().copied().unwrap_or(1) > 0 {
         return AdminTxOutcome::Conflict(
@@ -396,7 +439,7 @@ async fn first_admin_body<S: StmtTx>(
         .await
     {
         Ok(v) => v,
-        Err(_) => return AdminTxOutcome::Failed("admin_recheck_db_error"),
+        Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "admin_recheck_db_error")),
     };
     let Some(stored_hash) = stored.into_iter().next() else {
         return AdminTxOutcome::Failed("admin row missing after insert");
@@ -425,7 +468,7 @@ async fn claimed_admin_check<S: StmtTx>(
         .await
     {
         Ok(v) => v,
-        Err(_) => return AdminTxOutcome::Failed("admin_check_db_error"),
+        Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "admin_check_db_error")),
     };
     let Some((username, hash)) = rows.into_iter().next() else {
         // 认领的用户已被删除：fail-closed，不自动重建替代用户。
@@ -589,6 +632,10 @@ async fn bind_admin_role(
                 .await
                 .map_err(|_| StepFailure::Failed("binding tx begin failed"))?;
             let mut tx = digua_common_db::Transaction::Mysql(sqlx_tx);
+            // R2-01：业务行锁（FOR UPDATE）之前设置有界超时。
+            executor::apply_bounded_timeouts(&mut tx)
+                .await
+                .map_err(|_| StepFailure::Failed("apply timeouts failed"))?;
             let outcome = binding_body(&mut MysqlStmtTx(&mut tx), state, handle, role_id).await;
             finish_admin_tx(tx, outcome).await.map(|_| ())
         }
@@ -599,6 +646,10 @@ async fn bind_admin_role(
                 .await
                 .map_err(|_| StepFailure::Failed("binding tx begin failed"))?;
             let mut tx = digua_common_db::Transaction::Postgres(sqlx_tx);
+            // R2-01：业务行锁（FOR UPDATE）之前设置有界超时（SET LOCAL）。
+            executor::apply_bounded_timeouts(&mut tx)
+                .await
+                .map_err(|_| StepFailure::Failed("apply timeouts failed"))?;
             let outcome = binding_body(&mut PgStmtTx(&mut tx), state, handle, role_id).await;
             finish_admin_tx(tx, outcome).await.map(|_| ())
         }
@@ -614,9 +665,10 @@ async fn binding_body<S: StmtTx>(
     role_id: &str,
 ) -> AdminTxOutcome {
     // L1 + V2：锁定 request 行并校验执行权。
+    // 锁等待超时 → Timeout（可重试，R2-02/R2-06）。
     let verified = match st.lock_and_verify(handle).await {
         Ok(r) => r,
-        Err(_) => return AdminTxOutcome::Failed("authority verify db error"),
+        Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "authority verify db error")),
     };
     let verified = match verify_outcome(verified) {
         Ok(v) => v,
@@ -640,7 +692,7 @@ async fn binding_body<S: StmtTx>(
         .await
     {
         Ok(v) => v,
-        Err(_) => return AdminTxOutcome::Failed("binding_check_db_error"),
+        Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "binding_check_db_error")),
     };
     if exists.is_empty() {
         return AdminTxOutcome::Failed("claimed admin user missing");
@@ -655,7 +707,7 @@ async fn binding_body<S: StmtTx>(
         .await
     {
         Ok(v) => v,
-        Err(_) => return AdminTxOutcome::Failed("binding_check_db_error"),
+        Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "binding_check_db_error")),
     };
     if bound.first().copied().unwrap_or(1) > 0 {
         return AdminTxOutcome::Done(user_id);

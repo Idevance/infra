@@ -1407,6 +1407,265 @@ async fn r1_admin_claim_unique_across_requests() {
     tx.rollback().await.unwrap();
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// WP-BOOTSTRAP-01-R2：真实数据库锁等待超时（测试 A/B/C，双方言各自实现——
+// MySQL UPDATE 先锁行再评估 WHERE（B 物理阻塞后受 innodb_lock_wait_timeout
+// 约束）；PG 在锁前快照过滤。两方言都必须在 5s 锁超时上限内返回，且超时
+// 后事务回滚、状态完整（任务书 R2-04：测量实际耗时，非仅断言错误类型）。
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// R2-01 常量导入（超时上限断言用）。
+use iam_service::service::bootstrap::executor::LOCK_WAIT_TIMEOUT_SECS;
+
+/// 测试 A：业务 Step 锁等待超时。
+///
+/// 1. A（执行者）的业务事务获取 request 行锁并持续持有；
+/// 2. B 尝试执行同一 Step（绑定事务）；
+/// 3. B 必须在 LOCK_WAIT_TIMEOUT_SECS 上限内返回超时错误（不无限等待）；
+/// 4. B 不修改 Step 状态或业务对象；
+/// 5. A 提交并释放锁 + 租约过期后，显式恢复成功且已完成 Step 不重复。
+#[tokio::test]
+async fn r2_test_a_business_step_lock_wait_times_out() {
+    let ctx = setup().await;
+    let stub = stub_token_service(true).await;
+    run_full_bootstrap(&ctx, &stub.uri(), "admin").await;
+    let rid = resp_steps_id(&ctx).await;
+
+    // A 重新取得执行权并开业务事务（持锁不提交）。
+    db_execute!(
+        ctx.state.db,
+        "UPDATE iam_bootstrap_init_requests SET status = 'failed', lease_expires_at = NULL WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    reset_step(&ctx, rid, "admin_platform_role").await;
+    let owner = executor::instance_id();
+    let handle_a = executor::claim_execution(&ctx.state.db, rid, &owner)
+        .await
+        .unwrap()
+        .expect("A claims");
+
+    let mut tx_a = ctx.state.db.begin().await.unwrap();
+    iam_service::service::bootstrap::executor::lock_and_verify_in_tx(&mut tx_a, &handle_a)
+        .await
+        .unwrap()
+        .expect("A verifies and holds row lock");
+
+    // B 用同一 handle（同 epoch 执行者视角）尝试执行同一 Step 的绑定事务。
+    let state_b = ctx.state.clone();
+    let handle_b = handle_a.clone();
+    let started = std::time::Instant::now();
+    let b_result =
+        iam_service::service::bootstrap::admin_steps::run_admin_platform_role(&state_b, &handle_b)
+            .await;
+    let elapsed = started.elapsed();
+
+    // B 必须在锁等待上限 + 容差内返回（不无限等待）。
+    let upper = std::time::Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS)
+        + std::time::Duration::from_millis(2500);
+    assert!(
+        elapsed <= upper,
+        "B must return within lock-timeout bound, took {elapsed:?}"
+    );
+    assert!(
+        elapsed >= std::time::Duration::from_millis(500),
+        "B must have actually waited on the database lock, returned in {elapsed:?}"
+    );
+    match &b_result {
+        Err(iam_service::service::bootstrap::admin_steps::StepFailure::Timeout) => {}
+        other => panic!("expected StepFailure::Timeout, got {other:?}"),
+    }
+
+    // B 未修改业务对象（绑定仍为 2，无重复）与 Step 状态。
+    let (bindings,): (i64,) =
+        db_fetch_one!(ctx.state.db, (i64,), "SELECT COUNT(*) FROM iam_user_roles").unwrap();
+    assert_eq!(bindings, 2, "B must not write business objects");
+    let (status,): (String,) = db_fetch_one!(
+        ctx.state.db,
+        (String,),
+        "SELECT status FROM iam_bootstrap_init_requests WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    assert_eq!(status, "running", "total status untouched by B's timeout");
+
+    // A 提交（无实际写入，仅释放锁）+ 租约过期 → 显式恢复成功。
+    tx_a.commit().await.unwrap();
+    db_execute!(
+        ctx.state.db,
+        "UPDATE iam_bootstrap_init_requests SET lease_expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND) WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    db_execute!(
+        ctx.state.db,
+        "UPDATE iam_bootstrap_init_requests SET status = 'failed', lease_expires_at = NULL WHERE id = ?",
+        rid
+    )
+    .unwrap();
+
+    let state = point_state_to(&ctx.state, &stub.uri());
+    let resp = BootstrapService::with_init_password(state, Some("init-pw-123"))
+        .with_token_service_url(stub.uri())
+        .bootstrap(empty_admin_request(), Some("init-pw-123".into()))
+        .await
+        .expect("recovery after lock release must succeed");
+    assert_eq!(resp.status, "completed");
+    let (bindings,): (i64,) =
+        db_fetch_one!(ctx.state.db, (i64,), "SELECT COUNT(*) FROM iam_user_roles").unwrap();
+    assert_eq!(
+        bindings, 2,
+        "completed steps not re-created during recovery"
+    );
+}
+
+/// 测试 B：执行权竞争锁等待超时——A 持有 request 行锁时，B 的
+/// claim_execution() 必须在上限内返回（MySQL：先锁行后评估 WHERE，
+/// B 物理等待至 A 提交或锁超时；本测试 A 持锁超过上限，B 由
+/// innodb_lock_wait_timeout 截断并返回锁超时错误）。
+#[tokio::test]
+async fn r2_test_b_claim_lock_wait_times_out() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let rid = seed_selected_request(pool).await;
+
+    // A 的业务事务持锁不提交。
+    let owner = executor::instance_id();
+    let handle_a = executor::claim_execution(pool, rid, &owner)
+        .await
+        .unwrap()
+        .expect("A claims");
+    let mut tx_a = pool.begin().await.unwrap();
+    iam_service::service::bootstrap::executor::lock_and_verify_in_tx(&mut tx_a, &handle_a)
+        .await
+        .unwrap()
+        .expect("A holds row lock");
+
+    // B 尝试 claim：MySQL UPDATE 先锁行 → 阻塞 → 锁等待超时截断。
+    let pool2 = pool.clone();
+    let started = std::time::Instant::now();
+    let b_result = executor::claim_execution(&pool2, rid, "recovery-instance").await;
+    let elapsed = started.elapsed();
+
+    let upper = std::time::Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS)
+        + std::time::Duration::from_millis(2500);
+    assert!(
+        elapsed <= upper,
+        "B claim must return within lock-timeout bound, took {elapsed:?}"
+    );
+    // MySQL 路径：B 真实等待行锁（≥1s 证明发生了锁竞争而非立即跳过）。
+    assert!(
+        elapsed >= std::time::Duration::from_millis(500),
+        "B claim must have contended on the row lock, returned in {elapsed:?}"
+    );
+    let err = b_result.expect_err("lock wait timeout must surface as error");
+    assert!(
+        executor::is_lock_or_statement_timeout(&err),
+        "expected lock timeout error, got {err:?}"
+    );
+
+    // A 提交释放锁；租约过期后显式恢复可重新取得执行权（epoch 递增）。
+    tx_a.commit().await.unwrap();
+    db_execute!(
+        pool,
+        "UPDATE iam_bootstrap_init_requests SET lease_expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND) WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    let handle_b = executor::claim_execution(pool, rid, "recovery-instance")
+        .await
+        .unwrap()
+        .expect("B claims after A releases lock and lease expires");
+    assert_eq!(handle_b.epoch, handle_a.epoch + 1);
+}
+
+/// 测试 C：超时后的事务完整性——锁超时发生时：
+/// - 业务写入全部回滚（无残留绑定/用户）；
+/// - Step 状态与 Bootstrap 总状态未被误标 completed；
+/// - 不遗留错误的 owner/epoch；
+/// - 锁释放后其他执行者能继续。
+#[tokio::test]
+async fn r2_test_c_timeout_leaves_consistent_state() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let rid = seed_selected_request(pool).await;
+
+    // A 持锁，并在业务事务内做一次合法写入但**不提交**（随后超时路径回滚）。
+    let owner = executor::instance_id();
+    let handle_a = executor::claim_execution(pool, rid, &owner)
+        .await
+        .unwrap()
+        .expect("A claims epoch 1");
+    let mut tx_a = pool.begin().await.unwrap();
+    iam_service::service::bootstrap::executor::lock_and_verify_in_tx(&mut tx_a, &handle_a)
+        .await
+        .unwrap()
+        .expect("A verifies");
+    // A 事务内认领（模拟已写入但未提交的业务副作用）。
+    assert!(
+        executor::claim_admin_in_tx(&mut tx_a, &handle_a, "u-tentative")
+            .await
+            .unwrap()
+    );
+
+    // B 的 claim 被锁竞争截断（超时错误）。
+    let pool2 = pool.clone();
+    let b_start = std::time::Instant::now();
+    let b_err = executor::claim_execution(&pool2, rid, "racer")
+        .await
+        .expect_err("B must time out on lock wait");
+    let b_elapsed = b_start.elapsed();
+    assert!(executor::is_lock_or_statement_timeout(&b_err));
+    assert!(
+        b_elapsed
+            <= std::time::Duration::from_secs(LOCK_WAIT_TIMEOUT_SECS)
+                + std::time::Duration::from_millis(2500),
+        "B returned in {b_elapsed:?}"
+    );
+
+    // A 回滚（模拟超时后的事务回滚路径）——部分副作用不可见。
+    tx_a.rollback().await.unwrap();
+    let (admin,): (Option<String>,) = db_fetch_one!(
+        pool,
+        (Option<String>,),
+        "SELECT admin_user_id FROM iam_bootstrap_init_requests WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    assert_eq!(admin, None, "uncommitted claim must be rolled back");
+
+    // 状态完整性：status 仍 running、owner/epoch 仍是 A 的（未被 B 污染）。
+    let (status, owner_col, epoch): (String, Option<String>, i64) = db_fetch_one!(
+        pool,
+        (String, Option<String>, i64),
+        "SELECT status, execution_owner, execution_epoch FROM iam_bootstrap_init_requests WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    assert_eq!(status, "running", "not falsely completed");
+    assert_eq!(owner_col.as_deref(), Some(owner.as_str()));
+    assert_eq!(epoch, 1);
+
+    // 锁释放后：租约过期 → 其他执行者继续处理（epoch 递增）。
+    db_execute!(
+        pool,
+        "UPDATE iam_bootstrap_init_requests SET lease_expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND) WHERE id = ?",
+        rid
+    )
+    .unwrap();
+    let handle_b = executor::claim_execution(pool, rid, "next-instance")
+        .await
+        .unwrap()
+        .expect("next executor claims after lock release");
+    assert_eq!(handle_b.epoch, 2);
+    // 认领列仍空，B 可正常认领。
+    let mut tx_b = pool.begin().await.unwrap();
+    assert!(executor::claim_admin_in_tx(&mut tx_b, &handle_b, "u-final")
+        .await
+        .unwrap());
+    tx_b.commit().await.unwrap();
+}
+
 trait BootstrapResultExt {
     fn await_ok(self);
 }
