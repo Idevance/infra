@@ -58,9 +58,10 @@ LMMS（仓库历史名称包含 coder-micro-services）是一组以 Rust/Axum �
 
 ## 1.5 第一次联调建议
 
-先验证 Gateway 健康状态，再走用户注册/登录流程，最后调用一个受保护的 IAM API。建议顺序：
+先验证 Gateway 健康状态，再走用户注册/登录流程，最后调用一个受保护的 IAM API。**全新部署的数据库没有用户**：先由部署运维通过 Bootstrap API 创建首管理员（直连 iam-service，不经网关；见 [3.7 Bootstrap](./03-user-authentication.md#37-bootstrap全新部署初始化首管理员) 与仓库 `docs/bootstrap-deploy.md`），再走联调顺序：
 
 ```text
+POST <iam-service>/v1/bootstrap            # 仅全新部署：创建首管理员（Header: X-LMMS-Init-Password）
 GET  <gateway>/v1/iam/auth/setup-status
 POST <gateway>/v1/iam/auth/register       # 仅首次初始化窗口/允许注册时
 POST <gateway>/v1/iam/auth/login
