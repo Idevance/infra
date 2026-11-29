@@ -12,7 +12,7 @@
 - Pull Request 创建、更新：只跑 release 计划 dry-run 校验，不发布。
 - Pull Request 合并：不发布。
 - 手动 workflow dispatch：不发布。
-- 创建 `v*` tag：启动正式发布流水线 —— 校验通过后把公网制品（Rust crates → crates.io、TypeScript SDK → npmjs.org、服务镜像 → Docker Hub）发布出去。
+- 创建 `v*` tag：启动正式发布流水线 —— 校验通过后把公网制品发布出去（Rust crates → crates.io、TypeScript SDK → npmjs.org、服务镜像 → Docker Hub；Java SDK → Maven Central，由专用 workflow `java-sdk-maven-central.yml` 触发，上传后人工 Publish）。
 - 非 `v*` tag：不触发任何 workflow；形如 `v1.x` 但不符合 semver 的 tag 会触发流水线并被 tag 校验硬拒。
 - 内网目标（Kellnr / 内部 npm / zhcoder Docker Registry）：**永远不在 CI 发布**（GitHub 托管 runner 不可达内网），由发布机执行本地脚本（见 §4）。
 
@@ -25,7 +25,7 @@
 | Rust crates / Rust SDK | Kellnr（`release.toml` 中配置） | crates.io 默认 registry（`--registry crates.io`，cargo 不带 `--registry` 参数） |
 | TypeScript SDK | 内部 npm Registry（`release.toml` 中配置） | npmjs.org（`--registry https://registry.npmjs.org/`） |
 | 服务镜像 | `zhcoder-docker-registry.com:8000/micro-server` | Docker Hub namespace（`--registry docker.io --repo <namespace> --no-pin`） |
-| Java SDK | 内网 Reposilite | 暂不纳入公网发布，除非另行完成 Maven Central 配置 |
+| Java SDK | 内网 Reposilite（`reposilite-publishing` profile，发布机脚本） | Maven Central（`java-sdk-maven-central.yml`：签名上传 + 人工 Publish） |
 
 两个目标必须分别执行 preflight、版本冲突检查和发布；任一目标失败不得伪报双目标发布成功。内部和公网版本状态必须分别记录。
 
@@ -47,7 +47,7 @@ CLI override（`coder release sdk`）：
 
 ## 4. 实施状态（2026-11-29 裁决落地）
 
-**已实施：** 公网发布入口已在 `public-release.yml` 启用 —— `v*` tag 触发 `validate` → `publish-crates` / `publish-npm` / `publish-docker`（只发公网目标），凭据走 GitHub Secrets + `release-public` Environment；PR 阶段保留 release 计划 dry-run 校验。CLI 已支持显式公网目标 override（见 §3）。
+**已实施：** 公网发布入口已启用 —— `public-release.yml`：`v*` tag 触发 `validate` → `publish-crates` / `publish-npm` / `publish-docker`，凭据走 GitHub Secrets + `release-public` Environment；`java-sdk-maven-central.yml`：`v*` tag 触发 Java 校验 + 签名上传 Sonatype Central（`autoPublish=false`，人工 Publish）。两个 workflow 的 PR 阶段都只做校验、不发布。CLI 已支持显式公网目标 override（见 §3）。
 
 **内网发布维持现状（发布机本地脚本，不走 CI）：**
 
@@ -61,10 +61,11 @@ node packages/cli/bin/coder.js release sdk java           # 内网 Reposilite（
 
 **启用公网发布前必须人工核验（仓库外事项，无法在代码里保证）：**
 
-1. GitHub Secrets 齐备且值有效：`CRATES`（crates.io token，映射到 `CARGO_REGISTRY_TOKEN`）、`NPMPUBLISHKEY`（npmjs publish token）、`DOCKER_USER_NAME` / `DOCKER_KEY`（Docker Hub 账号）。token 需具备对应 registry 的 publish 权限。
+1. GitHub Secrets 齐备且值有效：`CRATES`（crates.io token，映射到 `CARGO_REGISTRY_TOKEN`）、`NPMPUBLISHKEY`（npmjs publish token）、`DOCKER_USER_NAME` / `DOCKER_KEY`（Docker Hub 账号）、`MVN_USERNAME` / `MVN_PASSWORD`（Sonatype Central User Token）与 `GPG_PRIVATE_KEY` / `GPG_PASSPHRASE`（Java 签名）。token 需具备对应 registry 的 publish 权限。
 2. `release-public` Environment 存在（首次发布时 GitHub 会自动创建；建议加 required reviewers 作为发布门禁）。
 3. Docker Hub namespace（`DOCKER_USER_NAME`）下各服务仓库名可创建/可推送。
-4. 公网版本与内网版本的对应关系人工记录（CI 不感知内网状态）。
+4. Sonatype Central namespace（`io.github.luqizheng`）可用；Central 插件 `autoPublish=false`——上传成功后**必须人工在 Central Portal 点 Publish**，workflow 成功 ≠ 已公开发布。
+5. 公网版本与内网版本的对应关系人工记录（CI 不感知内网状态）。
 
 ## 5. 发布报告要求
 

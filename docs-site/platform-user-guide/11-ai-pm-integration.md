@@ -6,6 +6,8 @@
 
 **AI-PM 不承担平台初始化（Bootstrap）职责**：全新 LMMS 部署的首管理员由部署运维通过 Bootstrap API 创建（[3.7](./03-user-authentication.md#37-bootstrap全新部署初始化首管理员)、仓库 `docs/bootstrap-deploy.md`）。该接口需要部署方持有的 `LMMS_INIT_PASSWORD`，且直连 iam-service、不经网关，SDK 亦不提供该方法——AI-PM 不应持有该密码，也不应把"初始化平台"做进自己的启动流程。AI-PM 的集成前提是：平台已完成 Bootstrap、首管理员存在、AI-PM 的服务身份与用户账号已由管理员配置。
 
+**AI-PM 的服务身份由部署配置下发，不由 AI-PM 自助创建**：部署时在 token-service 的 `SERVICE_BOOTSTRAP_OWNERS` / `SERVICE_BOOTSTRAP_TOKENS` env 中加入 `ai-pm` 与其 secret（[5.2.1](./05-service-authentication.md#521-部署期服务身份docker-env-注入推荐途径)），平台初始化后由管理员配置 ai-pm 所需的 audience grants（如 `ai-pm → file-service`）；AI-PM 部署侧只保管自己的 secret 并用它交换 service-jwt。
+
 推荐分层：
 
 ```text

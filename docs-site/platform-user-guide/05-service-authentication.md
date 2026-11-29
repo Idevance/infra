@@ -21,6 +21,31 @@ file-service 当前是明确的内部服务：`/file/*` 要求 `aud=file-service
 - **内部 grant 管理 API**：另有 `/admin/service-jwt-grants*` 路径，要求 `aud=token-service` 的 service-jwt，并且调用主体必须在 `TOKEN_SERVICE_JWT_GRANT_ADMINS` allowlist 中；该 allowlist 为空时 fail-closed。不要将它与上面的 Web UI 用户 API 混淆。
 - **服务凭证交换**：服务使用自己的 bootstrap token，通过平台内部约定的 token-service 交换流程取得短期 service-jwt。准确请求路径和字段以当前 `libs/common-jwt` 的 `ServiceJwtCache` 实现及部署配置为准；不要从旧的 OAuth/client_credentials 示例推断。
 
+### 5.2.1 部署期服务身份：docker env 注入（推荐途径）
+
+给新服务（如 AI-PM）发放服务身份**不需要**调管理 API，也不在 iam Bootstrap 覆盖范围内（Bootstrap 只初始化首管理员和 LMMS 内部链路）——在 token-service 的部署 env 里声明，服务启动时自动 seed：
+
+```env
+SERVICE_BOOTSTRAP_OWNERS=iam-service,notification-service,ai-pm
+SERVICE_BOOTSTRAP_TOKENS=<iam的secret>,<ntf的secret>,<ai-pm的强随机secret>
+```
+
+- 两个 CSV **按位置一一对应**；token-service 启动时按 owner 幂等补插（已存在的 owner 不覆盖，rotate 过的 token 不受影响）。
+- fail-closed：两个 env 都为空 → 使用内置 dev 默认值（仅 `iam-service` / `notification-service`，仅限开发环境）；只配了其一或长度不匹配 → **拒绝启动**，绝不静默回退 dev 默认。
+- 该 secret 只落 hash（`token_bootstrap_tokens.token_hash`），明文仅存在于部署配置与接收方服务。
+- 上线后轮换用管理面 API（`/v1/admin/bootstrap-tokens/{owner}/rotate`），不要改 env 里已 seed 过的值——env seed 对已存在 owner 不生效。
+
+### 5.2.2 全新部署的配置顺序
+
+```text
+1. 部署 compose：token-service env 带全部服务身份（含 ai-pm）→ 启动即 seed
+2. Bootstrap 初始化首管理员（直连 iam-service，见 3.7；与 1 互不依赖）
+3. 首管理员登录 → 管理 UI / API 配置 audience grants（如 ai-pm → file-service）
+4. 下游服务用部署时下发的 secret 交换 service-jwt，开始调用
+```
+
+grants 没有 env 通路（`SYSTEM_GRANTS` 为代码内置的 LMMS 内部链路，有意不可 env 扩展）——新增授权必须走管理面留下审计记录，这是安全边界，不是缺失。
+
 所有管理 API 的确切请求 schema 以 `services/token-service/openapi.yaml` 为准。
 
 ## 5.3 服务端调用示意
