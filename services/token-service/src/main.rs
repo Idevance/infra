@@ -75,19 +75,12 @@ async fn main() {
     }
 
     // Phase 1 (Phase 5-B 演进): 把 bootstrap token seed 到 token_bootstrap_tokens 表。
-    // 优先级：env CSV（SERVICE_BOOTSTRAP_TOKENS + SERVICE_BOOTSTRAP_OWNERS）→ 内置 dev 默认值。
+    // 来源：SERVICE_BOOTSTRAP_FILE（JSON 文件；缺失则自动生成随机 secret 再 seed）
+    // → 未配置时用内置 dev 默认值（仅 dev）。
     // 语义：按 owner 补插（已有的 owner 不覆盖），因此幂等且不破坏已 rotate 的 token。
-    let seeded_bt = token_service::models::bootstrap_token::seed_defaults(
-        &db,
-        std::env::var("SERVICE_BOOTSTRAP_TOKENS")
-            .unwrap_or_default()
-            .as_str(),
-        std::env::var("SERVICE_BOOTSTRAP_OWNERS")
-            .unwrap_or_default()
-            .as_str(),
-    )
-    .await
-    .expect("seed bootstrap tokens");
+    let seeded_bt = token_service::models::bootstrap_token::seed_bootstrap_tokens(&db)
+        .await
+        .expect("seed bootstrap tokens");
     if seeded_bt > 0 {
         tracing::info!("seeded {} bootstrap tokens", seeded_bt);
     }

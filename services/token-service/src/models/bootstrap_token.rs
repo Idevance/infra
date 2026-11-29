@@ -5,7 +5,23 @@ use rand::Rng;
 use std::borrow::Cow;
 
 /// seed 用的一对 `(owner, 明文 token)`。
-type SeedPair = (Cow<'static, str>, Cow<'static, str>);
+pub type SeedPair = (Cow<'static, str>, Cow<'static, str>);
+
+/// 服务身份 seed 文件的路径 env（JSON；缺失时自动生成）。
+pub const BOOTSTRAP_FILE_ENV: &str = "SERVICE_BOOTSTRAP_FILE";
+
+/// seed 文件条目。
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct BootstrapSeedEntry {
+    owner: String,
+    token: String,
+}
+
+/// seed 文件结构：`{"services": [{"owner", "token"}]}`。
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct BootstrapSeedFile {
+    services: Vec<BootstrapSeedEntry>,
+}
 
 /// 内置 dev 默认 bootstrap token 对（owner → 明文 token）。
 ///
@@ -63,69 +79,145 @@ pub async fn find_active_owner_by_token(
     Ok(row.map(|(owner,)| owner))
 }
 
-/// 解析 env 的两个 CSV → `(owner, token)` 列表。
+/// 解析 seed JSON 文本 → `(owner, token)` 列表（SERVICE_BOOTSTRAP_FILE）。
 ///
-/// 策略（**fail-closed**）：
-///   - env 两个 CSV 都为空 → 用内置 dev 默认值（dev 开箱即用）；
-///   - env 提供了 tokens 但 owners 缺失 / 长度不匹配 → **返回 Err，拒绝启动**。
-///     绝不能回退到内置默认值 —— 那会让生产环境静默用上硬编码 dev token。
-fn resolve_seed_pairs(tokens_env: &str, owners_env: &str) -> Result<Vec<SeedPair>, String> {
-    let tokens: Vec<&str> = tokens_env
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    let owners: Vec<&str> = owners_env
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
+/// 结构：`{"services": [{"owner": "...", "token": "..."}, ...]}`。
+/// 策略（**fail-closed**，与旧 CSV env 一致）：
+///   - 非法 JSON / 空 services / owner 重复或字符非法 / token 为空 → Err，
+///     调用方拒绝启动。绝不能回退到内置默认值——那会让生产环境静默用上
+///     硬编码 dev token。
+fn parse_seed_file(text: &str) -> Result<Vec<SeedPair>, String> {
+    let file: BootstrapSeedFile = serde_json::from_str(text)
+        .map_err(|e| format!("bootstrap seed file is not valid JSON: {e}"))?;
 
-    if tokens.is_empty() && owners.is_empty() {
-        tracing::warn!(
-            "SERVICE_BOOTSTRAP_TOKENS / SERVICE_BOOTSTRAP_OWNERS not set; \
-             falling back to built-in dev defaults ({} owners)",
-            DEFAULT_DEV_BOOTSTRAP.len()
+    let mut pairs: Vec<SeedPair> = Vec::with_capacity(file.services.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in &file.services {
+        let owner = entry.owner.trim();
+        if owner.is_empty() {
+            return Err("bootstrap seed file has an entry with empty owner".into());
+        }
+        if !validate_owner(owner) {
+            return Err(format!(
+                "bootstrap seed file owner `{owner}` is invalid (allowed: 1..=64 chars of [a-zA-Z0-9_-])"
+            ));
+        }
+        if !seen.insert(owner.to_string()) {
+            return Err(format!("bootstrap seed file has duplicate owner `{owner}`"));
+        }
+        let token = entry.token.trim();
+        if token.is_empty() {
+            return Err(format!(
+                "bootstrap seed file has an empty token for owner `{owner}`"
+            ));
+        }
+        pairs.push((Cow::Owned(owner.to_string()), Cow::Owned(token.to_string())));
+    }
+    if pairs.is_empty() {
+        return Err(
+            "bootstrap seed file contains no services — remove SERVICE_BOOTSTRAP_FILE \
+             to use dev defaults, or declare the service identities"
+                .into(),
         );
-        return Ok(DEFAULT_DEV_BOOTSTRAP
-            .iter()
-            .map(|(o, t)| (Cow::Borrowed(*o), Cow::Borrowed(*t)))
-            .collect());
     }
-    if tokens.len() != owners.len() {
-        return Err(format!(
-            "SERVICE_BOOTSTRAP_TOKENS has {} entries but SERVICE_BOOTSTRAP_OWNERS has {} \
-             — they must be equal length and aligned one-to-one (order matters). \
-             Refusing to fall back to built-in dev defaults.",
-            tokens.len(),
-            owners.len()
-        ));
-    }
-
-    Ok(owners
-        .into_iter()
-        .zip(tokens)
-        .map(|(owner, token)| (Cow::Owned(owner.to_string()), Cow::Owned(token.to_string())))
-        .collect())
+    Ok(pairs)
 }
 
-/// 启动时 seed：把 `(owner, token)` 对写入表。
+/// owner 合法性：1..=64 字符，`[a-zA-Z0-9_-]`（与 service-jwt grant 的
+/// `validate_service_identity` 同规则；现有全部 owner 天然满足）。
+fn validate_owner(owner: &str) -> bool {
+    (1..=64).contains(&owner.len())
+        && owner
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// 生成 seed 文件内容：dev 默认 owner 清单 + 每个一随机 40 位 token
+///（与 [`generate_token`] 同规格）。仅用于文件缺失时的首次自举；
+/// secret 只写入文件，绝不进日志。
+fn generate_seed_file_text() -> String {
+    let entries: Vec<BootstrapSeedEntry> = DEFAULT_DEV_BOOTSTRAP
+        .iter()
+        .map(|(owner, _)| BootstrapSeedEntry {
+            owner: (*owner).to_string(),
+            token: generate_token(),
+        })
+        .collect();
+    let file = BootstrapSeedFile { services: entries };
+    serde_json::to_string_pretty(&file).expect("serialize bootstrap seed file")
+}
+
+/// 按 env 配置解析 seed 来源（`SERVICE_BOOTSTRAP_FILE`）。
+///
+/// - 未设置/为空 → 内置 dev 默认值（仅 dev；带 warn 日志）。
+/// - 设置了路径 → 文件缺失则生成（随机 secret）再读；文件存在直接读。
+///   读出来的内容交给 [`parse_seed_file`] 校验，任何问题向上返回错误。
+fn resolve_seed_source() -> Result<Vec<SeedPair>, String> {
+    let path = match std::env::var(BOOTSTRAP_FILE_ENV) {
+        Ok(p) if !p.trim().is_empty() => p.trim().to_string(),
+        _ => {
+            tracing::warn!(
+                "SERVICE_BOOTSTRAP_FILE not set; falling back to built-in dev defaults ({} owners)",
+                DEFAULT_DEV_BOOTSTRAP.len()
+            );
+            return Ok(DEFAULT_DEV_BOOTSTRAP
+                .iter()
+                .map(|(o, t)| (Cow::Borrowed(*o), Cow::Borrowed(*t)))
+                .collect());
+        }
+    };
+
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            tracing::info!(
+                path = %path,
+                "SERVICE_BOOTSTRAP_FILE found; seeding service identities from it"
+            );
+            text
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let generated = generate_seed_file_text();
+            std::fs::write(&path, &generated).map_err(|e| {
+                format!(
+                    "SERVICE_BOOTSTRAP_FILE `{path}` does not exist and could not be \
+                     generated: {e}"
+                )
+            })?;
+            tracing::info!(
+                path = %path,
+                "SERVICE_BOOTSTRAP_FILE missing; generated seed file with random tokens \
+                 — distribute each token to its service, then restart is NOT required \
+                 (already seeded from the generated file)"
+            );
+            generated
+        }
+        Err(e) => {
+            return Err(format!("SERVICE_BOOTSTRAP_FILE `{path}` unreadable: {e}"));
+        }
+    };
+
+    parse_seed_file(&text).map_err(|e| format!("SERVICE_BOOTSTRAP_FILE `{path}`: {e}"))
+}
+
+/// 启动时 seed：按 env 配置（`SERVICE_BOOTSTRAP_FILE` / dev 默认值）把
+/// `(owner, token)` 对写入表。
 ///
 /// 语义：**按 owner 补插**——表里没有该 owner 才 INSERT，已有的行不动。
 /// 这样既能首次灌入默认数据，又不会覆盖运维已 rotate 过的 token。
 ///
 /// 幂等：重复启动不会重复插入（owner 是主键 + 先查后插）。
 /// 返回实际插入行数。
-pub async fn seed_defaults(
-    pool: &DbPool,
-    tokens_env: &str,
-    owners_env: &str,
-) -> Result<u64, sqlx::Error> {
-    let pairs = resolve_seed_pairs(tokens_env, owners_env).map_err(|e| {
+pub async fn seed_bootstrap_tokens(pool: &DbPool) -> Result<u64, sqlx::Error> {
+    let pairs = resolve_seed_source().map_err(|e| {
         // 用一个可还原的 sqlx 错误承载配置错误，调用方 expect 时能拿到 msg
         sqlx::Error::Protocol(format!("bootstrap token config invalid: {e}"))
     })?;
+    seed_pairs(pool, pairs).await
+}
 
+/// 把 `(owner, token)` 对按 owner 幂等写入表（[`seed_bootstrap_tokens`] 的
+/// 主体；独立成函数供测试与文件/默认值两条来源路径复用）。
+pub async fn seed_pairs(pool: &DbPool, pairs: Vec<SeedPair>) -> Result<u64, sqlx::Error> {
     let mut inserted = 0u64;
     for (owner, token) in pairs {
         let existing: i64 = db_fetch_scalar!(
@@ -311,42 +403,91 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_empty_falls_back_to_built_in_defaults() {
-        let pairs = resolve_seed_pairs("", "").expect("fallback");
-        assert_eq!(pairs.len(), DEFAULT_DEV_BOOTSTRAP.len());
-        assert!(pairs
-            .iter()
-            .any(|(o, t)| { o.as_ref() == "iam-service" && t.as_ref() == "dev-bt-iam-service" }));
-    }
-
-    #[test]
-    fn tokens_without_owners_is_rejected() {
-        // fail-closed：生产只配了 tokens 没配 owners 时必须拒绝启动，
-        // 绝不能静默回退到硬编码 dev token。
-        let err = resolve_seed_pairs("a,b,c", "").expect_err("should reject");
-        assert!(err.contains("must be equal length"));
-    }
-
-    #[test]
-    fn mismatched_length_is_rejected() {
-        let err = resolve_seed_pairs("a,b,c", "only-one").expect_err("should reject");
-        assert!(err.contains("must be equal length"));
-    }
-
-    #[test]
-    fn env_pairs_win_over_built_in_defaults() {
-        let pairs = resolve_seed_pairs("tok-a,tok-b", "svc-a,svc-b").expect("env pairs");
+    fn parse_seed_file_accepts_valid_services() {
+        let text = r#"{"services":[
+            {"owner":"iam-service","token":"tok-a"},
+            {"owner":"ai-pm","token":"tok-b"}
+        ]}"#;
+        let pairs = parse_seed_file(text).expect("valid file");
         assert_eq!(pairs.len(), 2);
-        assert_eq!(pairs[0].0.as_ref(), "svc-a");
+        assert_eq!(pairs[0].0.as_ref(), "iam-service");
         assert_eq!(pairs[0].1.as_ref(), "tok-a");
-        assert_eq!(pairs[1].0.as_ref(), "svc-b");
-        assert_eq!(pairs[1].1.as_ref(), "tok-b");
+        assert_eq!(pairs[1].0.as_ref(), "ai-pm");
     }
 
     #[test]
-    fn env_pairs_ignore_blank_entries() {
-        let pairs = resolve_seed_pairs("tok-a,,tok-b", "svc-a,svc-b").expect("env pairs");
-        assert_eq!(pairs.len(), 2);
-        assert_eq!(pairs[0].0.as_ref(), "svc-a");
+    fn parse_seed_file_trims_whitespace() {
+        let text = r#"{"services":[{"owner":"  ai-pm  ","token":"  tok  "}]}"#;
+        let pairs = parse_seed_file(text).expect("valid file");
+        assert_eq!(pairs[0].0.as_ref(), "ai-pm");
+        assert_eq!(pairs[0].1.as_ref(), "tok");
+    }
+
+    #[test]
+    fn parse_seed_file_rejects_invalid_json() {
+        let err = parse_seed_file("{not json").expect_err("must reject");
+        assert!(err.contains("not valid JSON"), "err: {err}");
+    }
+
+    #[test]
+    fn parse_seed_file_rejects_empty_services() {
+        let err = parse_seed_file(r#"{"services":[]}"#).expect_err("must reject");
+        assert!(err.contains("no services"), "err: {err}");
+    }
+
+    #[test]
+    fn parse_seed_file_rejects_duplicate_owner() {
+        let text = r#"{"services":[
+            {"owner":"ai-pm","token":"tok-a"},
+            {"owner":"ai-pm","token":"tok-b"}
+        ]}"#;
+        let err = parse_seed_file(text).expect_err("must reject");
+        assert!(err.contains("duplicate owner"), "err: {err}");
+    }
+
+    #[test]
+    fn parse_seed_file_rejects_bad_owner_charset_and_empty_token() {
+        let bad_owner = r#"{"services":[{"owner":"bad owner!","token":"tok"}]}"#;
+        let err = parse_seed_file(bad_owner).expect_err("must reject");
+        assert!(err.contains("is invalid"), "err: {err}");
+
+        let empty_token = r#"{"services":[{"owner":"ai-pm","token":"   "}]}"#;
+        let err = parse_seed_file(empty_token).expect_err("must reject");
+        assert!(err.contains("empty token"), "err: {err}");
+    }
+
+    #[test]
+    fn validate_owner_matches_service_identity_rules() {
+        assert!(validate_owner("iam-service"));
+        assert!(validate_owner("prue_backend"));
+        assert!(validate_owner("ai-pm"));
+        assert!(!validate_owner(""));
+        assert!(!validate_owner("bad owner"));
+        assert!(!validate_owner(&"x".repeat(65)));
+        assert!(validate_owner(&"x".repeat(64)));
+    }
+
+    #[test]
+    fn generate_seed_file_roundtrips_with_all_default_owners() {
+        let text = generate_seed_file_text();
+        let pairs = parse_seed_file(&text).expect("generated file must parse");
+        assert_eq!(pairs.len(), DEFAULT_DEV_BOOTSTRAP.len());
+
+        let tokens: Vec<&str> = pairs.iter().map(|(_, t)| t.as_ref()).collect();
+        for t in &tokens {
+            assert_eq!(t.len(), 40, "token length must match generate_token(): {t}");
+            assert!(t.chars().all(|c| c.is_ascii_alphanumeric()));
+        }
+        assert_eq!(
+            tokens.len(),
+            std::collections::BTreeSet::from_iter(tokens.iter()).len(),
+            "generated tokens must be unique"
+        );
+        for (owner, _) in DEFAULT_DEV_BOOTSTRAP {
+            assert!(
+                pairs.iter().any(|(o, _)| o.as_ref() == *owner),
+                "owner {owner} missing"
+            );
+        }
     }
 }

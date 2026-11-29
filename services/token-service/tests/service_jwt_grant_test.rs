@@ -392,18 +392,28 @@ async fn grants_survive_restart_and_seed_does_not_reactivate_disabled() {
     assert_eq!(status.0, "disabled", "启动 seed 不得复活被显式禁用的 grant");
 }
 
-/// #5：生产风格 env 注入密钥时，系统 grant 照常 seed（授权引导与密钥来源解耦）。
+/// #5：生产风格密钥（JSON 文件/env 下发的真实 secret）注入时，系统 grant
+/// 照常 seed（授权引导与密钥来源解耦）。直接用 seed_pairs 模拟文件解析产物。
 #[tokio::test]
 async fn system_grants_seeded_regardless_of_env_config() {
+    use std::borrow::Cow;
     let pool = common::spawn_mysql().await;
-    let inserted = token_service::models::bootstrap_token::seed_defaults(
+    let inserted = token_service::models::bootstrap_token::seed_pairs(
         &pool,
-        "prod-secret-iam,prod-secret-ntf",
-        "iam-service,notification-service",
+        vec![
+            (
+                Cow::Borrowed("iam-service"),
+                Cow::Borrowed("prod-secret-iam"),
+            ),
+            (
+                Cow::Borrowed("notification-service"),
+                Cow::Borrowed("prod-secret-ntf"),
+            ),
+        ],
     )
     .await
-    .expect("seed from env");
-    assert_eq!(inserted, 2, "生产 env 只插 env 声明的 owner");
+    .expect("seed from file pairs");
+    assert_eq!(inserted, 2, "生产配置只插声明的 owner");
 
     let seeded = token_service::models::service_jwt_grant::ensure_system_grants(&pool)
         .await

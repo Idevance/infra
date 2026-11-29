@@ -4,7 +4,7 @@
 //! Bootstrap S05 readiness / S06-S07 ensure-grants」这条全新数据库部署
 //! 路径可行，且身份初始化的权威责任方是 token-service 启动流程：
 //!
-//! 1. `bootstrap_token::seed_defaults`（env CSV / dev 默认值 →
+//! 1. `bootstrap_token::seed_bootstrap_tokens`（SERVICE_BOOTSTRAP_FILE / dev 默认值 →
 //!    `token_bootstrap_tokens`，per-owner 幂等）；
 //! 2. `service_jwt_grant::ensure_system_grants`（code-owned 幂等）；
 //! 3. `validate_required_principals`（iam-service 主体缺失 → 拒绝启动，
@@ -23,8 +23,9 @@ use token_service::routes::internal_bootstrap::{
 
 /// 模拟 token-service 启动 seed（与 main.rs 顺序一致：身份 → grants → 校验）。
 async fn run_startup_seed(pool: &token_service::db::DbPool) {
-    // 空 CSV → resolve_seed_pairs 走 dev 默认值（生产由 env 注入真实对）。
-    let seeded = bt::seed_defaults(pool, "", "")
+    // SERVICE_BOOTSTRAP_FILE 未设置（测试进程不设）→ 走内置 dev 默认值
+    //（生产用 JSON 文件注入真实对，见 05 §5.2.1）。
+    let seeded = bt::seed_bootstrap_tokens(pool)
         .await
         .expect("seed bootstrap tokens");
     assert!(seeded > 0, "fresh deploy must seed identities");
@@ -183,7 +184,7 @@ async fn startup_seed_is_idempotent_per_owner() {
     let pool = common::spawn_mysql().await;
     run_startup_seed(&pool).await;
     // 二次启动 seed：已有 owner 不覆盖（不产生重复身份/凭据变更）。
-    let seeded_again = bt::seed_defaults(&pool, "", "").await.expect("second seed");
+    let seeded_again = bt::seed_bootstrap_tokens(&pool).await.expect("second seed");
     assert_eq!(seeded_again, 0, "per-owner idempotent: no rows re-seeded");
     let grants_again = grant::ensure_system_grants(&pool)
         .await
