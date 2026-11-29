@@ -7,6 +7,7 @@
 - service-jwt 只用于其 audience 指定的服务。
 - 凭证轮换应有责任人、时间窗口、验证和回滚计划。
 - 任何一次性明文 secret 只在创建/轮换成功时安全保存；不要期待后续 API 能再次取回明文。
+- **服务身份 seed 文件**（token-service `SERVICE_BOOTSTRAP_FILE`）与部署 secret 同级保护：不提交 Git、不打镜像、收紧宿主文件权限。它只在**首次** seed 新 owner 时生效，对已存在 owner 永远不覆盖——换 secret 走 rotate API，不要删文件重新生成（重新生成的新 secret 对老 owner 无效，见 [5.2.1](./05-service-authentication.md#521-部署期服务身份json-文件注入推荐途径)）。
 
 ## 12.2 Gateway 与限流
 

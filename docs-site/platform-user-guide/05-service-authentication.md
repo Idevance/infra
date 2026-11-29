@@ -40,6 +40,12 @@ file-service 当前是明确的内部服务：`/file/*` 要求 `aud=file-service
 - fail-closed：非法 JSON / 空 services / owner 重复或字符非法（1..=64 `[a-zA-Z0-9_-]`）/ token 为空 → **拒绝启动**；`SERVICE_BOOTSTRAP_FILE` 未设置 → 仅用内置 dev 默认值（仅限开发环境）。
 - secret 只落库哈希列、只写文件，不进日志；上线后轮换用管理面 API（`/v1/admin/bootstrap-tokens/{owner}/rotate`）——编辑文件对已 seed 过的 owner 不生效。
 
+**运维红线（seed 文件）：**
+
+- **不要用"删除文件让它重新生成"的方式换 secret**。文件被删后重启会生成**一批全新的随机 secret**，但已 seed 过的 owner 在库里保持旧值（seed 按 owner 幂等）——拿着重新生成的 secret 去交换 token 的服务会得到 401。换 secret 的唯一正确途径是管理面 rotate API（旧 token 失效、新明文只返回一次）。
+- seed 文件按最高敏感级别保护：不提交 Git、不打进镜像、不放对象存储公共桶；宿主侧收紧文件权限（属主限运维账号、建议 0600），备份策略与部署 secret 同级。
+- 排查连接问题时可核对三处值是否一致：服务侧配置的 secret ↔ seed 文件中该 owner 的 token ↔ 数据库 `token_bootstrap_tokens`（管理面列表/详情不返回明文，必要时由运维直查库）。
+
 ### 5.2.2 全新部署的配置顺序
 
 ```text

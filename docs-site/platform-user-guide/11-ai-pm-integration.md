@@ -97,6 +97,14 @@ AI-PM 以下消息应由自身领域实现，除非 LMMS 后续提供明确消�
 ## 11.7 建议的集成顺序
 
 0. **平台就绪前提**：部署运维已完成 Bootstrap 初始化（首管理员存在，见 [3.7](./03-user-authentication.md#37-bootstrap全新部署初始化首管理员)）；AI-PM 不执行、也不自动触发该步骤。
+
+**0a. AI-PM 服务身份接入操作清单**（部署运维执行，一次完成）：
+
+1. 在 token-service 的 JSON seed 文件中追加 `{"owner": "ai-pm", "token": "<强随机 secret>"}`，重启 token-service（文件机制见 [5.2.1](./05-service-authentication.md#521-部署期服务身份json-文件注入推荐途径)）。
+2. 把该 secret 下发给 AI-PM backend 的部署配置（不进前端、不进 Git）。
+3. 首管理员在管理面为 `ai-pm` 配置 audience grants（按需最小授权，如 `ai-pm → file-service`，见 [5.2](./05-service-authentication.md#52-bootstrap-与服务身份)）。
+4. AI-PM backend 用 secret 交换 `aud=file-service` 的 service-jwt 并做一次最小调用验证。
+
 1. 接入 IAM 登录、refresh、logout 和当前用户上下文。
 2. 建立 tenant/user 外部 ID 映射和 AI-PM 项目级授权。
 3. 配置 AI-PM backend 服务身份，验证 audience 最小授权。
