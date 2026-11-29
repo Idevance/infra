@@ -5,14 +5,14 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.digua</groupId>
+        <groupId>io.github.luqizheng</groupId>
         <artifactId>digua-sdk-parent</artifactId>
-        <version>1.1.1</version>
+        <version>1.1.2</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
     <artifactId>digua-notification-sdk</artifactId>
-    <version>1.1.1</version>
+    <version>1.1.2</version>
     <packaging>jar</packaging>
 
     <name>digua-notification-sdk</name>
@@ -20,7 +20,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.github.luqizheng</groupId>
             <artifactId>digua-sdk-common</artifactId>
             <version>${project.version}</version>
         </dependency>

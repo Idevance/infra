@@ -140,6 +140,27 @@ impl DbPool {
             _ => None,
         }
     }
+
+    /// 开启一个方言感知事务（WP-LMMS-SERVICE-JWT-AUDIENCE-ADMIN-02）。
+    ///
+    /// 事务内的语句用 `db_tx_execute!` / `db_tx_fetch_optional!` /
+    /// `db_tx_fetch_scalar!` / `db_tx_fetch_all!` 宏执行——同一份 SQL 源码
+    /// 在 MySQL（`?`）与 PostgreSQL（`$N`）上按方言渲染，占位符改写与
+    /// bind 计数校验与池级 `db_*!` 宏完全一致。
+    ///
+    /// 隔离级别用各后端默认（MySQL InnoDB `REPEATABLE READ` / PG
+    /// `READ COMMITTED`）。需要行级串行化的读请加 `FOR UPDATE`
+    ///（双方言语法一致），把先查后改的 TOCTOU 窗口交给行锁闭合。
+    pub async fn begin(&self) -> Result<Transaction<'_>, sqlx::Error> {
+        match self {
+            #[cfg(feature = "mysql")]
+            Self::Mysql(p) => Ok(Transaction::Mysql(p.begin().await?)),
+            #[cfg(feature = "postgres")]
+            Self::Postgres(p) => Ok(Transaction::Postgres(p.begin().await?)),
+            #[cfg(feature = "sqlite")]
+            Self::Sqlite(p) => Ok(Transaction::Sqlite(p.begin().await?)),
+        }
+    }
 }
 
 pub async fn init_pool(database_url: &str) -> AppResult<DbPool> {
@@ -161,11 +182,61 @@ pub async fn init_pool_with(database_url: &str, max_connections: u32) -> AppResu
     match dialect {
         #[cfg(feature = "mysql")]
         DialectKind::Mysql => {
+            // 第二道防线（WP-BOOTSTRAP-01-R3 / R3-01）：会话级系统变量
+            // 残留检测。iam-service 的 Bootstrap 事务会临时把
+            // `innodb_lock_wait_timeout` 调小（正常路径由事务守卫还原；
+            // 异常路径兜底见此）——连接归还池时若发现会话值偏离该池
+            // 建立时观测的基线，返回 `Err` → sqlx 对该连接执行
+            // `close_hard()` 丢弃，绝不让被污染的连接进入空闲队列被
+            // 非 Bootstrap 请求复用。基线 = 池建立后第一条连接的会话
+            // 初值（继承服务器 global 配置；运行期只读，不感知运行中的
+            // global 变更——本仓库无此用法）。
+            let timeout_baseline = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(-1));
+            let baseline_for_hook = timeout_baseline.clone();
             let pool = sqlx::mysql::MySqlPoolOptions::new()
                 .max_connections(max_connections)
+                .after_release(move |conn, _meta| {
+                    let baseline = baseline_for_hook.clone();
+                    Box::pin(async move {
+                        // innodb_lock_wait_timeout 是 BIGINT UNSIGNED：
+                        // sqlx 需按 u64 解码（i64 会报类型不兼容）。
+                        let (current,): (u64,) =
+                            sqlx::query_as("SELECT @@innodb_lock_wait_timeout")
+                                .fetch_one(conn)
+                                .await?;
+                        let current = i64::try_from(current).map_err(|_| {
+                            sqlx::Error::Configuration("innodb_lock_wait_timeout overflow".into())
+                        })?;
+                        let expected = baseline.load(std::sync::atomic::Ordering::Acquire);
+                        if expected < 0 {
+                            // 首次归还：记录该池的会话基线（新鲜连接初值）。
+                            baseline.store(current, std::sync::atomic::Ordering::Release);
+                            Ok(true)
+                        } else if current != expected {
+                            Err(sqlx::Error::Configuration(
+                                format!(
+                                    "session variable innodb_lock_wait_timeout drifted \
+                                     (expected {expected}, got {current}); \
+                                     connection evicted by after_release guard"
+                                )
+                                .into(),
+                            ))
+                        } else {
+                            Ok(true)
+                        }
+                    })
+                })
                 .connect(database_url)
                 .await
                 .map_err(|e| AppError::internal("DB_CONNECT", e.to_string()))?;
+            let (observed,): (u64,) = sqlx::query_as("SELECT @@innodb_lock_wait_timeout")
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| AppError::internal("DB_CONNECT", e.to_string()))?;
+            let observed = i64::try_from(observed).map_err(|_| {
+                AppError::internal("DB_CONNECT", "innodb_lock_wait_timeout overflow")
+            })?;
+            timeout_baseline.store(observed, std::sync::atomic::Ordering::Release);
             Ok(DbPool::Mysql(pool))
         }
         #[cfg(feature = "postgres")]
@@ -195,6 +266,8 @@ pub async fn init_pool_with(database_url: &str, max_connections: u32) -> AppResu
                 .map_err(|e| AppError::internal("DB_CONNECT", e.to_string()))?;
             Ok(DbPool::Sqlite(pool))
         }
+        // 全方言启用时三臂已穷尽（clippy unreachable_patterns）。
+        #[allow(unreachable_patterns)]
         _ => Err(AppError::internal(
             "DB_FEATURE",
             "no database feature enabled for the requested dialect",
@@ -231,62 +304,57 @@ pub async fn run_migrations(pool: &DbPool, migrations_path: &str) -> AppResult<(
             "DB_MIGRATE",
             "runtime migration path not supported; use embedded Migrator",
         )),
+        // 全方言启用时三臂已穷尽（clippy unreachable_patterns）。
+        #[allow(unreachable_patterns)]
+        _ => Err(AppError::internal(
+            "DB_MIGRATE",
+            "runtime migration path not supported; use embedded Migrator",
+        )),
     }
 }
 
-pub struct Transaction<'a> {
+/// 方言感知事务句柄（WP-LMMS-SERVICE-JWT-AUDIENCE-ADMIN-02 激活）。
+///
+/// 由 [`DbPool::begin`] 构造；事务内语句用 `db_tx_*!` 宏族执行（宏把
+/// `&mut Transaction` 分派到对应后端，executor 为 `&mut **t`，即
+/// `&mut DB::Connection`）。**drop 未提交的事务即回滚**（sqlx 语义），
+/// 但成功路径应显式 [`Transaction::commit`]，失败路径显式
+/// [`Transaction::rollback`] 以让错误可见。
+///
+/// 错误类型与 `db_*!` 宏族一致（`sqlx::Error`），调用方统一处理。
+pub enum Transaction<'a> {
     #[cfg(feature = "mysql")]
-    mysql: Option<sqlx::Transaction<'a, MySql>>,
+    Mysql(sqlx::Transaction<'a, MySql>),
     #[cfg(feature = "postgres")]
-    pg: Option<sqlx::Transaction<'a, Postgres>>,
+    Postgres(sqlx::Transaction<'a, Postgres>),
     #[cfg(feature = "sqlite")]
-    sqlite: Option<sqlx::Transaction<'a, Sqlite>>,
-    #[cfg(not(any(feature = "mysql", feature = "postgres", feature = "sqlite")))]
-    _phantom: std::marker::PhantomData<&'a ()>,
+    Sqlite(sqlx::Transaction<'a, Sqlite>),
 }
 
-impl<'a> Transaction<'a> {
-    pub async fn commit(mut self) -> AppResult<()> {
-        #[cfg(feature = "mysql")]
-        if let Some(tx) = self.mysql.take() {
-            tx.commit()
-                .await
-                .map_err(|e| AppError::internal("TX_COMMIT", e.to_string()))?;
+impl Transaction<'_> {
+    /// 提交事务。任一后端 commit 失败 → `Err`（调用方必须视为操作失败，
+    /// 不得向客户端确认成功）。
+    pub async fn commit(self) -> Result<(), sqlx::Error> {
+        match self {
+            #[cfg(feature = "mysql")]
+            Self::Mysql(t) => t.commit().await,
+            #[cfg(feature = "postgres")]
+            Self::Postgres(t) => t.commit().await,
+            #[cfg(feature = "sqlite")]
+            Self::Sqlite(t) => t.commit().await,
         }
-        #[cfg(feature = "postgres")]
-        if let Some(tx) = self.pg.take() {
-            tx.commit()
-                .await
-                .map_err(|e| AppError::internal("TX_COMMIT", e.to_string()))?;
-        }
-        #[cfg(feature = "sqlite")]
-        if let Some(tx) = self.sqlite.take() {
-            tx.commit()
-                .await
-                .map_err(|e| AppError::internal("TX_COMMIT", e.to_string()))?;
-        }
-        Ok(())
     }
 
-    pub async fn rollback(mut self) -> AppResult<()> {
-        #[cfg(feature = "mysql")]
-        if let Some(tx) = self.mysql.take() {
-            tx.rollback()
-                .await
-                .map_err(|e| AppError::internal("TX_ROLLBACK", e.to_string()))?;
+    /// 显式回滚。drop 未提交事务同样回滚（安全网），但失败路径应显式
+    /// 调用本方法，让回滚错误进入调用方错误处理。
+    pub async fn rollback(self) -> Result<(), sqlx::Error> {
+        match self {
+            #[cfg(feature = "mysql")]
+            Self::Mysql(t) => t.rollback().await,
+            #[cfg(feature = "postgres")]
+            Self::Postgres(t) => t.rollback().await,
+            #[cfg(feature = "sqlite")]
+            Self::Sqlite(t) => t.rollback().await,
         }
-        #[cfg(feature = "postgres")]
-        if let Some(tx) = self.pg.take() {
-            tx.rollback()
-                .await
-                .map_err(|e| AppError::internal("TX_ROLLBACK", e.to_string()))?;
-        }
-        #[cfg(feature = "sqlite")]
-        if let Some(tx) = self.sqlite.take() {
-            tx.rollback()
-                .await
-                .map_err(|e| AppError::internal("TX_ROLLBACK", e.to_string()))?;
-        }
-        Ok(())
     }
 }
