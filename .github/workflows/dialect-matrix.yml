@@ -125,8 +125,9 @@ jobs:
   #
   # 拆成三路并行（2026-11-29）：六个包原来在同一个 job 里串行，是 PR CI 里
   # 最慢的一环（约 7 分钟）。按各包耗时分成负载相近的三组后，关键路径降到
-  # 约 3m40s（每组 = 固定前置约 86s + 组内各包之和）：
-  #   iam 126s ｜ token 94s ｜ file 23 + audit 46 + prue 12 + notification 52 = 133s
+  # 约 3m20s（实测 iam 3m20s ｜ token 2m44s ｜ rest 3m10s；每组 = 固定前置
+  # 约 70s + 组内各包的编译与测试之和）：
+  #   iam 128s ｜ token 92s ｜ rest 107s（file + audit + prue + notification）
   # 每一路都要重复固定前置（起容器、恢复缓存），所以三路是拐点：拆成六路
   # 只再快几秒，却要多出一倍的 runner 时间。
   test-services-postgres:

@@ -146,19 +146,21 @@ DialectKind::from_url("oracle://...");      // -> None（未知 scheme 一律拒
 
 六个服务包原来在这个 job 里串行执行，是 PR CI 里最慢的一环（稳态约 7 分钟）。现在按 matrix 拆成三路：
 
-| 组 | 包 | 拆分前各包耗时（稳态） |
-|---|---|---|
-| `iam` | iam_service | 126s |
-| `token` | token_service | 94s |
-| `rest` | file_service、audit_service、prue_backend、notification_service | 23 + 46 + 12 + 52 = 133s |
+| 组 | 包 | 拆分前组内各包耗时之和 | 拆分后首次运行 | 拆分后稳态 |
+|---|---|---|---|---|
+| `iam` | iam_service | 126s | 5m20s | 3m20s |
+| `token` | token_service | 94s | 4m16s | 2m44s |
+| `rest` | file_service、audit_service、prue_backend、notification_service | 133s | 6m31s | 3m10s |
 
-- 每一路的耗时 = 固定前置约 86s（起 PG + MySQL 容器、恢复缓存）+ 组内各包之和，关键路径约 3m40s。
-- 三路是拐点：拆成六路的关键路径是 86 + 126 ≈ 3m30s，只快几秒，runner 总时间却接近翻倍。
+- 每一路的耗时 = 固定前置约 70s（起 PG + MySQL 容器、恢复缓存）+ 组内各包的编译与测试。稳态下的关键路径是 3m20s。
+- 首次运行慢，是因为三路的缓存 key 都是新的，各自要从零编译全部依赖；之后命中各自的缓存。
+- 三路是拐点：拆成六路的关键路径也接近 3m20s（受最慢的 iam 单包限制），runner 总时间却接近翻倍。
+- 拆分前后用例总数一致（553），没有测试丢失。
 - `fail-fast: false`：一路失败不影响其它路跑完。
-- 缓存三路各存一份（`key: ${{ matrix.group }}`）。共用一份时只有最先结束的那一路能保存，另外两路特有的依赖每次都要重编；实测 iam 的依赖图独有 20 个 crate，token 独有 51 个。
+- 缓存三路各存一份（`key: ${{ matrix.group }}`）。rust-cache 默认 key 用的是 `GITHUB_JOB`，在 matrix 下它的值就是 job id、不带分组名，所以必须显式配置 `key`，否则三路共用一份。共用时只有最先结束的那一路能保存，另外两路特有的依赖每次都要重编；实测 iam 的依赖图独有 20 个 crate，token 独有 51 个。
 - `cache-on-failure: true`：缓存的是依赖产物，与测试结果无关，测试失败也保存。
-- 代价：仓库的 Actions 缓存总量增加约两份（每份 1 ~ 1.5 GB）。GitHub 的上限是 10 GB，超出后逐出最久未用的条目。
-- PR 整体的完成时间由最慢的 job 决定。这个 job 拆开后，瓶颈转到 `test-logic`（4m28s ~ 6m51s）。
+- 代价：Actions 缓存多出三份（rest 1060 MB、iam 661 MB、token 588 MB，共 2.3 GB），旧的合并缓存（1622 MB）不再被使用。GitHub 的上限是 10 GB，推送后总量超限，main 作用域的 5 份缓存（3.26 GB）被自动逐出；main 下次运行 CI 时会全量重编依赖一次。
+- PR 整体的完成时间由最慢的 job 决定：由约 7 分钟降到约 4 分钟，瓶颈现在是 `test-logic`（4m06s ~ 6m51s）。
 
 ## 服务 × 方言支持矩阵（2026-11 服务层全量 PG 支持后）
 
