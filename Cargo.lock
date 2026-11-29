@@ -2014,7 +2014,6 @@ dependencies = [
 name = "digua_jwt_ctx"
 version = "1.8.3"
 dependencies = [
- "async-trait",
  "axum 0.8.9",
  "base64 0.22.1",
  "chrono",
