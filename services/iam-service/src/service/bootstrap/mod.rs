@@ -1,29 +1,34 @@
-//! Bootstrap Application Service（WP-01B）：请求准入、2 秒候选仲裁、
-//! 执行权与租约、Step 状态持久化、幂等恢复、全步骤完成判定。
+//! Bootstrap Application Service（WP-BOOTSTRAP-01 / SIMPLIFY）：顺序
+//! 执行初始化步骤、逐步持久化状态、失败后由用户显式触发恢复。
 //!
 //! 业务编排全部在此层（HTTP handler 只做提取与错误映射）。
 //!
-//! 状态机（设计 Q3/Q5/Q7/Q8）：
+//! ## 设计边界（SIMPLIFY）
+//!
+//! - Bootstrap 按**单实例、单请求、顺序执行**实现。
+//! - **不保证**并发 Bootstrap 请求安全、不保证多 IAM 实例同时执行安全
+//!   （无候选仲裁窗口、无执行权/租约/Fencing、无应用层事务强制终止）。
+//! - 服务器重启**不会**自动恢复；用户再次访问同一 Bootstrap URL 显式
+//!   触发后，读取既有记录继续未完成的步骤。
+//! - 每个 Step 独立完成并立即持久化状态；数据库使用正常的短事务，
+//!   跨服务调用（token-service）在事务之外。
 //!
 //! ```text
-//! gate:   idle ──首个准入──▶ collecting ──窗口到期关闭──▶ closed(winner)
-//! req:    collecting ──关闭──▶ selected ──claim──▶ running ──▶ completed
-//!                                            │            └─步骤失败─▶ failed
+//! 首次请求：创建 init request（running）→ S01..S07 顺序执行
+//!           每步完成立即持久化 → 全部完成 → completed（此后 404）
+//! 恢复请求：读取既有记录 → 跳过 completed → 继续未完成步骤
+//! 步骤失败：记录 failed + 安全错误摘要 → 用户修复后显式重试
 //! ```
 //!
-//! 恢复（Q7/Q8）：服务器重启不自动执行、无后台 worker；用户再次 POST
-//! 同一 Bootstrap URL 才会：定位首轮胜出记录（gate.winner_request_id）→
-//! 租约允许时原子 claim（epoch+1）→ 读取 steps JSON → 跳过 completed →
-//! 继续未完成步骤。rejected 记录永不递补。
+//! 恢复语义：S02 完成后恢复无需重新提交管理员凭据（按持久化的
+//! `admin_user_id` 绑定角色，见 `admin_steps`）；S02 未完成则要求凭据。
+//! COMMIT 结果不明确时 Step 不会被标记完成——下一次恢复按 Check-first
+//! 幂等语义重新检查实际对象（对象已存在且属性一致 = 恢复成功）。
 
 pub mod admin_steps;
 pub mod executor;
-pub mod gate;
-pub mod guard;
 pub mod steps;
 pub mod token_steps;
-
-use std::time::Duration;
 
 use chrono::Utc;
 
@@ -32,14 +37,7 @@ use crate::error::IamError;
 use crate::state::AppState;
 
 use admin_steps::{AdminCredentials, StepFailure};
-use executor::ExecutionHandle;
 use steps::{StepsState, ALL_STEP_KEYS};
-
-/// 窗口关闭重试：2 秒窗口 + 缓冲，100ms 步进。
-const CLOSE_POLL_MAX: u32 = 40;
-const CLOSE_POLL_INTERVAL_MS: u64 = 100;
-/// 等待窗口结束时的额外缓冲（毫秒），确保关闭事务的 db_now 判定已到期。
-const WINDOW_EPSILON_MS: u64 = 30;
 
 /// Bootstrap 密码专用 Header（设计 3.2：只允许 Bootstrap API 使用，不进
 /// 日志、不持久化、不进入普通 API 默认 Header）。
@@ -124,15 +122,12 @@ impl BootstrapService {
             .effective_password()
             .ok_or(IamError::BootstrapDisabled)?;
 
-        // 2. 已完成 → 404（接口永久关闭；密码校验之前，设计 Q4/Q9）。
-        let gate = gate::read_gate(&self.state.db)
+        // 2. 读取初始化记录（不存在 / 已完成 → 404，密码校验之前）。
+        let record = executor::fetch_latest_request(&self.state.db)
             .await
-            .map_err(|e| IamError::Internal(format!("bootstrap gate read failed: {e}")))?;
-        let winner = self
-            .load_winner(gate.as_ref().and_then(|g| g.winner_request_id))
-            .await?;
-        if let Some(w) = &winner {
-            if w.status == "completed" {
+            .map_err(db_err)?;
+        if let Some(record) = &record {
+            if record.status == "completed" {
                 return Err(IamError::BootstrapCompleted);
             }
         }
@@ -141,11 +136,11 @@ impl BootstrapService {
         verify_password(password_header, &expected)?;
 
         // 4. 组装状态视图。
-        let (overall, steps) = match &winner {
+        let (overall, steps) = match &record {
             None => ("pending".to_string(), Vec::new()),
-            Some(w) => {
-                let s = StepsState::parse(w.steps.as_ref());
-                let overall = match w.status.as_str() {
+            Some(r) => {
+                let s = StepsState::parse(r.steps.as_ref());
+                let overall = match r.status.as_str() {
                     "failed" => "failed",
                     _ => "initializing",
                 };
@@ -170,228 +165,69 @@ impl BootstrapService {
             .effective_password()
             .ok_or(IamError::BootstrapDisabled)?;
 
-        // 2. 前置状态检查：已完成 → 404（不创建请求记录）。
-        let gate = gate::read_gate(&self.state.db)
-            .await
-            .map_err(|e| IamError::Internal(format!("bootstrap gate read failed: {e}")))?;
-        let gate = gate.ok_or_else(|| IamError::Internal("bootstrap gate row missing".into()))?;
-        let winner = self.load_winner(gate.winner_request_id).await?;
-        if let Some(w) = &winner {
-            if w.status == "completed" {
-                return Err(IamError::BootstrapCompleted);
-            }
-        }
-
-        // 3. 密码校验（错误 → 403，不创建请求记录）。
+        // 2. 密码校验（错误 → 403，不创建初始化记录）。
         verify_password(password_header, &expected)?;
 
-        // 4. 凭据需求判定：首管理员 Step 未完成（或尚无胜出记录）→ 必须提交。
-        let admin_steps_done = winner
-            .as_ref()
-            .map(|w| StepsState::parse(w.steps.as_ref()).first_admin_completed())
-            .unwrap_or(false);
-        let creds = if admin_steps::credentials_needed(admin_steps_done) {
+        // 3. 定位 / 创建初始化记录（单实例语义：至多一条活动记录）。
+        //    - completed → 404（Bootstrap 永久关闭）。
+        //    - running/failed → 恢复（跳过已完成步骤）。
+        //    - 不存在 → 创建新记录。
+        let existing = executor::fetch_latest_request(&self.state.db)
+            .await
+            .map_err(db_err)?;
+        let (request_id, steps) = match existing {
+            Some(r) if r.status == "completed" => return Err(IamError::BootstrapCompleted),
+            Some(r) => (r.id, StepsState::parse(r.steps.as_ref())),
+            None => {
+                let id = executor::create_request(&self.state.db)
+                    .await
+                    .map_err(db_err)?;
+                (id, StepsState::initial())
+            }
+        };
+
+        // 4. 凭据需求判定：首管理员 Step 未完成 → 必须重新提交凭据
+        //    （绝不持久化明文密码）。
+        let creds = if admin_steps::credentials_needed(steps.first_admin_completed()) {
             AdminCredentials::from_request(&req)?
         } else {
             None
         };
 
-        // 5. 分派：恢复 / 关闭窗口 / 准入。
-        let handle = match winner {
-            Some(w) => {
-                // gate 已关闭（或至少已有胜出记录）：恢复路径——原子 claim。
-                self.claim_or_conflict(w.id).await?
-            }
-            None => match gate.status.as_str() {
-                "closed" => {
-                    // 关闭但无胜出记录（空轮防御分支）：无可恢复对象。
-                    return Err(IamError::BootstrapConflict(
-                        "bootstrap round closed without a winner".into(),
-                    ));
-                }
-                "collecting" => {
-                    let now = gate::db_now(&self.state.db).await.map_err(db_err)?;
-                    match gate.window_ends_at {
-                        Some(ends) if now < ends => {
-                            // 首轮窗口进行中：新请求不得加入（设计 Q3 第 8 条）。
-                            return Err(IamError::BootstrapConflict(
-                                "bootstrap admission window in progress".into(),
-                            ));
-                        }
-                        Some(_) => {
-                            // 窗口已到期但尚未关闭（原候选全部崩溃等）：
-                            // 本请求作为"任一等待中的请求"触发关闭，随后
-                            // 对胜出者走恢复路径。
-                            self.close_and_claim().await?
-                        }
-                        None => {
-                            return Err(IamError::Internal(
-                                "bootstrap gate window fields missing".into(),
-                            ))
-                        }
-                    }
-                }
-                _ => {
-                    // idle：全新首轮。准入 → 等待窗口 → 关闭 → 判定胜者。
-                    self.admit_wait_close_and_claim().await?
-                }
-            },
-        };
-
-        // 6. 执行全部未完成步骤。
-        self.run_steps(handle, creds).await
-    }
-
-    // ── 内部：胜出记录 / claim ──────────────────────────────────────────
-
-    async fn load_winner(
-        &self,
-        winner_request_id: Option<i64>,
-    ) -> Result<Option<executor::RequestRow>, IamError> {
-        executor::find_winner_request(&self.state.db, winner_request_id)
-            .await
-            .map_err(|e| IamError::Internal(format!("bootstrap request read failed: {e}")))
-    }
-
-    async fn claim_or_conflict(&self, request_id: i64) -> Result<ExecutionHandle, IamError> {
-        let owner = executor::instance_id();
-        executor::claim_execution(&self.state.db, request_id, &owner)
-            .await
-            // R3-03：claim 锁等待/watchdog 超时 = 可重试 409（与 gate /
-            // step 路径同一映射语义）。
-            .map_err(|e| map_db_err("claim", e))?
-            .ok_or_else(|| {
-                // 租约未到期（另一实例执行中）或记录不可执行 → 409。
-                IamError::BootstrapConflict(
-                    "another instance is executing bootstrap (lease active)".into(),
-                )
-            })
-    }
-
-    /// 窗口到期后的关闭 + 对胜出者的 claim（本请求可能是胜者，也可能
-    /// 只是触发恢复）。
-    async fn close_and_claim(&self) -> Result<ExecutionHandle, IamError> {
-        match gate::try_close_window(&self.state.db)
-            .await
-            // R3-03：gate 关闭的锁等待超时 = 可重试 409（原为 500）。
-            .map_err(|e| map_db_err("bootstrap close", e))?
-        {
-            gate::CloseOutcome::Closed { winner: Some(id) }
-            | gate::CloseOutcome::AlreadyClosed { winner: Some(id) } => {
-                self.claim_or_conflict(id).await
-            }
-            _ => Err(IamError::BootstrapConflict(
-                "bootstrap round has no committed candidates".into(),
-            )),
-        }
-    }
-
-    /// 全新首轮：准入 → 等待窗口 → 关闭 → 胜者判定。
-    async fn admit_wait_close_and_claim(&self) -> Result<ExecutionHandle, IamError> {
-        let my_request_id = match gate::admit_candidate(&self.state.db)
-            .await
-            // R3-03：gate 准入的锁等待超时 = 可重试 409（原为 500）。
-            .map_err(|e| map_db_err("bootstrap admit", e))?
-        {
-            gate::AdmitOutcome::Admitted {
-                request_id,
-                window_ends_at,
-            } => {
-                // 2 秒收集窗口：等待（以数据库时钟差值计算，不依赖本地时钟）。
-                let now = gate::db_now(&self.state.db).await.map_err(db_err)?;
-                let wait = (window_ends_at - now).to_std().unwrap_or(Duration::ZERO);
-                tokio::time::sleep(wait + Duration::from_millis(WINDOW_EPSILON_MS)).await;
-                request_id
-            }
-            gate::AdmitOutcome::RejectedClosed | gate::AdmitOutcome::RejectedWindowExpired => {
-                return Err(IamError::BootstrapConflict(
-                    "bootstrap round already closed".into(),
-                ))
-            }
-        };
-
-        // 关闭窗口（并发下多请求竞争关闭是安全的：gate 行锁串行化）。
-        let mut winner: Option<i64> = None;
-        for _ in 0..CLOSE_POLL_MAX {
-            match gate::try_close_window(&self.state.db)
-                .await
-                // R3-03：关闭轮询中的锁等待超时同样映射可重试 409。
-                .map_err(|e| map_db_err("bootstrap close", e))?
-            {
-                gate::CloseOutcome::Closed { winner: w }
-                | gate::CloseOutcome::AlreadyClosed { winner: w } => {
-                    winner = w;
-                    break;
-                }
-                gate::CloseOutcome::NotYet { .. } => {
-                    tokio::time::sleep(Duration::from_millis(CLOSE_POLL_INTERVAL_MS)).await;
-                }
-                gate::CloseOutcome::EmptyRound => {
-                    // 理论不可达（本请求刚刚提交了候选）；防御性等待重试。
-                    tokio::time::sleep(Duration::from_millis(CLOSE_POLL_INTERVAL_MS)).await;
-                }
-            }
-        }
-        let Some(winner_id) = winner else {
-            return Err(IamError::Internal(
-                "bootstrap window close timed out".into(),
-            ));
-        };
-
-        if winner_id == my_request_id {
-            self.claim_or_conflict(winner_id).await
-        } else {
-            // 非胜出：rejected，不执行初始化（设计 Q3 第 7 条）。
-            Err(IamError::BootstrapConflict(
-                "another bootstrap request won this round".into(),
-            ))
-        }
+        // 5. 顺序执行全部未完成步骤。
+        self.run_steps(request_id, steps, creds.as_ref()).await
     }
 
     // ── 内部：步骤执行循环 ──────────────────────────────────────────────
 
     async fn run_steps(
         &self,
-        handle: ExecutionHandle,
-        creds: Option<AdminCredentials>,
+        request_id: i64,
+        mut steps: StepsState,
+        creds: Option<&AdminCredentials>,
     ) -> Result<BootstrapResponse, IamError> {
-        let row = executor::fetch_request(&self.state.db, handle.request_id)
-            .await
-            .map_err(|e| IamError::Internal(format!("bootstrap request read failed: {e}")))?
-            .ok_or_else(|| IamError::Internal("bootstrap request missing".into()))?;
-        let mut steps = StepsState::parse(row.steps.as_ref());
-
         for key in ALL_STEP_KEYS {
             if steps.get(key).status == steps::StepStatus::Completed {
                 continue; // 已完成步骤跳过（幂等恢复）。
             }
 
-            // 每步前续租（owner+epoch 校验；丢失 → 409 让位给新执行者）。
-            self.ensure_lease(&handle).await?;
-
             steps.set_running(key);
-            self.persist(&handle, &steps).await?;
+            self.persist(request_id, &steps).await?;
 
-            let outcome = self.run_single_step(key, &handle, creds.as_ref()).await;
+            let outcome = self.run_single_step(key, request_id, creds).await;
             match outcome {
                 Ok(()) => {
                     steps.set_completed(key);
-                    if !self.persist(&handle, &steps).await? {
-                        // 执行权被新 epoch 抢走：本实例立即停止（fencing）。
-                        return Err(IamError::BootstrapConflict(
-                            "bootstrap execution lost to a newer epoch".into(),
-                        ));
-                    }
+                    self.persist(request_id, &steps).await?;
                 }
                 Err(StepFailure::Timeout) => {
-                    // R2-02/R2-06：锁等待超时 = 可重试，非步骤失败——不写
-                    // failed/last_error（事务已回滚、状态未污染），直接返回
-                    // 409 让用户再次触发恢复。step 停留在 running（恢复时
-                    // 按 pending 语义重跑，幂等）。
+                    // 数据库原生锁等待/语句超时：可重试——不写 failed/
+                    // last_error（事务已回滚、状态未污染），返回 409 让
+                    // 用户再次触发恢复。
                     tracing::warn!(
                         step = %key,
-                        request_id = handle.request_id,
-                        "bootstrap step tx timed out on lock wait; returning retryable conflict"
+                        request_id,
+                        "bootstrap step timed out on database lock/statement; returning retryable conflict"
                     );
                     return Err(IamError::BootstrapConflict(
                         "bootstrap database lock wait timeout; retry recovery".into(),
@@ -400,10 +236,9 @@ impl BootstrapService {
                 Err(failure) => {
                     let (summary, err) = map_failure(key, &failure);
                     steps.set_failed(key, summary);
-                    // mark_failed 同时释放租约（Q7：用户可立即显式恢复）。
                     let _ = executor::mark_step_failed(
                         &self.state.db,
-                        &handle,
+                        request_id,
                         &steps.to_value(),
                         summary,
                         Utc::now(),
@@ -419,20 +254,12 @@ impl BootstrapService {
                 "bootstrap steps incomplete after execution loop".into(),
             ));
         }
-        // 唯一完成入口：全部 Step 完成 → 总状态 completed（此后接口 404）。
-        let ok = executor::mark_completed(&self.state.db, &handle, &steps.to_value(), Utc::now())
+        // 唯一完成入口：全部 Step 完成 → 总状态 completed（此后 404）。
+        executor::mark_completed(&self.state.db, request_id, &steps.to_value(), Utc::now())
             .await
-            // R3-03：完成标记的锁等待/watchdog 超时 = 可重试 409（不误标完成）。
-            .map_err(|e| map_db_err("bootstrap completion", e))?;
-        if !ok {
-            return Err(IamError::BootstrapConflict(
-                "bootstrap execution lost to a newer epoch".into(),
-            ));
-        }
+            .map_err(db_err)?;
 
-        let admin_username = self
-            .admin_username_for_response(creds.as_ref(), handle.request_id)
-            .await;
+        let admin_username = self.admin_username_for_response(creds, request_id).await;
         Ok(BootstrapResponse {
             status: "completed".to_string(),
             admin_username,
@@ -440,35 +267,17 @@ impl BootstrapService {
         })
     }
 
-    async fn ensure_lease(&self, handle: &ExecutionHandle) -> Result<(), IamError> {
-        if executor::renew_lease(&self.state.db, handle)
+    async fn persist(&self, request_id: i64, steps: &StepsState) -> Result<(), IamError> {
+        executor::persist_step_progress(&self.state.db, request_id, &steps.to_value(), Utc::now())
             .await
-            // R3-03：租约续期的锁等待/watchdog 超时 = 可重试 409。
-            .map_err(|e| map_db_err("lease renew", e))?
-        {
-            Ok(())
-        } else {
-            Err(IamError::BootstrapConflict(
-                "bootstrap execution lost to a newer epoch".into(),
-            ))
-        }
-    }
-
-    async fn persist(
-        &self,
-        handle: &ExecutionHandle,
-        steps: &StepsState,
-    ) -> Result<bool, IamError> {
-        executor::persist_step_progress(&self.state.db, handle, &steps.to_value(), Utc::now())
-            .await
-            // R3-03：步骤持久化的锁等待/watchdog 超时 = 可重试 409。
-            .map_err(|e| map_db_err("step persist", e))
+            .map_err(|e| map_db_err("step persist", e))?;
+        Ok(())
     }
 
     async fn run_single_step(
         &self,
         key: &str,
-        handle: &ExecutionHandle,
+        request_id: i64,
         creds: Option<&AdminCredentials>,
     ) -> Result<(), StepFailure> {
         match key {
@@ -478,19 +287,16 @@ impl BootstrapService {
                     // S02 未完成但本请求未携带凭据（HTTP 层已校验，防御）。
                     return Err(StepFailure::Failed("admin credentials required"));
                 };
-                // 事务协议：锁 request 行 → 校验执行权 → Check/Insert/Verify
-                // → 同事务原子认领 admin_user_id（R1 / P1-01 + P1-02）。
-                admin_steps::run_first_admin_user(&self.state, handle, creds)
+                admin_steps::run_first_admin_user(&self.state, request_id, creds)
                     .await
                     .map(|_| ())
             }
             steps::STEP_ADMIN_PLATFORM_ROLE | steps::STEP_ADMIN_TENANT_ROLE => {
-                // 无凭据恢复（Q7）：绑定目标 = 持久化的 admin_user_id，
-                // 在绑定事务内 fail-closed 解析，不依赖本次请求凭据。
+                // 无凭据恢复：绑定目标 = 持久化的 admin_user_id。
                 if key == steps::STEP_ADMIN_PLATFORM_ROLE {
-                    admin_steps::run_admin_platform_role(&self.state, handle).await
+                    admin_steps::run_admin_platform_role(&self.state, request_id).await
                 } else {
-                    admin_steps::run_admin_tenant_role(&self.state, handle).await
+                    admin_steps::run_admin_tenant_role(&self.state, request_id).await
                 }
             }
             steps::STEP_INTERNAL_IDENTITIES
@@ -586,52 +392,26 @@ fn map_failure(key: &str, failure: &StepFailure) -> (&'static str, IamError) {
             IamError::BootstrapDependencyUnavailable,
         ),
         StepFailure::Timeout => (
-            // R2-06：锁等待/语句超时是可重试错误——错误摘要区分于业务失败，
-            // 不含 SQL/凭据；客户端可再次发起恢复。
             "db_lock_timeout",
             IamError::BootstrapConflict(
                 "bootstrap database lock wait timeout; retry recovery".into(),
             ),
         ),
-        StepFailure::TerminationUnknown => (
-            // R4-05：终止结果未知——内部错误语义（非可重试 409）；运维
-            // 按 docs/bootstrap-deploy.md 核验 processlist/innodb_trx。
-            "termination_unknown",
-            IamError::Internal(format!(
-                "step {key} terminated but watchdog termination is unconfirmed"
-            )),
-        ),
     }
 }
 
 fn db_err(e: digua_common_db::sqlx::Error) -> IamError {
-    IamError::Internal(format!("bootstrap db clock read failed: {e}"))
+    if executor::is_lock_or_statement_timeout(&e) {
+        IamError::BootstrapConflict("bootstrap database lock wait timeout; retry recovery".into())
+    } else {
+        IamError::Internal(format!("bootstrap db error: {e}"))
+    }
 }
 
-/// Bootstrap 数据库错误统一映射（R3-03）：锁等待超时 / 语句执行超时 /
-/// watchdog 事务总时长超限 → **可重试 409**（守卫保证事务已终止——回滚
-/// 或连接淘汰——状态未污染；用户再次访问同一 URL 即可恢复）；其余 →
-/// 500（真正的内部错误）。调用点覆盖 gate 准入/关闭、claim、租约续期、
-/// 步骤持久化、完成标记（claim 路径的既有映射与该函数语义一致）。
-///
-/// Gate 已关闭、候选仲裁失败、执行权冲突等**业务**冲突不走本函数——
-/// 它们是显式的 `AdmitOutcome` / `CloseOutcome` / `VerifyFailure` 分支，
-/// 不得被误判为数据库超时（仲裁语义由设计 Q3 固定，不受本映射影响）。
-fn map_db_err(context: &'static str, e: digua_common_db::sqlx::Error) -> IamError {
-    if guard::is_termination_unknown(&e) {
-        // R4-05：KILL 已尽力但无法确认目标终止——不得伪装成可重试 409，
-        // 返回明确的内部错误语义并记录（人工核验 processlist/innodb_trx
-        // 后重试恢复；连接由池守卫淘汰，不会污染业务池）。
-        tracing::error!(
-            stage = context,
-            watchdog_state = "termination_unknown",
-            error = %e,
-            "bootstrap termination unconfirmed; manual verification required"
-        );
-        IamError::Internal(format!(
-            "bootstrap {context} terminated but unconfirmed: {e}"
-        ))
-    } else if executor::is_lock_or_statement_timeout(&e) {
+/// Bootstrap 数据库错误统一映射（SIMPLIFY）：数据库原生锁等待/语句超时
+/// → 可重试 409；其余 → 500。
+pub(crate) fn map_db_err(context: &'static str, e: digua_common_db::sqlx::Error) -> IamError {
+    if executor::is_lock_or_statement_timeout(&e) {
         tracing::warn!(
             stage = context,
             "bootstrap database timeout; returning retryable conflict"
@@ -640,19 +420,6 @@ fn map_db_err(context: &'static str, e: digua_common_db::sqlx::Error) -> IamErro
     } else {
         tracing::error!(stage = context, error = %e, "bootstrap database error");
         IamError::Internal(format!("bootstrap {context} failed: {e}"))
-    }
-}
-
-/// 集成测试断言用（生产代码勿用）：暴露统一映射的 IamError 结果。
-#[doc(hidden)]
-pub fn map_db_err_for_test(e: &digua_common_db::sqlx::Error) -> IamError {
-    // 克隆不可行（sqlx::Error 非 Clone）——经同一分类函数重映射：
-    // 超时类 → BootstrapConflict；其余分类需要错误值本身，这里仅对
-    // 超时类给出结论，其余映射为 Internal 占位（测试只断言超时路径）。
-    if executor::is_lock_or_statement_timeout(e) {
-        IamError::BootstrapConflict("bootstrap database lock wait timeout; retry recovery".into())
-    } else {
-        IamError::Internal(format!("bootstrap db error: {e}"))
     }
 }
 

@@ -1,4 +1,4 @@
--- V012 (PG): Bootstrap 首管理员认领列（WP-BOOTSTRAP-01-R1 / P1-01 + P1-02）。
+-- V012 (PG): Bootstrap 首管理员认领列（WP-BOOTSTRAP-01 / SIMPLIFY）。
 --
 -- 与 mysql/V012 语义对齐；NULL 不参与 PG 唯一索引（未认领的多行共存）。
 --
