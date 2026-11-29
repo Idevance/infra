@@ -67,7 +67,16 @@
 - 修复后 token_service lib 单测整体 0.70s（94 个用例）；非 keystore 的 55 个用例合计 1.2s，没有其它慢点。
 - `cargo test -p token_service`（MySQL）：29 个 target、256 个用例全绿。
 - `cargo check --workspace`：通过，manifest 无 profile 相关警告。
-- CI 对照：推送后比较 token_service lib 单测 target 的 `finished in`（修复前 64.10s / 106.93s）。
+- CI 对照（缓存重建后的第一次运行，run 46230728889，GitHub 2 核 runner）：
+
+  | 项 | 修复前两次运行 | 修复后 |
+  |---|---|---|
+  | token_service lib 单测 target | 64.10s / 106.93s | 7.44s |
+  | token_service 整包（编译 + 全部测试 target） | 232s / 209s | 103s |
+  | `test-services-postgres` job 总时长 | 9m14s / 9m25s | 7m14s |
+  | 6 个包编译合计 | 152s / 192s | 218s |
+
+  编译多出的 26s 是下游重编的一次性成本。job 总时长 7m14s 是本分支近 9 次运行里最快的（此前最快 8m41s）。
 
 ---
 
