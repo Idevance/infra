@@ -8,7 +8,6 @@
 
 mod common;
 
-use digua_jwt_ctx::TenantScope;
 use notification_service::db::Db;
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -30,7 +29,7 @@ async fn apply_role_assigned_inserts_then_resolves_by_role() {
     let out = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -47,14 +46,14 @@ async fn apply_role_unassigned_removes_role_from_json_array() {
     let r1 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
     let r2 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r2".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -72,7 +71,7 @@ async fn apply_role_unassigned_on_missing_user_is_noop() {
     let out = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -93,14 +92,14 @@ async fn apply_dept_changed_updates_dept_id() {
     let d1 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Dept, "d1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
     let d2 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Dept, "d2".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -119,7 +118,7 @@ async fn apply_dept_changed_to_none_clears_dept() {
     let d1 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Dept, "d1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -148,14 +147,14 @@ async fn out_of_order_event_does_not_overwrite_newer_state() {
                 notification_service::models::ScopeType::Role,
                 "r_old".into(),
             )],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
     let r_new = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -165,7 +164,7 @@ async fn out_of_order_event_does_not_overwrite_newer_state() {
                 notification_service::models::ScopeType::Dept,
                 "d_old".into(),
             )],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -175,7 +174,7 @@ async fn out_of_order_event_does_not_overwrite_newer_state() {
                 notification_service::models::ScopeType::Dept,
                 "d_new".into(),
             )],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -196,7 +195,7 @@ async fn replace_projection_wipes_and_reinserts_for_tenant() {
     let stale = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -222,21 +221,21 @@ async fn replace_projection_wipes_and_reinserts_for_tenant() {
     let r1 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
     let r2 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r2".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
     let d1 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Dept, "d1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -266,7 +265,7 @@ async fn replace_projection_does_not_touch_other_tenants() {
     let r1_t1 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r1".into())],
-            &TenantScope::Single(1),
+            1,
         )
         .await
         .unwrap();
@@ -274,7 +273,7 @@ async fn replace_projection_does_not_touch_other_tenants() {
     let r1_t2 = db
         .resolve_users_by_scopes(
             &[(notification_service::models::ScopeType::Role, "r1".into())],
-            &TenantScope::Single(2),
+            2,
         )
         .await
         .unwrap();

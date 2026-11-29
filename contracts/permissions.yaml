@@ -103,6 +103,14 @@ permissions:
     description: "删除通知模板"
   NTF_MESSAGE_READ:
     description: "查看站内信"
+  NTF_ANNOUNCEMENT_CREATE:
+    description: "创建公告"
+  NTF_ANNOUNCEMENT_PUBLISH:
+    description: "发布公告"
+  NTF_ANNOUNCEMENT_REVOKE:
+    description: "撤销公告"
+  NTF_ANNOUNCEMENT_MANAGE_READ:
+    description: "查询本租户全部公告（管理视图）"
 
   # === 文件管理 ===
   FILE_UPLOAD:

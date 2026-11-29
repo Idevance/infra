@@ -3,7 +3,10 @@ use std::sync::Arc;
 use digua_http_client::client::KudiWebClient;
 use digua_http_client::{transport::HttpResponse, SdkError};
 
-use crate::model::{Announcement, CreateAnnouncement, ListAnnouncementsQuery, PagedAnnouncements};
+use crate::model::{
+    Announcement, CreateAnnouncement, CreateAnnouncementResponse, ListAnnouncementsQuery,
+    PagedAnnouncements,
+};
 
 type BearerSupplier = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
@@ -56,10 +59,11 @@ impl NotificationClient {
             .map_err(|e| SdkError::Network(format!("decode Announcement: {}", e)))
     }
 
+    /// 创建公告。服务端真实响应是 201 + `{"id": <i64>}`（不是完整 Announcement）。
     pub async fn create_announcement(
         &self,
         req: &CreateAnnouncement,
-    ) -> Result<Announcement, SdkError> {
+    ) -> Result<CreateAnnouncementResponse, SdkError> {
         let url = format!("{}/notification/announcements", self.base_url);
         let body = serde_json::to_string(req)
             .map_err(|e| SdkError::Network(format!("serialize CreateAnnouncement: {}", e)))?;
@@ -68,8 +72,9 @@ impl NotificationClient {
             .post(&url, &body, (self.bearer)().as_deref())
             .await?;
         ensure_success(&resp, "notification create_announcement")?;
-        serde_json::from_str(&resp.body)
-            .map_err(|e| SdkError::Network(format!("decode Announcement: {}", e)))
+        serde_json::from_str(&resp.body).map_err(|e| {
+            SdkError::Network(format!("decode CreateAnnouncementResponse: {}", e))
+        })
     }
 
     pub async fn publish(&self, id: i64) -> Result<(), SdkError> {

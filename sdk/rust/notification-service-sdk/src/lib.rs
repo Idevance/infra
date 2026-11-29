@@ -12,6 +12,7 @@ pub mod model;
 
 pub use crate::client::NotificationClient;
 pub use crate::model::{
-    Announcement, CreateAnnouncement, ListAnnouncementsQuery, PagedAnnouncements,
+    Announcement, CreateAnnouncement, CreateAnnouncementResponse, ListAnnouncementsQuery,
+    PagedAnnouncements, ScopeInput, ScopeType,
 };
 pub use digua_http_client::SdkError;

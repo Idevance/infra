@@ -108,6 +108,7 @@ async fn welcome_idempotent_and_renders_template() {
         &redis,
         db.outbox_repo.as_ref(),
         event_id,
+                77,
         &user_id,
         &payload(&user_id, "Alice"),
         Utc::now(),
@@ -116,7 +117,10 @@ async fn welcome_idempotent_and_renders_template() {
     .unwrap();
     assert!(created, "first call should create the announcement");
 
-    let list = db.list_for_user(user_id.clone()).await.unwrap();
+    let (list, _total) = db
+        .list_for_user(&user_id, 77, None, true, 1, 100)
+        .await
+        .unwrap();
     assert!(
         !list.is_empty(),
         "user should have at least one announcement"
@@ -143,6 +147,7 @@ async fn welcome_enqueues_outbox_event_in_same_tx() {
         &redis,
         db.outbox_repo.as_ref(),
         event_id,
+                77,
         &user_id,
         &payload(&user_id, "Bob"),
         Utc::now(),
@@ -173,6 +178,7 @@ async fn welcome_redelivery_does_not_double_enqueue_outbox() {
         &redis,
         db.outbox_repo.as_ref(),
         event_id,
+                77,
         &user_id,
         &payload(&user_id, "Carol"),
         Utc::now(),
@@ -188,6 +194,7 @@ async fn welcome_redelivery_does_not_double_enqueue_outbox() {
         &redis,
         db.outbox_repo.as_ref(),
         event_id,
+                77,
         &user_id,
         &payload(&user_id, "Carol"),
         Utc::now(),

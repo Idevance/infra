@@ -205,6 +205,19 @@ pub struct Announcement {
     pub read: bool,
 }
 
+/// 用户公告列表分页信封（与平台分页语义统一：页码 1 起，
+/// `total` 为过滤条件命中的总记录数，与 SDK `PagedAnnouncements` 对应）。
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PagedAnnouncements {
+    pub items: Vec<Announcement>,
+    #[schema(minimum = 0)]
+    pub total: i64,
+    #[schema(minimum = 1)]
+    pub page: u32,
+    #[schema(minimum = 1)]
+    pub size: u32,
+}
+
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ScopeInput {
     pub scope_type: ScopeType,

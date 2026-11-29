@@ -41,6 +41,10 @@ export type PermissionCode =
   | 'NTF_TEMPLATE_UPDATE'
   | 'NTF_TEMPLATE_DELETE'
   | 'NTF_MESSAGE_READ'
+  | 'NTF_ANNOUNCEMENT_CREATE'
+  | 'NTF_ANNOUNCEMENT_PUBLISH'
+  | 'NTF_ANNOUNCEMENT_REVOKE'
+  | 'NTF_ANNOUNCEMENT_MANAGE_READ'
   | 'FILE_UPLOAD'
   | 'FILE_DOWNLOAD'
   | 'FILE_DELETE'
@@ -110,6 +114,10 @@ export const PermissionDescriptions: Record<PermissionCode, string> = {
   'NTF_TEMPLATE_UPDATE': '编辑通知模板',
   'NTF_TEMPLATE_DELETE': '删除通知模板',
   'NTF_MESSAGE_READ': '查看站内信',
+  'NTF_ANNOUNCEMENT_CREATE': '创建公告',
+  'NTF_ANNOUNCEMENT_PUBLISH': '发布公告',
+  'NTF_ANNOUNCEMENT_REVOKE': '撤销公告',
+  'NTF_ANNOUNCEMENT_MANAGE_READ': '查询本租户全部公告（管理视图）',
   'FILE_UPLOAD': '上传文件',
   'FILE_DOWNLOAD': '下载文件',
   'FILE_DELETE': '删除文件',

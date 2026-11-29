@@ -10,11 +10,12 @@ paths:
     get:
       tags:
       - announcements
-      summary: List announcements for current user
+      summary: List announcements delivered to the current user
       operationId: list_mine
       parameters:
       - name: pinned
         in: query
+        description: 精确过滤置顶标记；缺省 = 不过滤。
         required: false
         schema:
           type:
@@ -22,20 +23,41 @@ paths:
           - 'null'
       - name: active
         in: query
+        description: |-
+          `true` = 仅当前有效（未过期）；缺省或 `false` = 含已过期历史。
+          scheduled / draft / revoked 对普通用户恒不可见。
         required: false
         schema:
           type:
           - boolean
           - 'null'
+      - name: page
+        in: query
+        description: 页码，1 起（与平台分页语义一致）。
+        required: false
+        schema:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          minimum: 0
+      - name: size
+        in: query
+        description: 每页条数，默认 20，上限 100。
+        required: false
+        schema:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          minimum: 0
       responses:
         '200':
           description: 获取成功
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Announcement'
+                $ref: '#/components/schemas/PagedAnnouncements'
     post:
       tags:
       - announcements
@@ -294,10 +316,28 @@ components:
           type:
           - boolean
           - 'null'
+          description: |-
+            `true` = 仅当前有效（未过期）；缺省或 `false` = 含已过期历史。
+            scheduled / draft / revoked 对普通用户恒不可见。
+        page:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: 页码，1 起（与平台分页语义一致）。
+          minimum: 0
         pinned:
           type:
           - boolean
           - 'null'
+          description: 精确过滤置顶标记；缺省 = 不过滤。
+        size:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: 每页条数，默认 20，上限 100。
+          minimum: 0
     MigrationInfo:
       type: object
       description: JSON 内 `available` 数组元素的形态。
@@ -350,6 +390,33 @@ components:
             type: string
         service:
           type: string
+    PagedAnnouncements:
+      type: object
+      description: |-
+        用户公告列表分页信封（与平台分页语义统一：页码 1 起，
+        `total` 为过滤条件命中的总记录数，与 SDK `PagedAnnouncements` 对应）。
+      required:
+      - items
+      - total
+      - page
+      - size
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Announcement'
+        page:
+          type: integer
+          format: int32
+          minimum: 1
+        size:
+          type: integer
+          format: int32
+          minimum: 1
+        total:
+          type: integer
+          format: int64
+          minimum: 0
     ScopeInput:
       type: object
       required:
