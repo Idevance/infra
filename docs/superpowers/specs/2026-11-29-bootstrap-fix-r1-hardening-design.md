@@ -127,4 +127,28 @@ IAM 持久化（`bootstrap_test` / `bootstrap_pg_test`，双方言各新增 1 �
 
 ## 5. 验证结果
 
-（实现完成后回填）
+提交 `85290bba`（PR #28，Draft/Open），GitHub CI **11/11 检查全绿**
+（3 个 release 发布 step 按 Draft 预期 SKIPPED）：`generate-and-check`
+（OpenAPI 零漂移）、`test-logic`、`test-mysql`、`test-postgres`、
+`test-sqlite`、`test-services`、`test-services-postgres (iam|token|rest)`、
+`test-common-error`、`Validate release candidate`。
+
+本地（MySQL 8.0 / PostgreSQL 16 真库）：
+
+| 套件 | 结果 |
+|---|---|
+| token `ensure_grants_atomicity_test`（双方言） | 12/12 |
+| token `bootstrap_fresh_deploy_test`（MySQL） | 5/5 |
+| token lib | 94/94 |
+| token 全量集成 target（postgres feature） | 全绿 |
+| iam `bootstrap_test`（MySQL） | 11/11 |
+| iam `bootstrap_pg_test`（PG） | 7/7 |
+| iam 迁移恢复（双方言，首轮实现复验） | 5/5 |
+
+`cargo fmt --check`、双方言 `clippy --all-targets -- -D warnings` 干净。
+
+Verify 用例的**突变验证**：临时放松 Verify 条件（去掉 `active` 断言）后，
+`verify_failure` 两个方言用例立即转红（disabled 行被当作 ensured 上报），
+恢复后复绿——用例确实覆盖目标缺陷。
+
+标记为不可确定性注入的项：经 `bootstrap()` 入口的 0 行注入（见 §3 说明）。
