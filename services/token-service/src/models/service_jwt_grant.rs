@@ -410,29 +410,28 @@ pub async fn find_by_owner_and_audience_in_tx(
     Ok(row)
 }
 
-/// 事务内幂等补插**单个** code-owned 系统 Grant（`system_managed = TRUE`）。
+/// 事务内补插**单个** code-owned 系统 Grant（`system_managed = TRUE`）。
 ///
-/// 与池级 [`provision_system_grant`] 同语义的事务内版本：只补缺失行，
-/// 唯一约束判负（并发窗口）视为已完成。事务上下文见
-/// [`find_by_owner_and_audience_in_tx`]。
+/// 只补缺失行（事务上下文见 [`find_by_owner_and_audience_in_tx`]）。与池级
+/// [`provision_system_grant`] 不同，**不吞唯一约束冲突**：PostgreSQL 事务内
+/// 任一语句报错后事务即进入 aborted 状态，吞掉冲突再继续执行，后续语句
+/// 只会以 `25P02` 失败。事务内冲突一律作为错误传播、由调用方整体回滚；
+/// 调用方重试时命中已存在的行，走 Check-first 幂等路径。
+///
+/// 返回受影响行数（正常为 1），供调用方在事务内 Verify。
 pub async fn provision_system_grant_tx(
     tx: &mut Transaction<'_>,
     owner: &str,
     audience: &str,
 ) -> Result<u64, sqlx::Error> {
-    let res = db_tx_execute!(
+    let n = db_tx_execute!(
         tx,
         "INSERT INTO token_service_jwt_grants (owner, audience, status, system_managed) \
          VALUES (?, ?, 'active', TRUE)",
         owner,
         audience
-    );
-    match res {
-        Ok(_) => Ok(1),
-        // 并发竞态：唯一约束判负的副本视为已完成。
-        Err(ref e) if is_duplicate_key(e) => Ok(0),
-        Err(e) => Err(e),
-    }
+    )?;
+    Ok(n)
 }
 
 /// 事务内按主体+audience 取单行，`FOR UPDATE` 行锁至事务结束。

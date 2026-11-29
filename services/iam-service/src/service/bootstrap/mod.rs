@@ -259,20 +259,8 @@ impl BootstrapService {
             ));
         }
         // 唯一完成入口：全部 Step 完成 → 总状态 completed（此后 404）。
-        let n = executor::mark_completed(&self.state.db, request_id, &steps.to_value(), Utc::now())
-            .await
-            .map_err(db_err)?;
-        // P2-02：完成标记也必须恰命中一行，0 行 = 完成状态未持久化。
-        if n != 1 {
-            tracing::error!(
-                request_id,
-                rows = n,
-                "bootstrap completion persist touched unexpected row count"
-            );
-            return Err(IamError::Internal(format!(
-                "bootstrap completion persist affected {n} rows (request {request_id})"
-            )));
-        }
+        // P2-02：完成标记必须恰命中一行，0 行 = 完成状态未持久化。
+        finalize_completion(&self.state.db, request_id, &steps.to_value(), Utc::now()).await?;
 
         let admin_username = self.admin_username_for_response(creds, request_id).await;
         Ok(BootstrapResponse {
@@ -283,27 +271,7 @@ impl BootstrapService {
     }
 
     async fn persist(&self, request_id: i64, steps: &StepsState) -> Result<(), IamError> {
-        let n = executor::persist_step_progress(
-            &self.state.db,
-            request_id,
-            &steps.to_value(),
-            Utc::now(),
-        )
-        .await
-        .map_err(|e| map_db_err("step persist", e))?;
-        // P2-02：应更新恰一行（活动记录按 id 命中）；0 行说明记录不存在
-        // 或状态前置条件不满足——绝不允许在未持久化时假定已持久化。
-        if n != 1 {
-            tracing::error!(
-                request_id,
-                rows = n,
-                "bootstrap step persist touched unexpected row count"
-            );
-            return Err(IamError::Internal(format!(
-                "bootstrap step persist affected {n} rows (request {request_id})"
-            )));
-        }
-        Ok(())
+        persist_step_state(&self.state.db, request_id, &steps.to_value(), Utc::now()).await
     }
 
     async fn run_single_step(
@@ -384,6 +352,69 @@ fn unknown_step(key: &str) -> &'static str {
     "unknown step"
 }
 
+/// 回查初始化记录的实际状态，给 0 行更新一个可定位的原因（P2-02）。
+/// 回查自身失败时不掩盖原始问题，报告"原因未知"。
+async fn describe_record(pool: &digua_common_db::DbPool, request_id: i64) -> String {
+    match executor::fetch_request(pool, request_id).await {
+        Ok(None) => "request record does not exist".to_string(),
+        Ok(Some(r)) => format!("request record status = {}", r.status),
+        Err(e) => format!("cause unknown (cause lookup failed: {e})"),
+    }
+}
+
+/// 持久化行数核对：UPDATE 必须恰命中 1 行，否则报 Internal（P2-02）。
+///
+/// 当前状态机下不存在"0 行的正常幂等场景"：记录总在执行前创建，且每次
+/// 持久化都伴随 steps 状态推进与 updated_at 变化（MySQL 的受影响行数在
+/// "值未变"时为 0）。0 行一律异常——回查只为给出可定位的原因，不改变判定。
+async fn require_one_row(
+    pool: &digua_common_db::DbPool,
+    stage: &'static str,
+    request_id: i64,
+    rows: u64,
+) -> Result<(), IamError> {
+    if rows == 1 {
+        return Ok(());
+    }
+    let cause = describe_record(pool, request_id).await;
+    tracing::error!(
+        stage,
+        request_id,
+        rows,
+        cause = %cause,
+        "bootstrap persist touched unexpected row count"
+    );
+    Err(IamError::Internal(format!(
+        "bootstrap {stage} affected {rows} rows, not 1 (request {request_id}: {cause})"
+    )))
+}
+
+/// 持久化步骤状态，必须恰命中 1 行（P2-02：0 行绝不视为持久化成功）。
+pub async fn persist_step_state(
+    pool: &digua_common_db::DbPool,
+    request_id: i64,
+    steps_value: &serde_json::Value,
+    now: chrono::DateTime<Utc>,
+) -> Result<(), IamError> {
+    let n = executor::persist_step_progress(pool, request_id, steps_value, now)
+        .await
+        .map_err(|e| map_db_err("step persist", e))?;
+    require_one_row(pool, "step persist", request_id, n).await
+}
+
+/// 完成标记，必须恰命中 1 行（P2-02：0 行绝不视为完成成功）。
+pub async fn finalize_completion(
+    pool: &digua_common_db::DbPool,
+    request_id: i64,
+    steps_value: &serde_json::Value,
+    now: chrono::DateTime<Utc>,
+) -> Result<(), IamError> {
+    let n = executor::mark_completed(pool, request_id, steps_value, now)
+        .await
+        .map_err(db_err)?;
+    require_one_row(pool, "completion persist", request_id, n).await
+}
+
 /// 持久化步骤失败状态并返回应向上抛出的错误（P2-02）。
 ///
 /// - 持久化成功（恰 1 行）→ 返回原业务错误 [`IamError`]；
@@ -403,25 +434,31 @@ pub async fn persist_step_failure(
     match executor::mark_step_failed(pool, request_id, steps_value, summary, Utc::now()).await {
         Ok(1) => business_err,
         Ok(n) => {
+            let cause = describe_record(pool, request_id).await;
             tracing::error!(
                 request_id,
                 step = %step_key,
+                failure_summary = %summary,
                 rows = n,
+                cause = %cause,
                 "bootstrap failed-state persist touched unexpected row count"
             );
             IamError::Internal(format!(
-                "bootstrap failed-state persist affected {n} rows (request {request_id}, step {step_key})"
+                "bootstrap failed-state persist affected {n} rows (request {request_id}, step {step_key}: {cause})"
             ))
         }
         Err(e) => {
+            // 日志带原始失败摘要（静态错误码，不含凭据）：此刻库里该步骤
+            // 仍是 running、没有 last_error，日志是唯一的失败原因来源。
             tracing::error!(
                 request_id,
                 step = %step_key,
+                failure_summary = %summary,
                 persist_error = %e,
                 "bootstrap failed-state persist failed; surfacing persist error"
             );
             IamError::Internal(format!(
-                "bootstrap failed-state persist failed (request {request_id}, step {step_key}): {e}"
+                "bootstrap failed-state persist failed (request {request_id}, step {step_key}, failure {summary}): {e}"
             ))
         }
     }

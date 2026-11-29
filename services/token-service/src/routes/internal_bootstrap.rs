@@ -17,14 +17,22 @@
 //! `ensure_system_grants` "只补缺失行、不复活显式撤销授权" 语义一致）。
 //! ensure-grants 的 Check/Insert/Verify 在**单个普通事务**内完成：
 //! 任意一条失败整体回滚，不出现"第一条插入成功、第二条失败"的部分状态
-//!（conflict 是正常业务结果，不触发回滚）。
+//!（conflict 是正常业务结果，不触发回滚）。插入后的事务内 Verify 必须成立
+//!（读回的行存在且 active），否则同样回滚、不上报成功。事务内不吞唯一
+//! 约束冲突：并发窗口下本次请求失败，调用方重试即命中 Check-first 幂等。
 
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
+use digua_common_db::Transaction;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::models::{bootstrap_token as bt, service_jwt_grant as grant};
 use crate::TokenServerState;
+
+/// 数据库错误 → 500（响应体为错误文本；grant 数据不含凭据材料）。
+fn internal(e: sqlx::Error) -> (StatusCode, String) {
+    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+}
 
 /// 必需服务身份状态（LMMS 内部清单 = SYSTEM_GRANTS owner 并集）。
 #[derive(Debug, Serialize, ToSchema)]
@@ -64,15 +72,20 @@ pub struct EnsureGrantsResponse {
 #[derive(Debug, Deserialize, ToSchema, Default)]
 pub struct EnsureGrantsRequest {}
 
+/// 已存在 grant 行的状态视图（owner / audience 取自行本身）。
+fn existing_view(r: grant::ServiceJwtGrantRow) -> InternalGrantState {
+    InternalGrantState {
+        owner: r.owner,
+        audience: r.audience,
+        exists: true,
+        status: Some(r.status),
+        system_managed: Some(r.system_managed),
+    }
+}
+
 fn grant_state(row: Option<grant::ServiceJwtGrantRow>) -> InternalGrantState {
     match row {
-        Some(r) => InternalGrantState {
-            owner: r.owner,
-            audience: r.audience,
-            exists: true,
-            status: Some(r.status),
-            system_managed: Some(r.system_managed),
-        },
+        Some(r) => existing_view(r),
         None => InternalGrantState {
             owner: String::new(),
             audience: String::new(),
@@ -158,60 +171,87 @@ pub async fn handle_ensure_grants(
     State(state): State<TokenServerState>,
     Json(_req): Json<EnsureGrantsRequest>,
 ) -> Result<Json<EnsureGrantsResponse>, (StatusCode, String)> {
-    let pool = &state.db;
+    // P2-01：整个 SYSTEM_GRANTS 集合的 Check/Insert/Verify 在同一普通事务
+    // 内完成——任意一条检查、写入或 Verify 失败整体回滚，不留部分成功的
+    // 数据。conflict（已存在但 disabled，不复活）是正常业务结果，不触发回滚。
+    let mut tx = state.db.begin().await.map_err(internal)?;
+    match ensure_all_grants(&mut tx).await {
+        Ok(resp) => {
+            // 全部 Grant 处理成功才提交。COMMIT 结果不明确时（连接中断等）
+            // 不假定成败——下一次调用走同样的 Check-first 逻辑核实。
+            tx.commit().await.map_err(internal)?;
+            Ok(Json(resp))
+        }
+        Err(e) => {
+            // 显式回滚，让回滚自身的错误进入日志；向上返回的仍是导致
+            // 失败的原因。
+            if let Err(rb) = tx.rollback().await {
+                tracing::error!(
+                    error = %rb,
+                    "bootstrap ensure-grants: transaction rollback failed"
+                );
+            }
+            Err(e)
+        }
+    }
+}
+
+/// 事务体：逐条 Check → 已存在则归类 / 不存在则 Insert + Verify。
+async fn ensure_all_grants(
+    tx: &mut Transaction<'_>,
+) -> Result<EnsureGrantsResponse, (StatusCode, String)> {
     let mut ensured = Vec::with_capacity(grant::SYSTEM_GRANTS.len());
     let mut conflicts = Vec::new();
 
-    // P2-01：整个 SYSTEM_GRANTS 集合的 Check/Insert/Verify 在同一普通事务
-    // 内完成——任意一条检查或写入失败整体回滚，不留部分成功的数据。
-    // conflict（已存在但 disabled，不复活）是正常业务结果，不触发回滚。
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
     for (owner, audience) in grant::SYSTEM_GRANTS {
-        let existing = grant::find_by_owner_and_audience_in_tx(&mut tx, owner, audience)
+        let existing = grant::find_by_owner_and_audience_in_tx(tx, owner, audience)
             .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        match existing {
-            Some(row) if row.status == "active" => {
-                let mut g = grant_state(Some(row));
-                g.owner = (*owner).to_string();
-                g.audience = (*audience).to_string();
-                ensured.push(g);
-            }
-            Some(row) => {
-                // 已存在但非 active：不覆盖（不复活被显式撤销的授权）。
-                let mut g = grant_state(Some(row));
-                g.owner = (*owner).to_string();
-                g.audience = (*audience).to_string();
-                conflicts.push(g);
-            }
+            .map_err(internal)?;
+        let row = match existing {
+            // 已存在：不产生任何写入（active 保持原样，非 active 不复活）。
+            Some(row) => row,
             None => {
-                // 幂等补插（主键唯一约束兜底并发竞态，system_managed=TRUE）；
-                // 事务内 Verify：读回刚写入的行再上报 ensured。
-                grant::provision_system_grant_tx(&mut tx, owner, audience)
+                // 幂等补插（主键唯一约束兜底并发竞态，system_managed=TRUE）。
+                let inserted = grant::provision_system_grant_tx(tx, owner, audience)
                     .await
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                let row = grant::find_by_owner_and_audience_in_tx(&mut tx, owner, audience)
+                    .map_err(internal)?;
+                // 事务内 Verify：读回刚写入的行，必须存在且 active、插入恰
+                // 1 行。不满足即本次批量操作失败、整体回滚——不把未经核实
+                // 的写入上报为成功。
+                let verified = grant::find_by_owner_and_audience_in_tx(tx, owner, audience)
                     .await
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                let mut g = grant_state(row);
-                g.owner = (*owner).to_string();
-                g.audience = (*audience).to_string();
-                ensured.push(g);
+                    .map_err(internal)?;
+                match verified {
+                    Some(row) if inserted == 1 && row.status == "active" => row,
+                    other => {
+                        tracing::error!(
+                            owner,
+                            audience,
+                            inserted,
+                            verified_status = other
+                                .as_ref()
+                                .map(|r| r.status.as_str())
+                                .unwrap_or("<missing>"),
+                            "bootstrap ensure-grants: inserted grant failed in-transaction verification"
+                        );
+                        return Err((
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            format!(
+                                "grant verify failed after insert: owner={owner} audience={audience}"
+                            ),
+                        ));
+                    }
+                }
             }
+        };
+        if row.status == "active" {
+            ensured.push(existing_view(row));
+        } else {
+            conflicts.push(existing_view(row));
         }
     }
 
-    // 全部 Grant 检查/写入语句执行成功才提交；COMMIT 结果不明确时（连接
-    // 中断等）不假定成败——下一次调用走同样的 Check-first 逻辑核实。
-    tx.commit()
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    Ok(Json(EnsureGrantsResponse { ensured, conflicts }))
+    Ok(EnsureGrantsResponse { ensured, conflicts })
 }
 
 pub fn routes(state: TokenServerState) -> Router {

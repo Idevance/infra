@@ -628,3 +628,91 @@ async fn pg_failed_state_persist_failure_is_surfaced_as_internal() {
         }
     );
 }
+
+/// P2-02（PG）：persist_step_progress / mark_completed 更新 0 行绝不视为
+/// 成功（记录不存在 / 状态前置不满足都回查原因）；正常路径不受影响。
+#[tokio::test]
+async fn pg_persist_rowcount_anomalies_are_surfaced_as_internal() {
+    pg_case!(
+        "pg_persist_rowcount_anomalies_are_surfaced_as_internal",
+        pool,
+        {
+            use iam_service::service::bootstrap::{
+                executor, finalize_completion, persist_step_state,
+            };
+
+            let rid = executor::create_request(pool)
+                .await
+                .expect("create request");
+
+            // 正常路径：running 记录 persist 恰 1 行。
+            persist_step_state(
+                pool,
+                rid,
+                &serde_json::json!({"steps": "v1"}),
+                chrono::Utc::now(),
+            )
+            .await
+            .expect("persist on running record");
+
+            // mark_completed 正常路径：恰 1 行，总状态落 completed。
+            finalize_completion(
+                pool,
+                rid,
+                &serde_json::json!({"steps": "v1"}),
+                chrono::Utc::now(),
+            )
+            .await
+            .expect("finalize on running record");
+            let (status,): (String,) = db_fetch_one!(
+                pool,
+                (String,),
+                "SELECT status FROM iam_bootstrap_init_requests WHERE id = ?",
+                rid
+            )
+            .expect("fetch status");
+            assert_eq!(status, "completed");
+
+            // persist_step_progress 0 行——记录不存在：Internal + 原因回查。
+            let err = persist_step_state(pool, 999_999, &serde_json::json!({}), chrono::Utc::now())
+                .await
+                .expect_err("persist on missing record must fail");
+            match err {
+                iam_service::error::IamError::Internal(msg) => {
+                    assert!(msg.contains("affected 0 rows"), "msg: {msg}");
+                    assert!(msg.contains("does not exist"), "must carry cause: {msg}");
+                }
+                other => panic!("expected Internal, got {other:?}"),
+            }
+
+            // persist_step_progress 0 行——状态前置不满足（completed 不在
+            // running/failed 白名单）：Internal + 原因回查指向实际状态。
+            let err = persist_step_state(pool, rid, &serde_json::json!({}), chrono::Utc::now())
+                .await
+                .expect_err("persist on completed record must fail");
+            match err {
+                iam_service::error::IamError::Internal(msg) => {
+                    assert!(msg.contains("affected 0 rows"), "msg: {msg}");
+                    assert!(
+                        msg.contains("status = completed"),
+                        "must carry cause: {msg}"
+                    );
+                }
+                other => panic!("expected Internal, got {other:?}"),
+            }
+
+            // mark_completed 0 行——记录不存在：Internal。
+            let err =
+                finalize_completion(pool, 999_999, &serde_json::json!({}), chrono::Utc::now())
+                    .await
+                    .expect_err("finalize on missing record must fail");
+            match err {
+                iam_service::error::IamError::Internal(msg) => {
+                    assert!(msg.contains("affected 0 rows"), "msg: {msg}");
+                    assert!(msg.contains("does not exist"), "must carry cause: {msg}");
+                }
+                other => panic!("expected Internal, got {other:?}"),
+            }
+        }
+    );
+}
