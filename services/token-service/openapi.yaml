@@ -715,6 +715,8 @@ paths:
           description: bad request
         '401':
           description: invalid client
+        '503':
+          description: iam unreachable (fail-closed)
   /tokens/refresh:
     post:
       tags:
