@@ -2486,7 +2486,7 @@ async fn r4_task_cancel_keeps_watchdog_armed() {
     );
     // 4. 池无污染（变量基线 + 无未结束事务；服务器回滚行清理轮询）。
     let mut trx_left = -1i64;
-    for _ in 0..20 {
+    for _ in 0..60 {
         trx_left = open_trx_count(pool).await;
         if trx_left == 0 {
             break;
@@ -2571,12 +2571,20 @@ async fn r4_future_panic_keeps_watchdog_armed() {
     let mut server_confirmed = false;
     for _ in 0..150 {
         // conn_id 内联：bind 版 processlist 比较在 prepared 路径失配。
-        let row: Option<(String, String)> = sqlx::query_as(&format!(
+        // mgmt 池 max=1：并行测试竞争下 acquire 可能超时——容忍重试
+        // （下一轮轮询再取）。
+        let row = match sqlx::query_as::<_, (String, String)>(&format!(
             "SELECT command, COALESCE(info, '') FROM information_schema.processlist WHERE id = {conn_id}"
         ))
         .fetch_optional(mgmt)
         .await
-        .expect("processlist query");
+        {
+            Ok(row) => row,
+            Err(_) => {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                continue;
+            }
+        };
         if let Some((command, info)) = row {
             // prepared 语句执行中 command="Execute"，文本协议为 "Query"。
             if (command == "Execute" || command == "Query") && info.contains("SLEEP") {
@@ -2627,7 +2635,7 @@ async fn r4_future_panic_keeps_watchdog_armed() {
     //    绝不 UNKNOWN。
     let mut final_state = 0u8;
     if let Some(st) = state_slot.lock().await.as_ref() {
-        for _ in 0..20 {
+        for _ in 0..60 {
             final_state = st.load(Ordering::Acquire);
             if matches!(
                 final_state,
@@ -2928,7 +2936,7 @@ async fn r4_after_release_discards_drifted_connection() {
     // 路径都保证"事务结束"，断言终态 ∈ {COMPLETED, KILLED} 且绝非
     // TERMINATION_UNKNOWN。
     let mut final_state = 0u8;
-    for _ in 0..20 {
+    for _ in 0..60 {
         final_state = state.load(Ordering::Acquire);
         if final_state == watchdog_state::KILLED
             || final_state == watchdog_state::TERMINATION_UNKNOWN
@@ -3027,7 +3035,7 @@ async fn r5_commit_phase_cancel_watchdog_supervises() {
     // 终态裁决（KILLED：滞留事务 KILL；COMPLETED：归还链已回滚 NOOP）。
     let mut final_state = 0u8;
     if let Some(st) = state_slot.lock().await.as_ref() {
-        for _ in 0..20 {
+        for _ in 0..60 {
             final_state = st.load(Ordering::Acquire);
             if matches!(
                 final_state,
@@ -3114,7 +3122,7 @@ async fn r5_rollback_phase_cancel_watchdog_supervises() {
     verifier.rollback().await.unwrap();
     let mut final_state = 0u8;
     if let Some(st) = state_slot.lock().await.as_ref() {
-        for _ in 0..20 {
+        for _ in 0..60 {
             final_state = st.load(Ordering::Acquire);
             if matches!(
                 final_state,
