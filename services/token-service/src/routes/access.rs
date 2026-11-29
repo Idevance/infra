@@ -48,6 +48,10 @@ pub struct AccessResponse {
         (status = 200, description = "issued tokens", body = AccessResponse),
         (status = 400, description = "bad request"),
         (status = 401, description = "invalid client"),
+        // WP-LMMS-REFRESH-TID-01: iam unreachable now fails the whole
+        // authorization_code issuance (fail-closed) instead of minting a
+        // tenant-less refresh token.
+        (status = 503, description = "iam unreachable (fail-closed)"),
     ),
     tag = "tokens"
 )]
@@ -252,14 +256,30 @@ async fn handle_authorization_code(
             // failed with 400 due to the missing tenant_id), letting an
             // attacker who could disrupt iam reachability mint a privileged
             // token from a valid auth code.
+            // WP-LMMS-REFRESH-TID-01: a refresh token cannot be minted
+            // without a verified tenant binding, so unreachability now fails
+            // the whole issuance (503) instead of returning a tenant-less
+            // refresh token.
             tracing::warn!(
-                    "user-service unreachable at {}: {}, issuing authorization_code token with empty permissions",
+                    "user-service unreachable at {}: {}, refusing authorization_code issuance (fail-closed)",
                     claims_url,
                     e
                 );
-            json!({"permissions": [], "user_code": user_id})
+            return Err((StatusCode::SERVICE_UNAVAILABLE, "user_service_unreachable"));
         }
     };
+
+    // WP-LMMS-REFRESH-TID-01: the tenant binding for the refresh token comes
+    // from iam's authoritative claims response (`UserClaimsResponse.tid`,
+    // i64). Missing/ill-formed tid → fail the issuance, never guess.
+    let tenant_id = extra_claims
+        .get("tid")
+        .and_then(|v| v.as_i64())
+        .filter(|t| *t > 0)
+        .ok_or((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam claims missing tenant id",
+        ))?;
 
     let issuer = &state.issuer;
     let at = issuer
@@ -275,6 +295,7 @@ async fn handle_authorization_code(
     let (rt, _family) = issuer
         .issue_refresh_token(
             &user_id,
+            tenant_id,
             Some(crate::issuer::purpose::AUTH_CODE),
             client.refresh_token_ttl_sec,
         )

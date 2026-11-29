@@ -143,9 +143,13 @@ impl TokenIssuer {
         Ok(token)
     }
 
+    /// `tid` is mandatory (WP-LMMS-REFRESH-TID-01): every refresh token is
+    /// bound to a verified tenant at issuance and carries it through
+    /// rotation. There is no default-tenant path.
     pub fn issue_refresh_token(
         &self,
         sub: &str,
+        tid: i64,
         purpose: Option<&str>,
         ttl_sec: i64,
     ) -> Result<(String, String), Box<dyn std::error::Error>> {
@@ -161,6 +165,10 @@ impl TokenIssuer {
             "scope".to_string(),
             serde_json::Value::String("refresh".to_string()),
         );
+        // Tenant binding: stamped from the caller's *verified* tenant —
+        // the iam claims on issuance, or the already-validated tid on
+        // rotation (see routes/refresh.rs).
+        custom.insert("tid".to_string(), serde_json::Value::from(tid));
         custom.insert(
             "family".to_string(),
             serde_json::Value::String(family.clone()),
