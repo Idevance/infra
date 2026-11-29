@@ -131,10 +131,11 @@ const KILL_ATTEMPTS: u32 = 3;
 #[cfg(feature = "mysql")]
 const KILL_RETRY_DELAY: Duration = Duration::from_millis(200);
 #[cfg(feature = "mysql")]
-const CONFIRM_ATTEMPTS: u32 = 3;
-/// 等待 watchdog 写终态的上限（防御性：正常远小于此）。
+const CONFIRM_ATTEMPTS: u32 = 6;
+/// 等待 watchdog 写终态的上限（防御性：KILL 最坏 3 轮 x (acquire 3s +
+/// exec 3s + confirm) + 慢环境余量）。
 #[cfg(feature = "mysql")]
-const WATCHDOG_FINAL_WAIT_MAX: Duration = Duration::from_secs(30);
+const WATCHDOG_FINAL_WAIT_MAX: Duration = Duration::from_secs(45);
 /// 收尾监督宽限（R5-01）：deadline 到达时若业务方已处于
 /// COMMITTING/ROLLING_BACK（数据库 COMMIT/ROLLBACK 尚未确认），watchdog
 /// 不直接 KILL（KILL 进行中的提交会制造结果未知），而是监督宽限——
@@ -966,8 +967,8 @@ pub async fn kill_and_confirm(mgmt: &sqlx::MySqlPool, conn_id: u64, ctx: &(i64, 
         }
         tokio::time::sleep(KILL_RETRY_DELAY).await;
     }
-    // 最终宽限确认（KILL 传播 + 确认轮询窗口之后）。
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // 最终宽限确认（KILL 传播 + 确认轮询窗口之后；慢环境容忍）。
+    tokio::time::sleep(Duration::from_millis(800)).await;
     if confirm_terminated(mgmt, conn_id).await {
         tracing::info!(
             request_id = ctx.0,
@@ -1007,7 +1008,7 @@ async fn confirm_terminated(mgmt: &sqlx::MySqlPool, conn_id: u64) -> bool {
                 return true;
             }
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
     false
 }
