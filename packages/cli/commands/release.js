@@ -3,11 +3,15 @@
 // coder release —— 平台发布（两条线：服务镜像 / SDK 包）
 //
 //   coder release status [--strict]         版本体检（服务版本 / .image.env / registry / git tag）
-//   coder release images [--push] [--dry-run]
+//   coder release images [--push] [--dry-run] [--registry <host>] [--repo <name>] [--no-pin]
 //                                           按 services/* 的 crate 版本构建镜像；
 //                                           --push 成功后自动更新 .image.env
-//   coder release sdk [rust|npm|java|all] [--dry-run] [--targets libs|sdks]
-//                                           发布各生态 SDK（版本各自独立）
+//                                           （--no-pin：公网发布不碰内网钉版）
+//   coder release sdk [rust|npm|java|all] [--dry-run] [--targets libs|sdks] [--registry <target>]
+//                                           发布各生态 SDK（版本各自独立）；
+//                                           --registry crates.io / npm URL 走公网
+//                                           （用户裁决：GitHub Actions 发公网，
+//                                           内网仍走发布机本地脚本）
 //
 // 版本真相源：根 Cargo.toml 的 [workspace.package].version（8 个 services 继承）
 // 镜像参数：  release.toml（dialect / registry）
@@ -146,18 +150,29 @@ const commands = {
     summary: 'build (and push) service images from services/* crate versions; pin .image.env after push',
     spec: {
       summary: 'build (and push) service images from services/* crate versions; pin .image.env after push',
-      usage: 'coder release images [--push] [--dry-run] [--registry <host>] [--repo <name>]',
-      examples: ['coder release images --dry-run', 'coder release images --push'],
+      usage: 'coder release images [--push] [--dry-run] [--registry <host>] [--repo <name>] [--no-pin]',
+      examples: [
+        'coder release images --dry-run',
+        'coder release images --push',
+        'coder release images --push --registry docker.io --repo <namespace> --no-pin',
+      ],
       flags: {
         '--push': { type: 'flag', desc: 'push images to the registry' },
         '--dry-run': { type: 'flag', desc: 'print the plan and resulting pins; build nothing' },
         '--registry': { type: 'value', desc: 'override registry host/prefix' },
         '--repo': { type: 'value', desc: 'override registry namespace/repository prefix' },
+        '--no-pin': { type: 'flag', desc: 'push 后不写 .image.env（公网发布专用：内网钉版保持不动）' },
       },
     },
     run: async (args, ctx) => {
       if (!ctx.root) throw new UsageError('release images requires a repo context (--cwd)');
-      const { flags } = parseFlags(args, { '--push': 'flag', '--dry-run': 'flag', '--registry': 'value', '--repo': 'value' });
+      const { flags } = parseFlags(args, {
+        '--push': 'flag',
+        '--dry-run': 'flag',
+        '--registry': 'value',
+        '--repo': 'value',
+        '--no-pin': 'flag',
+      });
 
       const cfg = readReleaseConfig(ctx.root);
       if (flags['--registry']) cfg.registry = flags['--registry'];
@@ -199,16 +214,20 @@ const commands = {
       const pinFiles = imageEnv.DEPLOY_UNITS.map((u) => path.join(ctx.root, u.dir, imageEnv.ENV_FILE));
 
       if (flags['--dry-run']) {
+        const noPin = Boolean(flags['--no-pin']);
         const human = [
           `version : ${version}（来自 services/* crate 版本，dialect=${cfg.dialect}）`,
           `registry: ${cfg.registry}/${cfg.repo}`,
-          `mode    : ${flags['--push'] ? 'push' : 'local'}`,
+          `mode    : ${flags['--push'] ? 'push' : 'local'}${noPin ? '（--no-pin：不写钉版）' : ''}`,
           ...batches.map((b) => `batch   : ${b.label} → ${b.plan.services.join(', ')}`),
-          '将写入的钉版：',
+          noPin ? '镜像引用（--no-pin 生效，仅记录不写入 .image.env）：' : '将写入的钉版：',
           ...refs.map((r) => `  ${r.env}=${r.ref}`),
-          ...pinFiles.map((f) => `  → ${f}`),
+          ...(noPin ? [] : pinFiles.map((f) => `  → ${f}`)),
         ];
-        return { data: { batches: batches.map((b) => ({ label: b.label, plan: b.plan })), refs, pinFiles, dryRun: true }, human };
+        return {
+          data: { batches: batches.map((b) => ({ label: b.label, plan: b.plan })), refs, pinFiles: noPin ? [] : pinFiles, dryRun: true },
+          human,
+        };
       }
 
       const built = [];
@@ -229,8 +248,15 @@ const commands = {
 
       // 只有真推上去了才更新钉版 —— 否则远程拉不到镜像。
       // 两个部署单元（services-only / 全栈）各写一份，基础镜像段沿用现值。
+      // --no-pin（公网发布专用）：推公网镜像绝不覆盖内网钉版文件——只把公网
+      // 引用打印出来，由发布报告/流水线日志留档。
       let pinned = false;
-      if (flags['--push']) {
+      if (flags['--push'] && flags['--no-pin']) {
+        pinned = false;
+        human.push('✓ --no-pin 生效：未改动任何 .image.env（内网钉版保持不动）');
+        for (const r of refs) human.push(`  公网镜像 ${r.env}=${r.ref}`);
+        human.push('（version=' + version + '）内网发布请在发布机执行 coder release images --push（写内网钉版）');
+      } else if (flags['--push']) {
         const written = [];
         for (const unit of imageEnv.DEPLOY_UNITS) {
           const file = path.join(ctx.root, unit.dir, imageEnv.ENV_FILE);
@@ -260,21 +286,27 @@ const commands = {
     summary: 'publish SDKs (rust crates / npm packages / java) — versions are per-ecosystem',
     spec: {
       summary: 'publish SDKs (rust crates / npm packages / java) — versions are per-ecosystem',
-      usage: 'coder release sdk [rust|npm|java|all] [--dry-run] [--targets libs|sdks|all]',
+      usage: 'coder release sdk [rust|npm|java|all] [--dry-run] [--targets libs|sdks|all] [--registry <target>]',
       examples: [
         'coder release sdk all --dry-run',
         'coder release sdk rust --targets sdks',
         'coder release sdk npm',
+        'coder release sdk rust --registry crates.io        （公网发布，不带 cargo --registry 参数）',
+        'coder release sdk npm --registry https://registry.npmjs.org/   （公网发布）',
       ],
       flags: {
         '--dry-run': { type: 'flag', desc: 'print the plan; publish nothing' },
         '--targets': { type: 'value', desc: 'rust 子集：libs | sdks | all（默认 all）' },
+        '--registry': {
+          type: 'value',
+          desc: '发布目标 override（默认取 release.toml 内网目标）：rust 传 crates.io（公网默认 registry）或私有 alias；npm 传完整 registry URL',
+        },
       },
       positional: { name: 'ecosystem', desc: 'rust | npm | java | all（默认 all）' },
     },
     run: async (args, ctx) => {
       if (!ctx.root) throw new UsageError('release sdk requires a repo context (--cwd)');
-      const { flags, positional } = parseFlags(args, { '--dry-run': 'flag', '--targets': 'value' });
+      const { flags, positional } = parseFlags(args, { '--dry-run': 'flag', '--targets': 'value', '--registry': 'value' });
       const which = (positional[0] || 'all').toLowerCase();
       if (!['rust', 'npm', 'java', 'all'].includes(which)) {
         throw new UsageError(`unknown ecosystem: ${which}（允许 rust | npm | java | all）`);
@@ -283,16 +315,26 @@ const commands = {
       if (!['libs', 'sdks', 'all'].includes(targets)) {
         throw new UsageError(`--targets 只能是 libs | sdks | all（收到 ${targets}）`);
       }
+      // 目标 override 与内网配置（release.toml）严格隔离：不传 = 内网目标；
+      // 传了 = 显式覆盖。`all` 会同时打 rust + npm 两个生态，同一个值不可能
+      // 同时是 crates.io 与 npm URL —— 禁止组合，避免半公网半内网的误发布。
+      const registryOverride = flags['--registry'];
+      if (registryOverride && which === 'all') {
+        throw new UsageError('--registry 不能与 all 组合：请对 rust / npm 分别指定各自的公网目标');
+      }
+      if (registryOverride && which === 'npm' && !/^https?:\/\//.test(registryOverride)) {
+        throw new UsageError(`npm --registry 必须是完整 URL（收到 ${registryOverride}；例：https://registry.npmjs.org/）`);
+      }
 
       const cfg = readReleaseConfig(ctx.root);
       const dryRun = Boolean(flags['--dry-run']);
       const human = [];
-      const data = { ecosystem: which, dryRun, rust: null, npm: null, java: null };
+      const data = { ecosystem: which, dryRun, registryOverride: registryOverride || null, rust: null, npm: null, java: null };
 
       if (which === 'rust' || which === 'all') {
         data.rust = sdkPublish.publishRust({
           root: ctx.root,
-          registry: cfg.sdk.rustRegistry,
+          registry: registryOverride ?? cfg.sdk.rustRegistry,
           targets,
           dryRun,
           out: ctx.out,
@@ -302,7 +344,7 @@ const commands = {
       if (which === 'npm' || which === 'all') {
         data.npm = sdkPublish.publishNpm({
           root: ctx.root,
-          registry: cfg.sdk.npmRegistry,
+          registry: registryOverride ?? cfg.sdk.npmRegistry,
           dryRun,
           out: ctx.out,
         });

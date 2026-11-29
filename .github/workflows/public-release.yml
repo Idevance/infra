@@ -3,60 +3,39 @@ name: Public Release
 on:
   pull_request:
     branches: [main]
-  # ⚠️ 无 push.tags 触发：内部发布不走 CI —— 在发布机上直接执行
-  #   `pnpm run release:sdk:rust / release:sdk:npm / release:images:push`
-  #   （目标由 release.toml 指向内部 Registry）。本 workflow 仅保留
-  #   workflow_dispatch 手动补发入口，供未来明确的公开发布流程使用；
-  #   推送 git tag 不会触发任何自动发布。
-  # 手动补发：对已经存在的 tag 指定执行发布（不新建、不移动 tag）。
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Existing release tag to publish (vMAJOR.MINOR.PATCH), e.g. v1.8.0'
-        required: true
-        type: string
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('public-release-pr-{0}', github.event.pull_request.number) || 'public-release-tags' }}
+  group: public-release-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
-    name: Validate release candidate
+    name: Validate release candidate (no publishing)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
-      - name: Resolve target release tag
-        id: target
+      - name: Validate release tag and main ancestry
         if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            TAG="${{ inputs.tag }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid release tag: $TAG"; exit 1; }
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-      - name: Verify tag points to main history
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${{ steps.target.outputs.tag }}"
-          # 手动补发时本地可能还没有该 tag，显式取一次；不存在则直接失败
-          git fetch origin "+refs/tags/${TAG}:refs/tags/${TAG}"
-          git fetch origin main
-          COMMIT="$(git rev-parse "${TAG}^{commit}")"
-          git merge-base --is-ancestor "$COMMIT" origin/main
-          echo "tag ${TAG} (${COMMIT}) 属于 main 历史"
+          TAG="${GITHUB_REF_NAME}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::Invalid release tag: $TAG (expected vMAJOR.MINOR.PATCH)"
+            exit 1
+          }
+          git fetch origin main --no-tags
+          TAG_COMMIT="$(git rev-parse "${TAG}^{commit}")"
+          git merge-base --is-ancestor "$TAG_COMMIT" origin/main
+          echo "Validated $TAG at $TAG_COMMIT"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -68,7 +47,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Install Node dependencies
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Rust formatting
         run: cargo fmt --check --all
@@ -90,45 +69,42 @@ jobs:
         run: pnpm run test:cli
       - name: Build public npm packages
         run: pnpm run packages:build
-      - name: Validate release plans without publishing
+      - name: Validate internal and public release plans (dry-run only)
         run: |
+          # 内网计划（release.toml 真相源）—— 只做计划校验，内网发布走发布机本地脚本。
           node packages/cli/bin/coder.js release sdk rust --dry-run
           node packages/cli/bin/coder.js release sdk npm --dry-run
+          node packages/cli/bin/coder.js release images --dry-run
+          # 公网计划（显式 override，用户裁决：GitHub Actions 发公网）。
+          node packages/cli/bin/coder.js release sdk rust --registry crates.io --dry-run
+          node packages/cli/bin/coder.js release sdk npm --registry https://registry.npmjs.org/ --dry-run
           node packages/cli/bin/coder.js release images --dry-run --registry docker.io --repo validation-only
 
+  # ── 公网发布（仅 v* tag；内网发布不在 CI —— GitHub runner 不可达内网 Registry）──
   publish-crates:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     name: Publish Rust crates to crates.io
     needs: validate
     runs-on: ubuntu-latest
+    environment: release-public
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install Node dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Publish crates and Rust SDKs
+      - name: Publish crates and Rust SDKs to crates.io
         env:
-          CARGO_REGISTRIES_CRATES_IO_TOKEN: ${{ secrets.CRATES }}
-        run: node packages/cli/bin/coder.js release sdk rust
+          # crates.io 默认 registry 的标准凭据变量（不是 CARGO_REGISTRIES_* 别名形态）。
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES }}
+        run: node packages/cli/bin/coder.js release sdk rust --registry crates.io
 
   publish-npm:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     name: Publish TypeScript SDKs to npmjs.org
     needs: validate
     runs-on: ubuntu-latest
+    environment: release-public
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -138,30 +114,19 @@ jobs:
           version: 10
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Publish npm packages
+      - name: Publish npm packages to npmjs.org
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPMPUBLISHKEY }}
-        run: node packages/cli/bin/coder.js release sdk npm
+        run: node packages/cli/bin/coder.js release sdk npm --registry https://registry.npmjs.org/
 
   publish-docker:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     name: Publish service images to Docker Hub
     needs: validate
     runs-on: ubuntu-latest
+    environment: release-public
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install Node dependencies
-        run: pnpm install --frozen-lockfile
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Login to Docker Hub
@@ -174,11 +139,5 @@ jobs:
           DOCKER_USER_NAME: ${{ secrets.DOCKER_USER_NAME }}
         run: |
           test -n "$DOCKER_USER_NAME"
-          node packages/cli/bin/coder.js release images --push --registry docker.io --repo "$DOCKER_USER_NAME"
-      - name: Upload generated image pins
-        uses: actions/upload-artifact@v4
-        with:
-          name: docker-hub-image-pins-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          path: |
-            examples/docker-deploy/.image.env
-            examples/docker-deploy-full/.image.env
+          # --no-pin：公网镜像绝不覆盖内网 .image.env 钉版；公网引用打印在本步日志留档。
+          node packages/cli/bin/coder.js release images --push --registry docker.io --repo "$DOCKER_USER_NAME" --no-pin
