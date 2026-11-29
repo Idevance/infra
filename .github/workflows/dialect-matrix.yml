@@ -122,8 +122,28 @@ jobs:
   # 的夹具硬依赖 MySQL 后端；未设 TEST_MYSQL_HOST/PORT 时会回退到 testcontainers
   # 自起 MySQL，在 CI 上出现过 PoolTimedOut（seed 阶段连接池拿不到连接）。
   # 与 test-services job 一样走共享容器模式（root 空密码）更稳定。
+  #
+  # 拆成三路并行（2026-11-29）：六个包原来在同一个 job 里串行，是 PR CI 里
+  # 最慢的一环（约 7 分钟）。按各包耗时分成负载相近的三组后，关键路径降到
+  # 约 3m20s（实测 iam 3m20s ｜ token 2m44s ｜ rest 3m10s；每组 = 固定前置
+  # 约 70s + 组内各包的编译与测试之和）：
+  #   iam 128s ｜ token 92s ｜ rest 107s（file + audit + prue + notification）
+  # 每一路都要重复固定前置（起容器、恢复缓存），所以三路是拐点：拆成六路
+  # 只再快几秒，却要多出一倍的 runner 时间。
   test-services-postgres:
     runs-on: ubuntu-latest
+    strategy:
+      # 一路失败不影响其它路跑完，便于一次看全问题。
+      fail-fast: false
+      matrix:
+        include:
+          - group: iam
+            packages: iam_service
+          - group: token
+            packages: token_service
+          - group: rest
+            packages: file_service audit_service prue_backend notification_service
+    name: test-services-postgres (${{ matrix.group }})
     services:
       postgres:
         image: postgres:16
@@ -154,16 +174,24 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Rust dependencies and build artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          # 三路各存一份依赖缓存。共用一份的话只有最先结束的那一路能保存，
+          # 另外两路特有的依赖（iam 的 lettre/lapin、token 的 jwt-simple 加密
+          # 后端等）每次都要重编。
+          key: ${{ matrix.group }}
+          # 缓存的是依赖产物，与测试结果无关：测试失败也保存，避免重跑时全量重编。
+          cache-on-failure: true
       - name: Setup SQLite
         run: sudo apt-get install -y libsqlite3-dev
-      - name: Run service PostgreSQL tests
+      - name: Run service PostgreSQL tests (${{ matrix.group }})
+        env:
+          PACKAGES: ${{ matrix.packages }}
         run: |
           export TEST_PG_URL="postgres://postgres:coder@localhost:5432/coder_test"
           export TEST_MYSQL_HOST=localhost
           export TEST_MYSQL_PORT=3306
-          cargo test --package file_service --features postgres
-          cargo test --package token_service --features postgres
-          cargo test --package audit_service --features postgres
-          cargo test --package prue_backend --features postgres
-          cargo test --package notification_service --features postgres
-          cargo test --package iam_service --features postgres
+          for pkg in $PACKAGES; do
+            echo "::group::cargo test --package $pkg --features postgres"
+            cargo test --package "$pkg" --features postgres
+            echo "::endgroup::"
+          done

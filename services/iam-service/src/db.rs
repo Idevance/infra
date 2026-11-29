@@ -41,6 +41,11 @@ const V009_SQL_POSTGRES: &str =
     include_str!("../migrations/postgres/V009__align_bigint_signed.sql");
 const V010_SQL_MYSQL: &str = include_str!("../migrations/mysql/V010__iam_self_service.sql");
 const V010_SQL_POSTGRES: &str = include_str!("../migrations/postgres/V010__iam_self_service.sql");
+const V011_SQL_MYSQL: &str = include_str!("../migrations/mysql/V011__bootstrap.sql");
+const V011_SQL_POSTGRES: &str = include_str!("../migrations/postgres/V011__bootstrap.sql");
+const V012_SQL_MYSQL: &str = include_str!("../migrations/mysql/V012__bootstrap_admin_claim.sql");
+const V012_SQL_POSTGRES: &str =
+    include_str!("../migrations/postgres/V012__bootstrap_admin_claim.sql");
 
 /// V001 的 marker 表：它创建的第一张业务表（与 `migration_state` 端点自描述一致）。
 const SCHEMA_MARKER_TABLE: &str = "iam_users";
@@ -60,6 +65,13 @@ const V008_MARKER_TABLE: &str = "iam_migration_v008_applied";
 const V009_MARKER_TABLE: &str = "iam_migration_v009_applied";
 /// V010: self-service one-time tokens (password reset + invitation).
 const V010_MARKER_TABLE: &str = "iam_migration_v010_applied";
+/// V011: bootstrap init requests。ALTER/组合型迁移与 V004~V010 同约定走
+/// 独立哨兵表——V011 含「建表 + 建索引」两条 DDL，若沿用 init requests
+/// 表本身当 marker，表建成功而索引失败时下一次启动会整段跳过 V011，
+/// 索引永久缺失。哨兵由 `apply_v011` 在全部结构就绪后写入。
+const V011_MARKER_TABLE: &str = "iam_migration_v011_applied";
+/// V012: bootstrap admin claim 列（ALTER 型，哨兵表探测）。
+const V012_MARKER_TABLE: &str = "iam_migration_v012_applied";
 
 pub async fn connect(config: &DatabaseConfig) -> anyhow::Result<DbPool> {
     // 按URL判方言建池（PG 分支由 `init_pool_with` 锁定会话时区为 UTC）。
@@ -183,8 +195,178 @@ pub async fn ensure_schema(pool: &DbPool) -> anyhow::Result<()> {
         V010_SQL_POSTGRES,
     )
     .await?;
+    apply_v011(pool, dialect).await?;
+    apply_v012(pool, dialect).await?;
 
     Ok(())
+}
+
+/// V011（bootstrap init requests）的部分执行恢复。
+///
+/// 脚本 = `CREATE TABLE IF NOT EXISTS`（幂等，直接执行）+ `CREATE INDEX`
+///（MySQL 8.0 无 `CREATE INDEX IF NOT EXISTS`，PG 的 `IF NOT EXISTS` 也不
+/// 能替代「marker 已存在则整段跳过」的语义）——索引按数据字典探测，
+/// 缺失才执行；全部结构就绪后才建哨兵表确认完成。表已存在而索引缺失
+/// （上一次执行中途失败）时重跑补齐，既有数据不受影响。
+async fn apply_v011(pool: &DbPool, dialect: DialectKind) -> anyhow::Result<()> {
+    if table_exists(pool, V011_MARKER_TABLE).await? {
+        info!(marker = V011_MARKER_TABLE, "iam V011 already applied, skip");
+        return Ok(());
+    }
+    info!(marker = V011_MARKER_TABLE, "applying V011");
+    let script = script_for(dialect, V011_SQL_MYSQL, V011_SQL_POSTGRES);
+    for stmt in &split_statements(script) {
+        if is_create_index(stmt) {
+            if !index_exists(
+                pool,
+                "iam_bootstrap_init_requests",
+                "idx_iam_bootstrap_init_requests_status",
+            )
+            .await?
+            {
+                db_execute!(pool, stmt)?;
+            }
+        } else {
+            // CREATE TABLE IF NOT EXISTS（业务表与哨兵表）：幂等，直接执行。
+            db_execute!(pool, stmt)?;
+        }
+    }
+    info!("iam V011 (bootstrap init requests) applied");
+    Ok(())
+}
+
+/// V012（bootstrap admin claim）的部分执行恢复。
+///
+/// 脚本 = `ALTER TABLE ADD COLUMN` + `CREATE UNIQUE INDEX` + 哨兵表。ADD
+/// COLUMN 双方言都不可重入（MySQL 8.0 无 `IF NOT EXISTS`），唯一索引同理
+/// ——列与索引各自按数据字典探测，缺哪个补哪个；全部结构正确后才写
+/// 哨兵确认完成。仅凭某一列存在不再视整个迁移完成。
+async fn apply_v012(pool: &DbPool, dialect: DialectKind) -> anyhow::Result<()> {
+    if table_exists(pool, V012_MARKER_TABLE).await? {
+        info!(marker = V012_MARKER_TABLE, "iam V012 already applied, skip");
+        return Ok(());
+    }
+    info!(marker = V012_MARKER_TABLE, "applying V012");
+    let script = script_for(dialect, V012_SQL_MYSQL, V012_SQL_POSTGRES);
+    for stmt in &split_statements(script) {
+        if is_create_index(stmt) {
+            if !index_exists(
+                pool,
+                "iam_bootstrap_init_requests",
+                "uk_iam_bootstrap_admin_user",
+            )
+            .await?
+            {
+                db_execute!(pool, stmt)?;
+            }
+        } else if is_alter_table(stmt) {
+            if !column_exists(pool, "iam_bootstrap_init_requests", "admin_user_id").await? {
+                db_execute!(pool, stmt)?;
+            }
+        } else {
+            // 哨兵表 CREATE TABLE IF NOT EXISTS：幂等，直接执行。
+            db_execute!(pool, stmt)?;
+        }
+    }
+    info!("iam V012 (bootstrap admin claim) applied");
+    Ok(())
+}
+
+/// 与 [`apply_script`] 同口径的语句切分（剥 `--` 注释行 + 按分号切分）。
+fn split_statements(script: &str) -> Vec<String> {
+    script
+        .split(';')
+        .map(|stmt| {
+            stmt.lines()
+                .filter(|l| !l.trim_start().starts_with("--"))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .trim()
+                .to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn is_create_index(stmt: &str) -> bool {
+    stmt.to_ascii_uppercase().starts_with("CREATE UNIQUE INDEX")
+        || stmt.to_ascii_uppercase().starts_with("CREATE INDEX")
+}
+
+fn is_alter_table(stmt: &str) -> bool {
+    stmt.to_ascii_uppercase().starts_with("ALTER TABLE")
+}
+
+/// 列存在性探测（双方言数据字典）：MySQL `information_schema.COLUMNS` +
+/// `DATABASE()`；PG `information_schema.columns` + `current_schema()`。
+/// 数据字典函数双方言不同，`db_*!` 宏的单 SQL 模型不适用，直接分支写。
+async fn column_exists(pool: &DbPool, table: &str, column: &str) -> anyhow::Result<bool> {
+    let n: i64 = match pool {
+        #[cfg(feature = "mysql")]
+        DbPool::Mysql(p) => {
+            sqlx::query_scalar::<sqlx::MySql, i64>(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS \
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+            )
+            .bind(table)
+            .bind(column)
+            .fetch_one(p)
+            .await
+        }
+        #[cfg(feature = "postgres")]
+        DbPool::Postgres(p) => {
+            sqlx::query_scalar::<sqlx::Postgres, i64>(
+                "SELECT COUNT(*) FROM information_schema.columns \
+             WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2",
+            )
+            .bind(table)
+            .bind(column)
+            .fetch_one(p)
+            .await
+        }
+        #[allow(unreachable_patterns)]
+        _ => {
+            return Err(anyhow::anyhow!("column_exists: dialect not enabled"));
+        }
+    }
+    .map_err(|e| anyhow::anyhow!("probe column {table}.{column}: {e}"))?;
+    Ok(n > 0)
+}
+
+/// 索引存在性探测（双方言数据字典）：MySQL `information_schema.STATISTICS`；
+/// PG `pg_indexes`。同一索引名的探测按行存在即可（多列索引会展开多行，
+/// 本迁移的索引均为单列，取 COUNT > 0 语义一致）。
+async fn index_exists(pool: &DbPool, table: &str, index: &str) -> anyhow::Result<bool> {
+    let n: i64 = match pool {
+        #[cfg(feature = "mysql")]
+        DbPool::Mysql(p) => {
+            sqlx::query_scalar::<sqlx::MySql, i64>(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS \
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?",
+            )
+            .bind(table)
+            .bind(index)
+            .fetch_one(p)
+            .await
+        }
+        #[cfg(feature = "postgres")]
+        DbPool::Postgres(p) => {
+            sqlx::query_scalar::<sqlx::Postgres, i64>(
+                "SELECT COUNT(*) FROM pg_indexes \
+             WHERE schemaname = current_schema() AND tablename = $1 AND indexname = $2",
+            )
+            .bind(table)
+            .bind(index)
+            .fetch_one(p)
+            .await
+        }
+        #[allow(unreachable_patterns)]
+        _ => {
+            return Err(anyhow::anyhow!("index_exists: dialect not enabled"));
+        }
+    }
+    .map_err(|e| anyhow::anyhow!("probe index {table}.{index}: {e}"))?;
+    Ok(n > 0)
 }
 
 /// V004~V008 共用流程：脚本执行 + 建哨兵表（PG 侧时间列 TIMESTAMPTZ）。

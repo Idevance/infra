@@ -285,6 +285,33 @@ pub enum CreateOutcome {
     Duplicate,
 }
 
+/// Bootstrap provisioning：幂等补插**单个** code-owned 系统 Grant
+/// （WP-BS-01 / WP-01D）。
+///
+/// 与 [`ensure_system_grants`]（启动 seed，全量）互补：本函数由
+/// `/internal/bootstrap/ensure-grants` 按需调用，同样只补缺失行——
+/// 已存在（含被禁用）的行一律不动，由调用方上报 conflict / 复查。
+/// 插入行 `system_managed = TRUE`，受系统保护，不属于普通管理面。
+/// 主键 (owner, audience) 是稳定幂等键：重试与恢复不产生重复 Grant。
+pub async fn provision_system_grant(
+    pool: &DbPool,
+    owner: &str,
+    audience: &str,
+) -> Result<u64, sqlx::Error> {
+    let res = db_execute!(
+        pool,
+        "INSERT INTO token_service_jwt_grants (owner, audience, status, system_managed)          VALUES (?, ?, 'active', TRUE)",
+        owner,
+        audience
+    );
+    match res {
+        Ok(_) => Ok(1),
+        // 并发竞态：唯一约束判负的副本视为已完成。
+        Err(ref e) if is_duplicate_key(e) => Ok(0),
+        Err(e) => Err(e),
+    }
+}
+
 /// 新建 grant（`active`, `system_managed=false`）。
 ///
 /// 先查后插 + PK 唯一约束兜底：并发创建相同 `(owner, audience)` 时恰一次
@@ -361,6 +388,51 @@ pub async fn delete_grant(pool: &DbPool, owner: &str, audience: &str) -> Result<
 // "业务已变更但审计缺失"。读走 `FOR UPDATE` 行锁（双方言语法一致），
 // 把先查后改的 TOCTOU 窗口交给行锁闭合；system_managed 保护仍由
 // 条件 UPDATE / DELETE 在 SQL 内原子兜底。
+
+/// 事务内按主体+audience 读 grant 行（不加锁）。
+///
+/// Bootstrap ensure-grants 的批量 Check 用：整个 SYSTEM_GRANTS 集合的
+/// Check/Insert/Verify 在同一事务内完成（P2-01 原子性），读取无需
+/// `FOR UPDATE`——缺失行锁不住、已有行只读不写，唯一约束兜底即可。
+pub async fn find_by_owner_and_audience_in_tx(
+    tx: &mut Transaction<'_>,
+    owner: &str,
+    audience: &str,
+) -> Result<Option<ServiceJwtGrantRow>, sqlx::Error> {
+    let row: Option<ServiceJwtGrantRow> = db_tx_fetch_optional!(
+        tx,
+        ServiceJwtGrantRow,
+        "SELECT owner, audience, status, system_managed, created_at, updated_at \
+         FROM token_service_jwt_grants WHERE owner = ? AND audience = ?",
+        owner,
+        audience
+    )?;
+    Ok(row)
+}
+
+/// 事务内补插**单个** code-owned 系统 Grant（`system_managed = TRUE`）。
+///
+/// 只补缺失行（事务上下文见 [`find_by_owner_and_audience_in_tx`]）。与池级
+/// [`provision_system_grant`] 不同，**不吞唯一约束冲突**：PostgreSQL 事务内
+/// 任一语句报错后事务即进入 aborted 状态，吞掉冲突再继续执行，后续语句
+/// 只会以 `25P02` 失败。事务内冲突一律作为错误传播、由调用方整体回滚；
+/// 调用方重试时命中已存在的行，走 Check-first 幂等路径。
+///
+/// 返回受影响行数（正常为 1），供调用方在事务内 Verify。
+pub async fn provision_system_grant_tx(
+    tx: &mut Transaction<'_>,
+    owner: &str,
+    audience: &str,
+) -> Result<u64, sqlx::Error> {
+    let n = db_tx_execute!(
+        tx,
+        "INSERT INTO token_service_jwt_grants (owner, audience, status, system_managed) \
+         VALUES (?, ?, 'active', TRUE)",
+        owner,
+        audience
+    )?;
+    Ok(n)
+}
 
 /// 事务内按主体+audience 取单行，`FOR UPDATE` 行锁至事务结束。
 /// 供 set_status / delete 在变更前锁定目标行并读取 before 状态。
