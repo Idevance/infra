@@ -88,4 +88,15 @@ owner 天然满足）；token 非空。
 
 ## 5. 验证结果
 
-（实现完成后回填）
+提交 `6a41e919`（分支 `feat/service-bootstrap-json-seed`，自 main `c7f9be15`）。
+
+- 单元：JSON 解析 6 用例（合法/trim/非法 JSON/空 services/重复 owner/
+  非法字符+空 token）+ `validate_owner` 边界 + 生成→解析 roundtrip
+  （7 owner、token 40 位字母数字、无重复）。
+- 集成：`service_jwt_test` seed 3 用例（dev 默认值兜底+可换 service-jwt /
+  幂等不覆盖 rotate 行 / 显式 pairs 写入）、`bootstrap_fresh_deploy_test`
+  5 用例、`service_jwt_grant_test` 密钥来源解耦 1 用例——全部迁移到
+  `seed_bootstrap_tokens` / `seed_pairs`。
+- `cargo test -p token_service`（MySQL）**263/263 全绿**（连续两次全量）；
+  `cargo clippy -p token_service --all-targets -- -D warnings` 干净。
+- CSV env 代码路径与 dev compose/.env 两行已删除；无旧 API 残留（grep 零命中）。
