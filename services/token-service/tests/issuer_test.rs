@@ -134,6 +134,7 @@ fn issue_refresh_token_returns_unique_family() {
     let (token1, fam1) = issuer
         .issue_refresh_token(
             "user-1",
+            7,
             Some(token_service::issuer::purpose::AUTH_CODE),
             86400,
         )
@@ -141,11 +142,14 @@ fn issue_refresh_token_returns_unique_family() {
     let (token2, fam2) = issuer
         .issue_refresh_token(
             "user-1",
+            7,
             Some(token_service::issuer::purpose::AUTH_CODE),
             86400,
         )
         .unwrap();
-    let (legacy, _fam3) = issuer.issue_refresh_token("user-1", None, 86400).unwrap();
+    let (legacy, _fam3) = issuer
+        .issue_refresh_token("user-1", 7, None, 86400)
+        .unwrap();
     assert_ne!(fam1, fam2, "每次签发 family 必须独立");
 
     let c1 = verify(&token1, &public_pem);
@@ -173,6 +177,79 @@ fn issue_refresh_token_returns_unique_family() {
     assert!(
         !c_legacy.custom.contains_key("purpose"),
         "purpose=None 的 refresh token 不得写入该键"
+    );
+}
+
+// --- T09: 签发的 refresh token 必须携带已验证的租户 tid（WP-LMMS-REFRESH-TID-01） ---
+#[test]
+fn t09_issue_refresh_token_embeds_tenant_id() {
+    let (issuer, public_pem) = build_issuer();
+    let (token, _fam) = issuer
+        .issue_refresh_token(
+            "user-1",
+            7,
+            Some(token_service::issuer::purpose::AUTH_CODE),
+            86400,
+        )
+        .unwrap();
+    let claims = verify(&token, &public_pem);
+    assert_eq!(
+        claims.custom.get("tid").and_then(|v| v.as_i64()),
+        Some(7),
+        "refresh token 必须携带签发时传入的租户 tid"
+    );
+
+    // 轮换继承：以同一 tid 再签（模拟 refresh 轮换路径），新 token tid 不变
+    let (rotated, _fam2) = issuer
+        .issue_refresh_token(
+            "user-1",
+            7,
+            Some(token_service::issuer::purpose::AUTH_CODE),
+            86400,
+        )
+        .unwrap();
+    let rotated_claims = verify(&rotated, &public_pem);
+    assert_eq!(
+        rotated_claims.custom.get("tid").and_then(|v| v.as_i64()),
+        Some(7),
+        "轮换签发的新 refresh token 必须继承同一 tid"
+    );
+}
+
+// --- T10: purpose 与 tid 是两个独立 claim，互不影响 ---
+#[test]
+fn t10_refresh_token_purpose_semantics_unchanged_with_tid() {
+    let (issuer, public_pem) = build_issuer();
+    // 带 purpose：purpose 与 tid 并存
+    let (with_purpose, _) = issuer
+        .issue_refresh_token(
+            "user-1",
+            7,
+            Some(token_service::issuer::purpose::AUTH_CODE),
+            86400,
+        )
+        .unwrap();
+    let c = verify(&with_purpose, &public_pem);
+    assert_eq!(c.custom.get("tid").and_then(|v| v.as_i64()), Some(7));
+    assert_eq!(
+        c.custom.get("purpose").and_then(|v| v.as_str()),
+        Some("auth_code"),
+        "tid 的引入不得影响 purpose 写入"
+    );
+
+    // 不带 purpose（legacy 语义）：只缺 purpose，tid 仍然强制存在
+    let (no_purpose, _) = issuer
+        .issue_refresh_token("user-1", 7, None, 86400)
+        .unwrap();
+    let c = verify(&no_purpose, &public_pem);
+    assert!(
+        !c.custom.contains_key("purpose"),
+        "purpose=None 语义保持：不得写入该键"
+    );
+    assert_eq!(
+        c.custom.get("tid").and_then(|v| v.as_i64()),
+        Some(7),
+        "tid 强制存在，与 purpose 无关"
     );
 }
 
