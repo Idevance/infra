@@ -142,6 +142,24 @@ DialectKind::from_url("oracle://...");      // -> None（未知 scheme 一律拒
 | PR（dialect-matrix CI job） | ✓ | ✓ | ✓ |
 | 服务级集成（test-services / test-services-postgres） | ✓ | - | ✓ |
 
+### `test-services-postgres` 的三路并行（2026-11-29）
+
+六个服务包原来在这个 job 里串行执行，是 PR CI 里最慢的一环（稳态约 7 分钟）。现在按 matrix 拆成三路：
+
+| 组 | 包 | 拆分前各包耗时（稳态） |
+|---|---|---|
+| `iam` | iam_service | 126s |
+| `token` | token_service | 94s |
+| `rest` | file_service、audit_service、prue_backend、notification_service | 23 + 46 + 12 + 52 = 133s |
+
+- 每一路的耗时 = 固定前置约 86s（起 PG + MySQL 容器、恢复缓存）+ 组内各包之和，关键路径约 3m40s。
+- 三路是拐点：拆成六路的关键路径是 86 + 126 ≈ 3m30s，只快几秒，runner 总时间却接近翻倍。
+- `fail-fast: false`：一路失败不影响其它路跑完。
+- 缓存三路各存一份（`key: ${{ matrix.group }}`）。共用一份时只有最先结束的那一路能保存，另外两路特有的依赖每次都要重编；实测 iam 的依赖图独有 20 个 crate，token 独有 51 个。
+- `cache-on-failure: true`：缓存的是依赖产物，与测试结果无关，测试失败也保存。
+- 代价：仓库的 Actions 缓存总量增加约两份（每份 1 ~ 1.5 GB）。GitHub 的上限是 10 GB，超出后逐出最久未用的条目。
+- PR 整体的完成时间由最慢的 job 决定。这个 job 拆开后，瓶颈转到 `test-logic`（4m28s ~ 6m51s）。
+
 ## 服务 × 方言支持矩阵（2026-11 服务层全量 PG 支持后）
 
 | 服务 | MySQL | PostgreSQL | SQLite | PG 测试入口 |
