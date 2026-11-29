@@ -106,7 +106,11 @@ async fn pg_create_announcement_and_deliveries_roundtrip_chinese() {
         .await
         .expect("create_announcement on pg");
 
-    let got = db.get_in_tenant(id, &TenantScope::Single(1)).await.unwrap().expect("row must exist");
+    let got = db
+        .get_in_tenant(id, &TenantScope::Single(1))
+        .await
+        .unwrap()
+        .expect("row must exist");
     assert_eq!(got.id, id);
     assert_eq!(got.title, "季度汇报通知");
     assert_eq!(got.body, "大家好，本周五进行季度汇报，请准时参加。");
@@ -127,10 +131,7 @@ async fn pg_create_announcement_and_deliveries_roundtrip_chinese() {
     users.insert("u2".to_string());
     db.insert_deliveries(id, &users).await.unwrap();
 
-    let (list, total) = db
-        .list_for_user("u1", 1, None, true, 1, 100)
-        .await
-        .unwrap();
+    let (list, total) = db.list_for_user("u1", 1, None, true, 1, 100).await.unwrap();
     assert_eq!(total, 1, "total 必须是过滤条件命中总数");
     assert_eq!(list.len(), 1, "published 公告必须经 deliveries 可见");
     assert_eq!(list[0].id, id);
@@ -223,7 +224,11 @@ async fn pg_publish_announcement_full_chain() {
         .await
         .unwrap();
     // publish_at 在未来 → scheduled（create_announcement 的状态判定）
-    let got = db.get_in_tenant(id, &TenantScope::Single(1)).await.unwrap().unwrap();
+    let got = db
+        .get_in_tenant(id, &TenantScope::Single(1))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(got.status, Status::Scheduled);
 
     let users = db
@@ -320,10 +325,7 @@ async fn pg_membership_projection_jsonb_roundtrip() {
 
     // resolve_users_by_scopes：@> 包含判断 + dept 分支
     let by_role = db
-        .resolve_users_by_scopes(
-            &[(ScopeType::Role, "管理员".into())],
-            1,
-        )
+        .resolve_users_by_scopes(&[(ScopeType::Role, "管理员".into())], 1)
         .await
         .unwrap();
     assert_eq!(by_role, HashSet::from(["用户A".to_string()]));
@@ -333,10 +335,7 @@ async fn pg_membership_projection_jsonb_roundtrip() {
         .unwrap();
     assert!(by_gone_role.is_empty(), "已移除的 role 不应再解析出用户");
     let by_dept = db
-        .resolve_users_by_scopes(
-            &[(ScopeType::Dept, "平台部".into())],
-            1,
-        )
+        .resolve_users_by_scopes(&[(ScopeType::Dept, "平台部".into())], 1)
         .await
         .unwrap();
     assert_eq!(by_dept, HashSet::from(["用户A".to_string()]));
@@ -381,24 +380,15 @@ async fn pg_replace_projection_jsonb_bootstrap() {
     assert_eq!(roles, "[\"角色一\", \"角色二\"]", "bootstrap jsonb 往返");
 
     let r1 = db
-        .resolve_users_by_scopes(
-            &[(ScopeType::Role, "角色一".into())],
-            1,
-        )
+        .resolve_users_by_scopes(&[(ScopeType::Role, "角色一".into())], 1)
         .await
         .unwrap();
     let r2 = db
-        .resolve_users_by_scopes(
-            &[(ScopeType::Role, "角色二".into())],
-            1,
-        )
+        .resolve_users_by_scopes(&[(ScopeType::Role, "角色二".into())], 1)
         .await
         .unwrap();
     let d1 = db
-        .resolve_users_by_scopes(
-            &[(ScopeType::Dept, "部门甲".into())],
-            1,
-        )
+        .resolve_users_by_scopes(&[(ScopeType::Dept, "部门甲".into())], 1)
         .await
         .unwrap();
     assert!(!r1.contains("u_stale"), "stale user wiped by tenant");
@@ -408,10 +398,7 @@ async fn pg_replace_projection_jsonb_bootstrap() {
 
     // 空 role_ids 的用户仍占一行（dept 解析可达）
     let empty_role = db
-        .resolve_users_by_scopes(
-            &[(ScopeType::Role, "no-such".into())],
-            1,
-        )
+        .resolve_users_by_scopes(&[(ScopeType::Role, "no-such".into())], 1)
         .await
         .unwrap();
     assert!(empty_role.is_empty());
@@ -458,12 +445,11 @@ async fn pg_tenant_security_cross_tenant_isolation() {
             .is_none(),
         "租户 B 点查不得命中租户 A 公告"
     );
-    assert!(
-        db.get_in_tenant(id, &TenantScope::Single(7))
-            .await
-            .unwrap()
-            .is_some()
-    );
+    assert!(db
+        .get_in_tenant(id, &TenantScope::Single(7))
+        .await
+        .unwrap()
+        .is_some());
 
     // 普通用户点查：未接收/跨租户一律 None；接收者可读
     assert!(db.get_delivered(id, 8, "a1").await.unwrap().is_none());
@@ -472,7 +458,9 @@ async fn pg_tenant_security_cross_tenant_isolation() {
 
     // 撤销：跨租户 0 行且状态不变；本租户 1 行 revoked
     assert_eq!(
-        db.revoke_in_tenant(id, &TenantScope::Single(8)).await.unwrap(),
+        db.revoke_in_tenant(id, &TenantScope::Single(8))
+            .await
+            .unwrap(),
         0,
         "租户 B 撤销必须 0 行"
     );
@@ -484,19 +472,20 @@ async fn pg_tenant_security_cross_tenant_isolation() {
         .unwrap();
     assert_eq!(st, "published", "跨租户撤销不得改变状态");
     assert_eq!(
-        db.revoke_in_tenant(id, &TenantScope::Single(7)).await.unwrap(),
+        db.revoke_in_tenant(id, &TenantScope::Single(7))
+            .await
+            .unwrap(),
         1
     );
 
     // 已读：撤销后未投递用户不能造 read；已投递用户在撤销前已可读
     assert_eq!(db.mark_delivered_read(id, "stranger", 7).await.unwrap(), 0);
-    let (reads,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM ntf_announcement_reads WHERE announcement_id = $1",
-    )
-    .bind(id)
-    .fetch_one(pg)
-    .await
-    .unwrap();
+    let (reads,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM ntf_announcement_reads WHERE announcement_id = $1")
+            .bind(id)
+            .fetch_one(pg)
+            .await
+            .unwrap();
     assert_eq!(reads, 0, "未接收用户不得产生 read 记录");
 }
 
@@ -536,10 +525,7 @@ async fn pg_pagination_total_and_unread_fallback() {
     }
 
     // size=2 → 页内 2 条、total=3
-    let (items, total) = db
-        .list_for_user("a1", 7, None, true, 1, 2)
-        .await
-        .unwrap();
+    let (items, total) = db.list_for_user("a1", 7, None, true, 1, 2).await.unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(total, 3, "total 是命中总数非页内行数");
 

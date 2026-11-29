@@ -126,10 +126,9 @@ pub async fn create(
             ))
         }
     };
-    let id = s
-        .db
-        .create_announcement(&body, tenant_id, me.user_id)
-        .await?;
+    let id =
+        s.db.create_announcement(&body, tenant_id, me.user_id)
+            .await?;
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
 
@@ -219,8 +218,7 @@ pub async fn detail(
     }
     // 普通用户：必须已发布、未过期、属于其租户且已投递给本人 —— 否则一律 404，
     // 不通过响应差异泄露其他租户 / 未发布公告的存在性。
-    s.db
-        .get_delivered(id, me.tenant_id, &me.user_id)
+    s.db.get_delivered(id, me.tenant_id, &me.user_id)
         .await?
         .map(Json)
         .ok_or(AppError::NotFound)
@@ -260,9 +258,8 @@ pub async fn list_mine(
 ) -> AppResult<Json<PagedAnnouncements>> {
     let page = q.page.unwrap_or(1).max(1);
     let size = q.size.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, MAX_PAGE_SIZE);
-    let (items, total) = s
-        .db
-        .list_for_user(
+    let (items, total) =
+        s.db.list_for_user(
             &me.user_id,
             me.tenant_id,
             q.pinned,
@@ -316,14 +313,15 @@ pub async fn read_one(
 ) -> AppResult<Json<serde_json::Value>> {
     // 仅当公告已投递给本人（且 published、本租户）才允许创建 read 记录；
     // 未投递 / 跨租户 / 未发布 → 404，杜绝为任意公告 ID 伪造已读。
-    let affected = s
-        .db
-        .mark_delivered_read(id, &me.user_id, me.tenant_id)
-        .await?;
+    let affected =
+        s.db.mark_delivered_read(id, &me.user_id, me.tenant_id)
+            .await?;
     if affected > 0 {
         s.redis.decr_unread_floor0(me.user_id).await.ok();
     }
-    Ok(Json(serde_json::json!({ "ok": true, "changed": affected > 0 })))
+    Ok(Json(
+        serde_json::json!({ "ok": true, "changed": affected > 0 }),
+    ))
 }
 
 #[utoipa::path(
@@ -366,10 +364,7 @@ pub async fn read_all(
     me: Identity,
 ) -> AppResult<Json<serde_json::Value>> {
     // 严格限定：本人已投递 + published + 未过期 + **本租户**。
-    let changed = s
-        .db
-        .mark_all_read(&me.user_id, me.tenant_id)
-        .await?;
+    let changed = s.db.mark_all_read(&me.user_id, me.tenant_id).await?;
     s.redis.set_unread(me.user_id, 0).await.ok();
     Ok(Json(serde_json::json!({ "ok": true, "changed": changed })))
 }

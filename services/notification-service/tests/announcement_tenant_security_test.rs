@@ -72,24 +72,26 @@ async fn status_of(db: &Db, ann_id: i64) -> String {
 
 async fn reads_count(db: &Db, ann_id: i64, user_id: &str) -> i64 {
     let pool = common::mysql_pool(db);
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM ntf_announcement_reads WHERE announcement_id = ? AND user_id = ?")
-            .bind(ann_id)
-            .bind(user_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM ntf_announcement_reads WHERE announcement_id = ? AND user_id = ?",
+    )
+    .bind(ann_id)
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     n
 }
 
 async fn deliveries_count(db: &Db, ann_id: i64) -> i64 {
     let pool = common::mysql_pool(db);
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM ntf_announcement_deliveries WHERE announcement_id = ?")
-            .bind(ann_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM ntf_announcement_deliveries WHERE announcement_id = ?",
+    )
+    .bind(ann_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     n
 }
 
@@ -99,14 +101,24 @@ async fn deliveries_count(db: &Db, ann_id: i64) -> i64 {
 async fn create_writes_verified_tenant_id() {
     let (db, _c) = setup_db().await;
     let id = db
-        .create_announcement(&req("A 公告", vec![to_user("a1")]), TENANT_A, "boss-a".into())
+        .create_announcement(
+            &req("A 公告", vec![to_user("a1")]),
+            TENANT_A,
+            "boss-a".into(),
+        )
         .await
         .unwrap();
 
     // 租户 A 可见、租户 B 不可见 —— tenant_id 来自参数而非 DEFAULT 1。
-    let in_a = db.get_in_tenant(id, &TenantScope::Single(TENANT_A)).await.unwrap();
+    let in_a = db
+        .get_in_tenant(id, &TenantScope::Single(TENANT_A))
+        .await
+        .unwrap();
     assert!(in_a.is_some(), "租户 A 应能读到自己的公告");
-    let in_b = db.get_in_tenant(id, &TenantScope::Single(TENANT_B)).await.unwrap();
+    let in_b = db
+        .get_in_tenant(id, &TenantScope::Single(TENANT_B))
+        .await
+        .unwrap();
     assert!(in_b.is_none(), "租户 B 的管理员点查不得命中租户 A 公告");
 
     let pool = common::mysql_pool(&db);
@@ -124,7 +136,11 @@ async fn create_writes_verified_tenant_id() {
 async fn cross_tenant_and_undelivered_users_cannot_read_detail() {
     let (db, _c) = setup_db().await;
     let id = db
-        .create_announcement(&req("A 公告", vec![to_user("a1")]), TENANT_A, "boss-a".into())
+        .create_announcement(
+            &req("A 公告", vec![to_user("a1")]),
+            TENANT_A,
+            "boss-a".into(),
+        )
         .await
         .unwrap();
     let mut users = std::collections::HashSet::new();
@@ -133,12 +149,18 @@ async fn cross_tenant_and_undelivered_users_cannot_read_detail() {
 
     // 租户 B 普通用户（即便伪造已投递记录也不属于其租户）
     assert!(
-        db.get_delivered(id, TENANT_B, "a1").await.unwrap().is_none(),
+        db.get_delivered(id, TENANT_B, "a1")
+            .await
+            .unwrap()
+            .is_none(),
         "跨租户用户不可读"
     );
     // 租户 A 内未接收用户
     assert!(
-        db.get_delivered(id, TENANT_A, "stranger").await.unwrap().is_none(),
+        db.get_delivered(id, TENANT_A, "stranger")
+            .await
+            .unwrap()
+            .is_none(),
         "未接收用户不可读（不泄露存在性）"
     );
     // 接收用户可读
@@ -152,17 +174,31 @@ async fn cross_tenant_and_undelivered_users_cannot_read_detail() {
 async fn cross_tenant_revoke_is_rejected() {
     let (db, _c) = setup_db().await;
     let id = db
-        .create_announcement(&req("A 公告", vec![to_user("a1")]), TENANT_A, "boss-a".into())
+        .create_announcement(
+            &req("A 公告", vec![to_user("a1")]),
+            TENANT_A,
+            "boss-a".into(),
+        )
         .await
         .unwrap();
 
     // 租户 B 管理员枚举 id 撤销 → 0 行受影响，状态不变
-    let affected = db.revoke_in_tenant(id, &TenantScope::Single(TENANT_B)).await.unwrap();
+    let affected = db
+        .revoke_in_tenant(id, &TenantScope::Single(TENANT_B))
+        .await
+        .unwrap();
     assert_eq!(affected, 0, "租户 B 撤销租户 A 公告必须 0 行");
-    assert_eq!(status_of(&db, id).await, "published", "状态不得被跨租户篡改");
+    assert_eq!(
+        status_of(&db, id).await,
+        "published",
+        "状态不得被跨租户篡改"
+    );
 
     // 本租户撤销生效
-    let affected = db.revoke_in_tenant(id, &TenantScope::Single(TENANT_A)).await.unwrap();
+    let affected = db
+        .revoke_in_tenant(id, &TenantScope::Single(TENANT_A))
+        .await
+        .unwrap();
     assert_eq!(affected, 1, "本租户撤销应命中 1 行");
     assert_eq!(status_of(&db, id).await, "revoked");
 }
@@ -173,7 +209,11 @@ async fn cross_tenant_revoke_is_rejected() {
 async fn undelivered_user_cannot_mark_read() {
     let (db, _c) = setup_db().await;
     let id = db
-        .create_announcement(&req("A 公告", vec![to_user("a1")]), TENANT_A, "boss-a".into())
+        .create_announcement(
+            &req("A 公告", vec![to_user("a1")]),
+            TENANT_A,
+            "boss-a".into(),
+        )
         .await
         .unwrap();
     let mut users = std::collections::HashSet::new();
@@ -181,7 +221,10 @@ async fn undelivered_user_cannot_mark_read() {
     db.insert_deliveries(id, &users).await.unwrap();
 
     // 同租户未接收用户
-    let n = db.mark_delivered_read(id, "stranger", TENANT_A).await.unwrap();
+    let n = db
+        .mark_delivered_read(id, "stranger", TENANT_A)
+        .await
+        .unwrap();
     assert_eq!(n, 0, "未接收用户不得创建 read 记录");
     assert_eq!(reads_count(&db, id, "stranger").await, 0);
 
@@ -217,7 +260,11 @@ async fn read_all_limits_to_delivered_published_same_tenant() {
     let changed = db.mark_all_read("a1", TENANT_A).await.unwrap();
     assert_eq!(changed, 1, "只标记本租户已投递公告");
     assert_eq!(reads_count(&db, visible, "a1").await, 1);
-    assert_eq!(reads_count(&db, foreign, "a1").await, 0, "跨租户公告不得被标记");
+    assert_eq!(
+        reads_count(&db, foreign, "a1").await,
+        0,
+        "跨租户公告不得被标记"
+    );
 }
 
 // ── 7. pinned / active 过滤 ──────────────────────────────────────────────
@@ -254,20 +301,32 @@ async fn list_filters_pinned_and_active() {
     }
 
     // pinned=true → 仅置顶
-    let (items, total) = db.list_for_user("a1", TENANT_A, Some(true), true, 1, 100).await.unwrap();
+    let (items, total) = db
+        .list_for_user("a1", TENANT_A, Some(true), true, 1, 100)
+        .await
+        .unwrap();
     assert_eq!(total, 1);
     assert_eq!(items[0].id, pinned);
 
     // pinned=false → 非置顶（含已过期历史）
-    let (_, total) = db.list_for_user("a1", TENANT_A, Some(false), false, 1, 100).await.unwrap();
+    let (_, total) = db
+        .list_for_user("a1", TENANT_A, Some(false), false, 1, 100)
+        .await
+        .unwrap();
     assert_eq!(total, 2, "pinned=false 应含普通+过期，不含置顶");
 
     // active=true → 只看未过期（置顶+普通）
-    let (_, total) = db.list_for_user("a1", TENANT_A, None, true, 1, 100).await.unwrap();
+    let (_, total) = db
+        .list_for_user("a1", TENANT_A, None, true, 1, 100)
+        .await
+        .unwrap();
     assert_eq!(total, 2, "active=true 应排除已过期");
 
     // active=false → 含已过期历史（全部 3 条）
-    let (_, total) = db.list_for_user("a1", TENANT_A, None, false, 1, 100).await.unwrap();
+    let (_, total) = db
+        .list_for_user("a1", TENANT_A, None, false, 1, 100)
+        .await
+        .unwrap();
     assert_eq!(total, 3);
 }
 
@@ -279,7 +338,11 @@ async fn pagination_total_counts_all_matches_not_page_size() {
     let mut ids = Vec::new();
     for i in 0..5 {
         let id = db
-            .create_announcement(&req(&format!("n{i}"), vec![to_user("a1")]), TENANT_A, "boss".into())
+            .create_announcement(
+                &req(&format!("n{i}"), vec![to_user("a1")]),
+                TENANT_A,
+                "boss".into(),
+            )
             .await
             .unwrap();
         ids.push(id);
@@ -291,12 +354,18 @@ async fn pagination_total_counts_all_matches_not_page_size() {
     }
 
     // size=2 → 第一页 2 条，但 total 是过滤命中总数 5
-    let (items, total) = db.list_for_user("a1", TENANT_A, None, true, 1, 2).await.unwrap();
+    let (items, total) = db
+        .list_for_user("a1", TENANT_A, None, true, 1, 2)
+        .await
+        .unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(total, 5, "total 必须是命中总数而非页内行数");
 
     // 第二页
-    let (items2, total2) = db.list_for_user("a1", TENANT_A, None, true, 2, 2).await.unwrap();
+    let (items2, total2) = db
+        .list_for_user("a1", TENANT_A, None, true, 2, 2)
+        .await
+        .unwrap();
     assert_eq!(total2, 5);
     assert_eq!(items2.len(), 2);
     let seen: std::collections::HashSet<i64> = items.iter().map(|a| a.id).collect();
@@ -305,7 +374,10 @@ async fn pagination_total_counts_all_matches_not_page_size() {
     }
 
     // 越界页 → 空 items，total 仍 5
-    let (items3, total3) = db.list_for_user("a1", TENANT_A, None, true, 9, 2).await.unwrap();
+    let (items3, total3) = db
+        .list_for_user("a1", TENANT_A, None, true, 9, 2)
+        .await
+        .unwrap();
     assert!(items3.is_empty());
     assert_eq!(total3, 5);
 }
@@ -341,7 +413,11 @@ async fn unread_count_db_matches_deliveries_minus_reads() {
 
     // 4 条投递，但只有 a/b 计入（跨租户 + 已过期排除）
     assert_eq!(db.unread_count_db("a1", TENANT_A).await.unwrap(), 2);
-    assert_eq!(deliveries_count(&db, c_foreign).await, 1, "跨租户公告有投递但不计入");
+    assert_eq!(
+        deliveries_count(&db, c_foreign).await,
+        1,
+        "跨租户公告有投递但不计入"
+    );
 
     // 读掉 a → 未读剩 1（DB 是事实源，与 Redis 无关 —— Redis 不可用时回退到这里）
     db.mark_delivered_read(a, "a1", TENANT_A).await.unwrap();

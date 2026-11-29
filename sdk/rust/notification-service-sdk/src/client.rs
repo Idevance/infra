@@ -72,9 +72,8 @@ impl NotificationClient {
             .post(&url, &body, (self.bearer)().as_deref())
             .await?;
         ensure_success(&resp, "notification create_announcement")?;
-        serde_json::from_str(&resp.body).map_err(|e| {
-            SdkError::Network(format!("decode CreateAnnouncementResponse: {}", e))
-        })
+        serde_json::from_str(&resp.body)
+            .map_err(|e| SdkError::Network(format!("decode CreateAnnouncementResponse: {}", e)))
     }
 
     pub async fn publish(&self, id: i64) -> Result<(), SdkError> {

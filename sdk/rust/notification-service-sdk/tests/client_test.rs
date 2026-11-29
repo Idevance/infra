@@ -119,9 +119,10 @@ async fn publish_posts_to_publish_endpoint() {
     Mock::given(method("POST"))
         .and(path("/notification/announcements/1/publish"))
         .and(header("authorization", "Bearer test.jwt"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(
-            json!({ "id": 1, "status": "published", "user_count": 3 }),
-        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "id": 1, "status": "published", "user_count": 3 })),
+        )
         .mount(&server)
         .await;
     let client = bearer_client(&server, "test.jwt");
@@ -134,8 +135,9 @@ async fn revoke_posts_to_revoke_endpoint() {
     Mock::given(method("POST"))
         .and(path("/notification/announcements/7/revoke"))
         .and(header("authorization", "Bearer test.jwt"))
-        .respond_with(ResponseTemplate::new(200)
-            .set_body_json(json!({ "id": 7, "status": "revoked" })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "id": 7, "status": "revoked" })),
+        )
         .mount(&server)
         .await;
     let client = bearer_client(&server, "test.jwt");
@@ -175,5 +177,8 @@ async fn create_rejects_403_as_auth_error() {
         recipients: vec![],
     };
     let err = client.create_announcement(&req).await.unwrap_err();
-    assert!(matches!(err, digua_notification_sdk::SdkError::Auth { status: 403, .. }));
+    assert!(matches!(
+        err,
+        digua_notification_sdk::SdkError::Auth { status: 403, .. }
+    ));
 }

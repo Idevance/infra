@@ -322,7 +322,11 @@ impl Db {
 
     /// 管理员点查（租户限定）：按 id + TenantScope 过滤，本租户任意状态可见。
     /// CrossTenant 为平台运维通道（and_tenant no-op）。
-    pub async fn get_in_tenant(&self, id: i64, scope: &TenantScope) -> AppResult<Option<Announcement>> {
+    pub async fn get_in_tenant(
+        &self,
+        id: i64,
+        scope: &TenantScope,
+    ) -> AppResult<Option<Announcement>> {
         match &self.pool {
             #[cfg(feature = "mysql")]
             DbPool::Mysql(p) => {
@@ -332,7 +336,10 @@ impl Db {
                 );
                 qb.where_id(id);
                 qb.and_tenant(scope);
-                Ok(qb.build_query_as::<Announcement>().fetch_optional(p).await?)
+                Ok(qb
+                    .build_query_as::<Announcement>()
+                    .fetch_optional(p)
+                    .await?)
             }
             #[cfg(feature = "postgres")]
             DbPool::Postgres(p) => {
@@ -342,7 +349,10 @@ impl Db {
                 );
                 qb.where_id(id);
                 qb.and_tenant(scope);
-                Ok(qb.build_query_as::<Announcement>().fetch_optional(p).await?)
+                Ok(qb
+                    .build_query_as::<Announcement>()
+                    .fetch_optional(p)
+                    .await?)
             }
             other => Err(AppError::from(anyhow::anyhow!(
                 "notification-service: dialect {other:?} is not enabled for get_in_tenant"
@@ -534,7 +544,9 @@ impl Db {
             DialectKind::Postgres => SQL_PG,
             _ => SQL_MYSQL,
         };
-        Ok(db_execute!(&self.pool, sql, user_id, ann_id, user_id, tenant_id)?)
+        Ok(db_execute!(
+            &self.pool, sql, user_id, ann_id, user_id, tenant_id
+        )?)
     }
 
     /// 未读数数据库事实查询（Redis 缓存不可用时的回退）：

@@ -14,11 +14,7 @@ pub async fn handle_iam_user_created(
 ) -> Result<(), HandlerError> {
     // tenant_id 必须来自事件 envelope（IAM 发出时 with_tenant_id 写入），
     // 解析失败 → 丢弃事件（warn 记录），绝不以 DEFAULT 1 兜底落库。
-    let Some(tenant_id) = env
-        .tenant_id
-        .as_deref()
-        .and_then(|s| s.parse::<i64>().ok())
-    else {
+    let Some(tenant_id) = env.tenant_id.as_deref().and_then(|s| s.parse::<i64>().ok()) else {
         warn!(
             event_id = %env.event_id,
             user_id = %env.payload.user_id,
