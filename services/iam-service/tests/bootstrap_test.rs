@@ -1705,12 +1705,14 @@ async fn conn_alive(pool: &digua_common_db::DbPool, conn_id: u64) -> bool {
         panic!("mysql pool expected");
     };
     let mut conn = p.acquire().await.expect("acquire for processlist check");
-    let (n,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM information_schema.processlist WHERE id = ?")
-            .bind(conn_id)
-            .fetch_one(&mut *conn)
-            .await
-            .expect("processlist query");
+    // conn_id 内联（数值无注入面）：bind 版与服务器 bigint 比较在
+    // prepared 路径存在失配（恒 false）。
+    let (n,): (i64,) = sqlx::query_as(&format!(
+        "SELECT COUNT(*) FROM information_schema.processlist WHERE id = {conn_id}"
+    ))
+    .fetch_one(&mut *conn)
+    .await
+    .expect("processlist query");
     n > 0
 }
 
@@ -2497,8 +2499,12 @@ async fn r4_task_cancel_keeps_watchdog_armed() {
     );
 }
 
-/// R4 测试 C：业务 Future panic——watchdog 仍能完成数据库端终止，
-/// 事务/锁/连接状态与 task 取消路径一致。
+/// R4 测试 C（R5-03 修复）：业务 Future panic——**SLEEP 必须真正在
+/// MySQL 服务端执行后**才触发 panic（确定性同步：task 发出 SLEEP 后置
+/// sleep_started，主线程经**独立管理连接**轮询 processlist 直到观察到
+/// 该连接的 Command=Query 且 info 含 SLEEP——服务端可观察证据），再开
+/// panic gate 让 task 自我 panic。之后验证：watchdog 终态裁决、事务
+/// 回滚、行锁释放、连接消失、池干净。
 #[tokio::test]
 async fn r4_future_panic_keeps_watchdog_armed() {
     let ctx = setup().await;
@@ -2511,15 +2517,19 @@ async fn r4_future_panic_keeps_watchdog_armed() {
         .expect("claim");
 
     let conn_id_slot = std::sync::Arc::new(tokio::sync::Mutex::new(None::<u64>));
-    let state_slot: std::sync::Arc<
-        tokio::sync::Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicU8>>>,
-    > = std::sync::Arc::new(tokio::sync::Mutex::new(None));
+    let state_slot = std::sync::Arc::new(tokio::sync::Mutex::new(
+        None::<std::sync::Arc<std::sync::atomic::AtomicU8>>,
+    ));
+    let sleep_started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let panic_gate = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let slot = conn_id_slot.clone();
     let sslot = state_slot.clone();
+    let ss = sleep_started.clone();
+    let pg = panic_gate.clone();
     let pool2 = pool.clone();
     let handle2 = handle.clone();
     let task = tokio::spawn(async move {
-        let mut guard = BoundedTx::begin_with_deadline(&pool2, std::time::Duration::from_secs(3))
+        let mut guard = BoundedTx::begin_with_deadline(&pool2, std::time::Duration::from_secs(6))
             .await
             .expect("guard begin");
         executor::lock_and_verify_in_tx(&mut guard, &handle2)
@@ -2537,23 +2547,67 @@ async fn r4_future_panic_keeps_watchdog_armed() {
         .execute(tx_mysql(&mut guard))
         .await
         .expect("insert");
-        // 挂在长语句上（与 B 的 task-cancel 场景对齐：语句执行中被打断
-        // ——归还链 flush 卡在服务器长语句上，3s watchdog 的滞留事务
-        // 检测 → 独立管理通道 KILL 确定性终止）。
-        let sleep_fut =
-            sqlx::query_as::<_, (u64,)>("SELECT SLEEP(60)").fetch_one(tx_mysql(&mut guard));
-        tokio::pin!(sleep_fut);
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        panic!("boom: business future panics mid-tx");
+        // R5-03：SLEEP 真正执行——await 挂起即服务器正在跑长 SQL。
+        ss.store(true, Ordering::Release);
+        let _ = sqlx::query_as::<_, (u64,)>("SELECT SLEEP(60)")
+            .fetch_one(tx_mysql(&mut guard))
+            .await;
+        // 主线程确认服务端执行后会打开 panic gate。
+        while !pg.load(Ordering::Acquire) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("boom: business future panics mid-tx (after server-side SLEEP confirmed)");
     });
 
-    // 捕获 panic（tokio task panic → JoinError）。
+    // 1. 等 task 发出 SLEEP（客户端已挂起）。
+    while !sleep_started.load(Ordering::Acquire) {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let conn_id = conn_id_slot.lock().await.expect("conn id recorded");
+
+    // 2. 服务端可观察证据：管理连接轮询 processlist 直到该连接
+    //    Command=Query 且 info 含 SLEEP（确定性同步，非固定 sleep）。
+    let mgmt = iam_service::service::bootstrap::guard::mgmt_pool_for_test();
+    let mut server_confirmed = false;
+    for _ in 0..150 {
+        // conn_id 内联：bind 版 processlist 比较在 prepared 路径失配。
+        let row: Option<(String, String)> = sqlx::query_as(&format!(
+            "SELECT command, COALESCE(info, '') FROM information_schema.processlist WHERE id = {conn_id}"
+        ))
+        .fetch_optional(mgmt)
+        .await
+        .expect("processlist query");
+        if let Some((command, info)) = row {
+            // prepared 语句执行中 command="Execute"，文本协议为 "Query"。
+            if (command == "Execute" || command == "Query") && info.contains("SLEEP") {
+                server_confirmed = true;
+                break;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    if !server_confirmed {
+        let all: Vec<(u64, String, String)> =
+            sqlx::query_as("SELECT id, command, COALESCE(info, '') FROM information_schema.processlist ORDER BY id DESC LIMIT 10")
+                .fetch_all(mgmt)
+                .await
+                .expect("processlist dump");
+        eprintln!("DEBUG processlist dump (conn_id={conn_id}): {all:?}");
+    }
+    assert!(
+        server_confirmed,
+        "SELECT SLEEP(60) must be observed executing on the MySQL server before panic"
+    );
+
+    // 3. 服务端证据确认 → 注入 panic。
+    panic_gate.store(true, Ordering::Release);
     let join = task.await;
     assert!(join.is_err(), "task must have panicked");
-    let _conn_id = conn_id_slot.lock().await.expect("conn id recorded");
 
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    // 4. deadline（6s）+ 余量后验证。
+    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
 
+    // 5. 业务写入无残留（watchdog KILL 或归还链回滚——都是数据库端终止）。
     let (n,): (i64,) = db_fetch_one!(
         ctx.state.db,
         (i64,),
@@ -2561,6 +2615,7 @@ async fn r4_future_panic_keeps_watchdog_armed() {
     )
     .unwrap();
     assert_eq!(n, 0, "panicked tx must not commit");
+    // 6. 行锁释放。
     let mut verifier = pool.begin().await.unwrap();
     sqlx::query("SELECT id FROM iam_bootstrap_init_requests WHERE id = ? FOR UPDATE")
         .bind(rid)
@@ -2568,12 +2623,12 @@ async fn r4_future_panic_keeps_watchdog_armed() {
         .await
         .expect("row lock must be free after panic + watchdog window");
     verifier.rollback().await.unwrap();
-    // watchdog 终态观测（COMPLETED=归还链已回滚 NOOP；KILLED=滞留事务
-    // KILL；TERMINATION_UNKNOWN=终止未确认——前两者可接受）。
+    // 7. watchdog 终态 ∈ {COMPLETED（归还链已回滚 NOOP）, KILLED（滞留事务 KILL）}，
+    //    绝不 UNKNOWN。
     let mut final_state = 0u8;
     if let Some(st) = state_slot.lock().await.as_ref() {
         for _ in 0..20 {
-            final_state = st.load(std::sync::atomic::Ordering::Acquire);
+            final_state = st.load(Ordering::Acquire);
             if matches!(
                 final_state,
                 watchdog_state::COMPLETED
@@ -2585,14 +2640,20 @@ async fn r4_future_panic_keeps_watchdog_armed() {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
     }
-    eprintln!("DEBUG panic-scenario watchdog final_state={final_state}");
     assert!(
         matches!(
             final_state,
             watchdog_state::COMPLETED | watchdog_state::KILLED
         ),
-        "watchdog must reach a definitive non-unknown outcome, got {final_state}"
+        "watchdog must reach a definitive outcome, got {final_state}"
     );
+    // 8. 连接消失（KILL 直达服务器线程；FIN 传播缺陷环境下由 KILL 兜底）。
+    assert!(
+        wait_conn_gone(pool, conn_id, 16).await,
+        "panicked tx connection must be discarded from the pool"
+    );
+    // 9. innodb_trx 无残留 + 池变量基线。
+    assert_eq!(trx_count_for(pool, conn_id).await, 0);
     assert_eq!(open_trx_count(pool).await, 0);
 }
 
@@ -2885,5 +2946,288 @@ async fn r4_after_release_discards_drifted_connection() {
     // 连接已被池丢弃（pool_val=baseline）且事务已回滚；服务器端线程
     // 残留仅出现在本机 docker proxy 的 FIN 传播缺陷下（无行锁、30s 自动
     // 清理，生产/Linux 直连无此现象）——不做 processlist 硬断言。
+    assert_eq!(open_trx_count(pool).await, 0);
+}
+
+// ── R5-04：收尾阶段取消与竞态测试 ──────────────────────────────────────
+
+/// R5-04 测试 A：COMMIT 收尾阶段 task cancel——finish 已取得 COMMITTING
+/// （CAS 赢）、挂在收尾 gate 上时 task 被 cancel：Drop 必须
+/// CAS(COMMITTING → ABANDONED)（收尾中断），watchdog 保持武装并在
+/// deadline 后按滞留事务裁决（INSERT 事务 → KILL → KILLED）。验证：
+/// 事务未提交、写入无残留、锁释放、终态非 UNKNOWN、池干净。
+#[tokio::test]
+async fn r5_commit_phase_cancel_watchdog_supervises() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let rid = seed_selected_request(pool).await;
+    let owner = executor::instance_id();
+    let handle = executor::claim_execution(pool, rid, &owner)
+        .await
+        .unwrap()
+        .expect("claim");
+
+    let state_slot = std::sync::Arc::new(tokio::sync::Mutex::new(
+        None::<std::sync::Arc<std::sync::atomic::AtomicU8>>,
+    ));
+    let sslot = state_slot.clone();
+    let gate = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let gate2 = gate.clone();
+    let pool2 = pool.clone();
+    let handle2 = handle.clone();
+    let username = format!("r5-commit-cancel-{}", nanoid::nanoid!(6));
+    let username2 = username.clone();
+    let task = tokio::spawn(async move {
+        let mut guard = BoundedTx::begin_with_deadline(&pool2, std::time::Duration::from_secs(3))
+            .await
+            .expect("guard begin");
+        executor::lock_and_verify_in_tx(&mut guard, &handle2)
+            .await
+            .unwrap()
+            .expect("lock row");
+        *sslot.lock().await = Some(guard.state_handle_for_test());
+        guard.set_finish_gate_for_test(gate2.clone());
+        sqlx::query(
+            "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
+             VALUES (?, 1, ?, 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
+        )
+        .bind(format!("u{}", nanoid::nanoid!(12)))
+        .bind(&username2)
+        .execute(tx_mysql(&mut guard))
+        .await
+        .expect("insert");
+        // 进入 COMMITTING 后挂在 gate 上（COMMIT 未执行）→ cancel。
+        let _ = guard.commit().await;
+    });
+
+    // gate 关闭 → finish 已取得 COMMITTING 并阻塞在 restore 前。
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    task.abort();
+    let _ = task.await;
+
+    // deadline（3s）+ 余量：watchdog 从 ABANDONED(收尾中断) 裁决。
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+
+    // COMMIT 未达服务器（gate 一直关闭）→ 事务必须已回滚。
+    let (n,): (i64,) = db_fetch_one!(
+        ctx.state.db,
+        (i64,),
+        "SELECT COUNT(*) FROM iam_users WHERE username = ?",
+        &username
+    )
+    .unwrap();
+    assert_eq!(n, 0, "cancelled finish must not commit");
+    let mut verifier = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM iam_bootstrap_init_requests WHERE id = ? FOR UPDATE")
+        .bind(rid)
+        .fetch_one(tx_mysql(&mut verifier))
+        .await
+        .expect("row lock must be free");
+    verifier.rollback().await.unwrap();
+    // 终态裁决（KILLED：滞留事务 KILL；COMPLETED：归还链已回滚 NOOP）。
+    let mut final_state = 0u8;
+    if let Some(st) = state_slot.lock().await.as_ref() {
+        for _ in 0..20 {
+            final_state = st.load(Ordering::Acquire);
+            if matches!(
+                final_state,
+                watchdog_state::COMPLETED
+                    | watchdog_state::KILLED
+                    | watchdog_state::TERMINATION_UNKNOWN
+            ) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    }
+    assert!(
+        matches!(
+            final_state,
+            watchdog_state::COMPLETED | watchdog_state::KILLED
+        ),
+        "watchdog must reach a definitive outcome after finish-phase cancel, got {final_state}"
+    );
+    assert_eq!(open_trx_count(pool).await, 0);
+}
+
+/// R5-04 测试 B：ROLLBACK 收尾阶段 task cancel——与 A 对称：取得
+/// ROLLING_BACK 后 cancel，事务写入必须消失、watchdog 终态裁决正常。
+#[tokio::test]
+async fn r5_rollback_phase_cancel_watchdog_supervises() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+    let rid = seed_selected_request(pool).await;
+    let owner = executor::instance_id();
+    let handle = executor::claim_execution(pool, rid, &owner)
+        .await
+        .unwrap()
+        .expect("claim");
+
+    let state_slot = std::sync::Arc::new(tokio::sync::Mutex::new(
+        None::<std::sync::Arc<std::sync::atomic::AtomicU8>>,
+    ));
+    let sslot = state_slot.clone();
+    let gate = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let gate2 = gate.clone();
+    let pool2 = pool.clone();
+    let handle2 = handle.clone();
+    let task = tokio::spawn(async move {
+        let mut guard = BoundedTx::begin_with_deadline(&pool2, std::time::Duration::from_secs(3))
+            .await
+            .expect("guard begin");
+        executor::lock_and_verify_in_tx(&mut guard, &handle2)
+            .await
+            .unwrap()
+            .expect("lock row");
+        *sslot.lock().await = Some(guard.state_handle_for_test());
+        guard.set_finish_gate_for_test(gate2.clone());
+        sqlx::query(
+            "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
+             VALUES (?, 1, 'r5-rb-cancel', 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
+        )
+        .bind(format!("u{}", nanoid::nanoid!(12)))
+        .execute(tx_mysql(&mut guard))
+        .await
+        .expect("insert");
+        let err = sqlx::Error::Configuration("business failure".into());
+        let _ = guard.rollback_with::<()>(err).await;
+    });
+
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    task.abort();
+    let _ = task.await;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+
+    let (n,): (i64,) = db_fetch_one!(
+        ctx.state.db,
+        (i64,),
+        "SELECT COUNT(*) FROM iam_users WHERE username = 'r5-rb-cancel'"
+    )
+    .unwrap();
+    assert_eq!(n, 0, "cancelled rollback-phase tx must not commit");
+    let mut verifier = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM iam_bootstrap_init_requests WHERE id = ? FOR UPDATE")
+        .bind(rid)
+        .fetch_one(tx_mysql(&mut verifier))
+        .await
+        .expect("row lock must be free");
+    verifier.rollback().await.unwrap();
+    let mut final_state = 0u8;
+    if let Some(st) = state_slot.lock().await.as_ref() {
+        for _ in 0..20 {
+            final_state = st.load(Ordering::Acquire);
+            if matches!(
+                final_state,
+                watchdog_state::COMPLETED
+                    | watchdog_state::KILLED
+                    | watchdog_state::TERMINATION_UNKNOWN
+            ) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    }
+    assert!(
+        matches!(
+            final_state,
+            watchdog_state::COMPLETED | watchdog_state::KILLED
+        ),
+        "watchdog must reach a definitive outcome after rollback-phase cancel, got {final_state}"
+    );
+    assert_eq!(open_trx_count(pool).await, 0);
+}
+
+/// R5-04 测试 D：Drop 与 deadline 竞争——多轮迭代短 deadline 与不同
+/// drop 时机交错（watchdog 先观察 RUNNING / Drop 先行 / 两者同刻竞争），
+/// 每轮断言终态 ∈ {COMPLETED, KILLED} 且事务无残留（P1-02 循环 CAS 的
+/// 行为级验证：任何 interleaving 都不允许 watchdog 误退出留下 ABANDONED
+/// 存活事务）。
+#[tokio::test]
+async fn r5_drop_vs_deadline_race_all_interleavings() {
+    let ctx = setup().await;
+    let pool = &ctx.state.db;
+
+    // drop 延迟矩阵：0ms（deadline 前早 drop）/ 60ms（接近 deadline）/
+    // 120ms（deadline 之后 drop——RUNNING 期 watchdog 已夺权）。
+    for drop_delay_ms in [0u64, 60, 120] {
+        let deadline_ms = 100u64;
+        // 迭代内 gate 已 closed——直接 SQL 造 selected 记录。
+        let rid = seed_selected_direct(pool).await;
+        let owner = executor::instance_id();
+        let handle = executor::claim_execution(pool, rid, &owner)
+            .await
+            .unwrap()
+            .expect("claim");
+        let state_slot = std::sync::Arc::new(tokio::sync::Mutex::new(
+            None::<std::sync::Arc<std::sync::atomic::AtomicU8>>,
+        ));
+        let sslot = state_slot.clone();
+        let pool2 = pool.clone();
+        let handle2 = handle.clone();
+        let username = format!("r5-race-{}", nanoid::nanoid!(6));
+        let uname2 = username.clone();
+        let task = tokio::spawn(async move {
+            let mut guard = BoundedTx::begin_with_deadline(
+                &pool2,
+                std::time::Duration::from_millis(deadline_ms),
+            )
+            .await
+            .expect("guard begin");
+            executor::lock_and_verify_in_tx(&mut guard, &handle2)
+                .await
+                .unwrap()
+                .expect("lock row");
+            *sslot.lock().await = Some(guard.state_handle_for_test());
+            sqlx::query(
+                "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
+                 VALUES (?, 1, ?, 'x', 's', 'n', NULL, NULL, NULL, 'active', false, false, NOW(), NOW())",
+            )
+            .bind(format!("u{}", nanoid::nanoid!(12)))
+            .bind(&uname2)
+            .execute(tx_mysql(&mut guard))
+            .await
+            .expect("insert");
+            tokio::time::sleep(std::time::Duration::from_millis(drop_delay_ms)).await;
+            drop(guard);
+        });
+        let _ = task.await;
+
+        // 每轮：终态必达 COMPLETED/KILLED（不允许 watchdog 缺位导致
+        // ABANDONED 存活），事务回滚，锁释放。
+        let mut final_state = 0u8;
+        if let Some(st) = state_slot.lock().await.as_ref() {
+            for _ in 0..40 {
+                final_state = st.load(Ordering::Acquire);
+                if matches!(
+                    final_state,
+                    watchdog_state::COMPLETED
+                        | watchdog_state::KILLED
+                        | watchdog_state::TERMINATION_UNKNOWN
+                ) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+        assert!(
+            matches!(final_state, watchdog_state::COMPLETED | watchdog_state::KILLED),
+            "drop_delay={drop_delay_ms}ms: watchdog must resolve ABANDONED tx definitively, got {final_state}"
+        );
+        let (n,): (i64,) = db_fetch_one!(
+            ctx.state.db,
+            (i64,),
+            "SELECT COUNT(*) FROM iam_users WHERE username = ?",
+            &username
+        )
+        .unwrap();
+        assert_eq!(n, 0, "drop_delay={drop_delay_ms}ms: tx must be rolled back");
+        let mut verifier = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM iam_bootstrap_init_requests WHERE id = ? FOR UPDATE")
+            .bind(rid)
+            .fetch_one(tx_mysql(&mut verifier))
+            .await
+            .expect("drop_delay={drop_delay_ms}ms: row lock must be free");
+        verifier.rollback().await.unwrap();
+    }
     assert_eq!(open_trx_count(pool).await, 0);
 }

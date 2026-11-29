@@ -76,7 +76,7 @@
 //! 无独立终止通道、无 watchdog（`statement_timeout` 服务器强制）。
 //! 守卫对 PG 是直通（无状态仲裁竞争者，CAS 恒成功）。
 
-use std::sync::atomic::{AtomicI64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -135,6 +135,19 @@ const CONFIRM_ATTEMPTS: u32 = 3;
 /// 等待 watchdog 写终态的上限（防御性：正常远小于此）。
 #[cfg(feature = "mysql")]
 const WATCHDOG_FINAL_WAIT_MAX: Duration = Duration::from_secs(30);
+/// 收尾监督宽限（R5-01）：deadline 到达时若业务方已处于
+/// COMMITTING/ROLLING_BACK（数据库 COMMIT/ROLLBACK 尚未确认），watchdog
+/// 不直接 KILL（KILL 进行中的提交会制造结果未知），而是监督宽限——
+/// 期间读到 COMPLETED 即正常退出；宽限超时仍处收尾态 → CAS 夺权 →
+/// KILL（此时 COMMIT/ROLLBACK 已达服务器的可能性随时间趋高，事务行
+/// 消失则 NOOP；否则强制回滚 → KILLED）。正常收尾毫秒级，宽限撞满
+/// 意味着收尾已卡死。宽限期间取消/panic → Drop 置 ABANDONED →
+/// watchdog 立即裁决（ABANDONED 不受宽限保护）。
+#[cfg(feature = "mysql")]
+const FINISH_GRACE: Duration = Duration::from_secs(5);
+/// 宽限监督的轮询步长。
+#[cfg(feature = "mysql")]
+const FINISH_GRACE_POLL: Duration = Duration::from_millis(100);
 
 /// 初始化独立管理连接池（进程内幂等：首次调用生效；管理池连接到同一
 /// MySQL 实例，KILL / processlist / innodb_trx 均为实例级操作，与业务
@@ -216,9 +229,11 @@ pub struct BoundedTx<'a> {
     /// MySQL 连接 id（`SELECT CONNECTION_ID()`；watchdog 目标与自淘汰
     /// 目标）。PG 为 None。
     conn_id: Option<u64>,
-    /// watchdog 任务句柄。显式收尾赢得 CAS 后 abort（职责已解除）；
-    /// **Drop 不 abort**（R4-01）。
+    /// watchdog 任务句柄（R5-01 起**从不 abort**：监督覆盖整个事务
+    /// 生命周期，自然终止于终态确认/自身 KILL 完成）。保留仅为显式
+    /// 记录 detached 语义。
     #[cfg(feature = "mysql")]
+    #[allow(dead_code)]
     watchdog: Option<tokio::task::JoinHandle<()>>,
     /// 状态机（与 watchdog 共享）：仲裁终止权 + 终态。
     state: Arc<AtomicU8>,
@@ -227,6 +242,26 @@ pub struct BoundedTx<'a> {
     ctx_epoch: Arc<AtomicI64>,
     /// 测试注入：强制 restore 失败（验证"恢复失败禁止提交 + 连接淘汰"）。
     force_restore_fail: bool,
+    /// 收尾完成通知（R5-01）：业务方确认数据库事务结束后唤醒 watchdog
+    /// 提前退出（否则 watchdog 挂到 deadline 才读 COMPLETED 退出）。
+    #[cfg(feature = "mysql")]
+    finish_notify: Arc<tokio::sync::Notify>,
+    /// 测试注入：收尾 gate（None = 直通）。Some(gate) 时 finish 在取得
+    /// FINISHING 后、restore 前等待 gate 开启——用于在收尾阶段注入
+    /// task cancel / panic（R5-04）。
+    #[cfg(feature = "mysql")]
+    finish_gate: Option<Arc<AtomicBool>>,
+}
+
+impl BoundedTx<'_> {
+    /// 测试注入：收尾 gate（R5-04）。gate 关闭时 finish 在取得收尾权后
+    /// 阻塞（10ms 步进轮询，上限 60s 防死锁），验证收尾阶段取消/panic
+    /// 后 watchdog 仍监督。
+    #[doc(hidden)]
+    #[cfg(feature = "mysql")]
+    pub fn set_finish_gate_for_test(&mut self, gate: Arc<AtomicBool>) {
+        self.finish_gate = Some(gate);
+    }
 }
 
 impl<'a> BoundedTx<'a> {
@@ -246,6 +281,8 @@ impl<'a> BoundedTx<'a> {
         let state = Arc::new(AtomicU8::new(watchdog_state::RUNNING));
         let ctx_request_id = Arc::new(AtomicI64::new(0));
         let ctx_epoch = Arc::new(AtomicI64::new(0));
+        #[cfg(feature = "mysql")]
+        let finish_notify = Arc::new(tokio::sync::Notify::new());
 
         #[cfg(feature = "mysql")]
         let (conn_id, watchdog) = match pool {
@@ -282,6 +319,7 @@ impl<'a> BoundedTx<'a> {
                     ctx_request_id.clone(),
                     ctx_epoch.clone(),
                     deadline,
+                    finish_notify.clone(),
                 );
                 (Some(conn_id), Some(watchdog))
             }
@@ -302,6 +340,10 @@ impl<'a> BoundedTx<'a> {
             ctx_request_id,
             ctx_epoch,
             force_restore_fail: false,
+            #[cfg(feature = "mysql")]
+            finish_notify,
+            #[cfg(feature = "mysql")]
+            finish_gate: None,
         })
     }
 
@@ -373,7 +415,7 @@ impl<'a> BoundedTx<'a> {
         self.state.clone()
     }
 
-    /// 统一收尾（R4-01 仲裁协议）：
+    /// 统一收尾（R4-01 仲裁协议 + R5-01 收尾监督）：
     ///
     /// 1. `CAS(RUNNING → COMMITTING|ROLLING_BACK)`——**取得收尾权**；
     ///    失败 = watchdog 已取得终止权（TIMED_OUT）→ 禁止提交/回滚，
@@ -381,9 +423,15 @@ impl<'a> BoundedTx<'a> {
     ///    TERMINATION_UNKNOWN → 内部错误标记）。此分支 drop 事务句柄：
     ///    连接绝不走 restore+正常归还路径（未 restore 的会话变量会被池
     ///    `after_release` 守卫拦截丢弃）。
-    /// 2. 赢得收尾权 → abort watchdog（终止保障职责已解除，安全）→
-    ///    restore 会话变量（失败 → 禁止提交 + 管理通道淘汰连接）→
-    ///    COMMIT/ROLLBACK → COMPLETED。
+    /// 2. 赢得收尾权后 **watchdog 不被 abort**（R5-01/P1-01 修复）：CAS
+    ///    只代表获得收尾仲裁权，数据库事务尚未结束——restore / COMMIT /
+    ///    ROLLBACK 的任意 await 都可能被 cancel 或 panic，期间 watchdog
+    ///    必须继续监督（deadline 后进入收尾宽限裁决）。事务被数据库
+    ///    确认结束后 `CAS(FINISHING → COMPLETED)` 并 Notify 唤醒
+    ///    watchdog 正常退出。
+    /// 3. 取消/panic 落在收尾任意 await：Drop 检测 FINISHING →
+    ///    `CAS(FINISHING → ABANDONED)`（收尾中断，结果未知）→ watchdog
+    ///    deadline 后按滞留事务裁决（stale → KILL；已结束 → NOOP）。
     async fn finish(mut self, mode: Finish) -> Result<(), Error> {
         let want = match mode {
             Finish::Commit => watchdog_state::COMMITTING,
@@ -413,16 +461,24 @@ impl<'a> BoundedTx<'a> {
             };
         }
 
-        // 收尾权在手：watchdog 已无法介入（其 CAS 必败）——及时回收任务。
-        #[cfg(feature = "mysql")]
-        if let Some(h) = self.watchdog.take() {
-            h.abort();
-        }
-
         let mut tx = match self.tx.take() {
             Some(tx) => tx,
             None => return Err(tx_total_timeout("transaction already finished")),
         };
+
+        // 测试注入 gate（R5-04）：收尾权已取得、restore 未开始——阻塞点
+        // 供测试注入 cancel / panic（60s 上限防死锁）。
+        #[cfg(feature = "mysql")]
+        if let Some(gate) = &self.finish_gate {
+            let started = std::time::Instant::now();
+            while !gate.load(Ordering::Acquire) {
+                if started.elapsed() > Duration::from_secs(60) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+
         let restore_ok = if self.needs_restore() {
             self.restore(&mut tx).await.is_ok()
         } else {
@@ -441,6 +497,8 @@ impl<'a> BoundedTx<'a> {
                 },
                 Ordering::Release,
             );
+            #[cfg(feature = "mysql")]
+            self.finish_notify.notify_waiters();
             return Err(if evicted {
                 tx_total_timeout("session variable restore failed; connection evicted")
             } else {
@@ -451,6 +509,8 @@ impl<'a> BoundedTx<'a> {
             });
         }
 
+        // 数据库端 COMMIT/ROLLBACK 执行（watchdog 全程监督——本 await
+        // 被取消时 Drop 置 ABANDONED，deadline 后 watchdog 裁决）。
         let result = match mode {
             Finish::Commit => tx.commit().await,
             Finish::Rollback => {
@@ -462,8 +522,23 @@ impl<'a> BoundedTx<'a> {
                 Ok(())
             }
         };
-        self.state
-            .store(watchdog_state::COMPLETED, Ordering::Release);
+        // 事务已被数据库确认结束（commit Ok / rollback Ok）→ 收尾权持有
+        // 方写终态。CAS 失败仅可能发生在毫秒级竞态（宽限到期 watchdog
+        // 夺权恰撞上 commit 响应返回——commit 已提交但连接被 KILL 断开，
+        // 客户端收到本函数的终止错误而非 Ok；重试经幂等恢复裁决）。
+        let finished = self
+            .state
+            .compare_exchange(
+                want,
+                watchdog_state::COMPLETED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok();
+        if finished {
+            #[cfg(feature = "mysql")]
+            self.finish_notify.notify_waiters();
+        }
         result
     }
 
@@ -616,12 +691,39 @@ impl Drop for BoundedTx<'_> {
         // 显式收尾路径（finish 赢得 CAS）已 abort watchdog 并 take tx，
         // 此处无操作。
         if self.tx.take().is_some() {
-            let _ = self.state.compare_exchange(
-                watchdog_state::RUNNING,
-                watchdog_state::ABANDONED,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
+            // R5-01：收尾中断（COMMITTING/ROLLING_BACK 中被取消/panic）
+            // 同样进入 ABANDONED——收尾结果未知（restore 是否完成、
+            // COMMIT/ROLLBACK 是否已达服务器均不可知），watchdog deadline
+            // 后按滞留事务裁决（stale → KILL+KILLED；已结束 → NOOP）。
+            let from_running = self
+                .state
+                .compare_exchange(
+                    watchdog_state::RUNNING,
+                    watchdog_state::ABANDONED,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_ok();
+            let from_finishing = from_running
+                || self
+                    .state
+                    .compare_exchange(
+                        watchdog_state::COMMITTING,
+                        watchdog_state::ABANDONED,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    )
+                    .is_ok()
+                || self
+                    .state
+                    .compare_exchange(
+                        watchdog_state::ROLLING_BACK,
+                        watchdog_state::ABANDONED,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    )
+                    .is_ok();
+            let _ = from_finishing;
             tracing::warn!(
                 request_id = self.ctx_request_id.load(Ordering::Acquire),
                 epoch = self.ctx_epoch.load(Ordering::Acquire),
@@ -632,13 +734,22 @@ impl Drop for BoundedTx<'_> {
     }
 }
 
-/// spawn 总时长 watchdog（独立 Tokio task：生命周期不依赖业务 Future）。
+/// spawn 总时长 watchdog（独立 Tokio task：生命周期覆盖**整个事务**——
+/// R5-01 起业务收尾阶段同样受监督，watchdog 只在终态确认后退出，从不被
+/// abort）。
 ///
-/// deadline 后 `CAS(RUNNING|ABANDONED → TIMED_OUT)` 取得终止权：
-/// - CAS 失败 = 业务已收尾 → 直接退出（不 KILL）；
-/// - ABANDONED 目标先做滞留事务校验（防误杀复用连接，见模块 doc）；
-/// - 经独立管理通道 `KILL CONNECTION` + processlist/innodb_trx 双确认；
-///   KILL 失败/超时**不当成功**，无法确认 → TERMINATION_UNKNOWN。
+/// deadline 到达后的**循环状态决策**（R5-02/P1-02：CAS 失败必须重读状态
+/// 重新判断，绝不允许一次 load + 一次 CAS 失败就退出）：
+///
+/// | 当前状态 | watchdog 动作 |
+/// |---|---|
+/// | RUNNING / ABANDONED | CAS(cur → TIMED_OUT) 夺终止权 → 滞留校验 → KILL/NOOP；CAS 失败 → loop 重读（竞态窗口：Drop 恰把 RUNNING 翻成 ABANDONED） |
+/// | COMMITTING / ROLLING_BACK | 收尾监督宽限（FINISH_GRACE）：读到 COMPLETED → 退出；宽限超时仍收尾态 → CAS(cur → TIMED_OUT) → KILL（COMMIT/ROLLBACK 已达服务器则事务行消失 → NOOP）；CAS 失败 → loop |
+/// | COMPLETED / KILLED / TERMINATION_UNKNOWN | 终态退出（不 KILL） |
+/// | TIMED_OUT | 终止流程由唯一写者（本 watchdog）持有——防御性退出 |
+///
+/// 提前唤醒：业务方确认事务结束后 `Notify::notify_waiters()`（正常
+/// 毫秒级收尾不必等满 deadline）。
 #[cfg(feature = "mysql")]
 fn spawn_watchdog(
     mgmt: sqlx::MySqlPool,
@@ -647,28 +758,96 @@ fn spawn_watchdog(
     ctx_request_id: Arc<AtomicI64>,
     ctx_epoch: Arc<AtomicI64>,
     deadline: Duration,
+    finish_notify: Arc<tokio::sync::Notify>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        tokio::time::sleep(deadline).await;
-        // 仲裁：RUNNING / ABANDONED 均可被 watchdog 取得终止权。
-        let from_abandoned = state.load(Ordering::Acquire) == watchdog_state::ABANDONED;
-        let won = state
-            .compare_exchange(
-                if from_abandoned {
-                    watchdog_state::ABANDONED
-                } else {
-                    watchdog_state::RUNNING
-                },
-                watchdog_state::TIMED_OUT,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok();
-        if !won {
-            // 业务已收尾（COMMITTING / ROLLING_BACK / COMPLETED）：
-            // 终止保障职责已由业务方解除，watchdog 退出。
-            return;
+        // 等待 deadline（业务确认结束后 Notify 提前唤醒）。Notify 丢失
+        // 无害——deadline 是兜底（watchdog 只是晚退出，监督不缺失）。
+        let deadline_sleep = tokio::time::sleep(deadline);
+        tokio::pin!(deadline_sleep);
+        loop {
+            let notified = finish_notify.notified();
+            tokio::pin!(notified);
+            tokio::select! {
+                _ = &mut deadline_sleep => break,
+                _ = &mut notified => {
+                    let cur = state.load(Ordering::Acquire);
+                    if matches!(
+                        cur,
+                        watchdog_state::COMPLETED
+                            | watchdog_state::KILLED
+                            | watchdog_state::TERMINATION_UNKNOWN
+                    ) {
+                        return;
+                    }
+                }
+            }
         }
+
+        // deadline 决策循环（R5-02：CAS 失败重读重判，禁止单次退出）。
+        let from_abandoned = loop {
+            let cur = state.load(Ordering::Acquire);
+            match cur {
+                watchdog_state::COMPLETED
+                | watchdog_state::KILLED
+                | watchdog_state::TERMINATION_UNKNOWN => {
+                    // 事务已确认结束（业务提交/回滚成功，或此前 NOOP/KILL
+                    // 流程完成）——无终止职责。
+                    return;
+                }
+                watchdog_state::TIMED_OUT => {
+                    // 终止流程持有中（唯一写者为本 watchdog——防御分支）。
+                    return;
+                }
+                watchdog_state::COMMITTING | watchdog_state::ROLLING_BACK => {
+                    // 收尾监督宽限（R5-01）：不 KILL 进行中的 COMMIT/
+                    // ROLLBACK（会制造结果未知）——宽限内轮询 COMPLETED；
+                    // 超时仍收尾态 → 夺权 KILL（收尾已卡死；COMMIT 已达
+                    // 服务器的事务行消失 → NOOP 分支裁决）。
+                    let mut waited = Duration::ZERO;
+                    while waited < FINISH_GRACE {
+                        tokio::time::sleep(FINISH_GRACE_POLL).await;
+                        waited += FINISH_GRACE_POLL;
+                        match state.load(Ordering::Acquire) {
+                            watchdog_state::COMPLETED => return,
+                            watchdog_state::KILLED | watchdog_state::TERMINATION_UNKNOWN => return,
+                            watchdog_state::COMMITTING | watchdog_state::ROLLING_BACK => {}
+                            _ => break, // 状态已离开收尾态 → 主循环重读
+                        }
+                    }
+                    if state
+                        .compare_exchange(
+                            cur,
+                            watchdog_state::TIMED_OUT,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        )
+                        .is_ok()
+                    {
+                        break false; // 夺权成功（from FINISHING）
+                    }
+                    // CAS 失败（Drop 翻 ABANDONED / 业务转 COMPLETED）→
+                    // loop 重读重判。
+                }
+                watchdog_state::RUNNING | watchdog_state::ABANDONED => {
+                    if state
+                        .compare_exchange(
+                            cur,
+                            watchdog_state::TIMED_OUT,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        )
+                        .is_ok()
+                    {
+                        break cur == watchdog_state::ABANDONED; // 夺权成功
+                    }
+                    // CAS 失败（Drop 并发翻 ABANDONED / 业务取得收尾权）→
+                    // loop 重读重判（P1-02 修复点）。
+                }
+                _ => return, // 未知状态防御退出
+            }
+        };
+
         let ctx = (
             ctx_request_id.load(Ordering::Acquire),
             ctx_epoch.load(Ordering::Acquire),
@@ -678,18 +857,20 @@ fn spawn_watchdog(
             epoch = ctx.1,
             conn_id,
             deadline_secs = deadline.as_secs(),
+            from_abandoned,
             watchdog_state = "timed_out",
             "bootstrap watchdog taking termination authority"
         );
 
-        // ABANDONED：连接可能已归还/复用——滞留事务校验（防误杀）。
+        // ABANDONED / 收尾中断：连接可能已归还/复用或 COMMIT/ROLLBACK 已
+        // 达服务器——滞留事务校验（防误杀 + NOOP 裁决）。
         if from_abandoned && !has_stale_trx(&mgmt, conn_id).await {
             tracing::info!(
                 request_id = ctx.0,
                 epoch = ctx.1,
                 conn_id,
                 watchdog_state = "completed_noop",
-                "abandoned tx already rolled back on release; no kill needed"
+                "abandoned/finishing tx already settled on release; no kill needed"
             );
             state.store(watchdog_state::COMPLETED, Ordering::Release);
             return;
