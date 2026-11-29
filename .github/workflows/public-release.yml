@@ -1,6 +1,8 @@
-name: Release Preflight
+name: Public Release
 
 on:
+  pull_request:
+    branches: [main]
   push:
     tags:
       - 'v*'
@@ -9,19 +11,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-preflight-${{ github.ref }}
-  cancel-in-progress: false
+  group: public-release-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
-    name: Validate tagged release candidate (no publishing)
+    name: Validate release candidate (no publishing)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.ref }}
       - name: Validate release tag and main ancestry
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -69,10 +71,73 @@ jobs:
         run: pnpm run packages:build
       - name: Validate internal and public release plans (dry-run only)
         run: |
+          # 内网计划（release.toml 真相源）—— 只做计划校验，内网发布走发布机本地脚本。
           node packages/cli/bin/coder.js release sdk rust --dry-run
           node packages/cli/bin/coder.js release sdk npm --dry-run
           node packages/cli/bin/coder.js release images --dry-run
+          # 公网计划（显式 override，用户裁决：GitHub Actions 发公网）。
+          node packages/cli/bin/coder.js release sdk rust --registry crates.io --dry-run
+          node packages/cli/bin/coder.js release sdk npm --registry https://registry.npmjs.org/ --dry-run
           node packages/cli/bin/coder.js release images --dry-run --registry docker.io --repo validation-only
-      - name: Publish is intentionally disabled pending dual-registry CLI support
+
+  # ── 公网发布（仅 v* tag；内网发布不在 CI —— GitHub runner 不可达内网 Registry）──
+  publish-crates:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Publish Rust crates to crates.io
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: release-public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Publish crates and Rust SDKs to crates.io
+        env:
+          # crates.io 默认 registry 的标准凭据变量（不是 CARGO_REGISTRIES_* 别名形态）。
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES }}
+        run: node packages/cli/bin/coder.js release sdk rust --registry crates.io
+
+  publish-npm:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Publish TypeScript SDKs to npmjs.org
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: release-public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org/
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Publish npm packages to npmjs.org
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPMPUBLISHKEY }}
+        run: node packages/cli/bin/coder.js release sdk npm --registry https://registry.npmjs.org/
+
+  publish-docker:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Publish service images to Docker Hub
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: release-public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USER_NAME }}
+          password: ${{ secrets.DOCKER_KEY }}
+      - name: Publish versioned service images
+        env:
+          DOCKER_USER_NAME: ${{ secrets.DOCKER_USER_NAME }}
         run: |
-          echo "::notice::Preflight only. No registry credentials are used and no artifacts are published."
+          test -n "$DOCKER_USER_NAME"
+          # --no-pin：公网镜像绝不覆盖内网 .image.env 钉版；公网引用打印在本步日志留档。
+          node packages/cli/bin/coder.js release images --push --registry docker.io --repo "$DOCKER_USER_NAME" --no-pin

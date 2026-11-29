@@ -171,12 +171,26 @@ function cargoPublishArgs(pkgName, registry, dryRun) {
     throw new GuardError(
       'RUST_REGISTRY_UNSET',
       'publish target registry is not set — refusing to run cargo publish (would default to crates.io). ' +
-        'Set [sdk].rust_registry in release.toml (e.g. "kellnr").',
+        'Set [sdk].rust_registry in release.toml (e.g. "kellnr"), or pass --registry crates.io explicitly.',
     );
+  }
+  if (registry === 'crates.io') {
+    // 显式公网发布（用户裁决 2026-11-29：GitHub Actions 发公网）：crates.io 是
+    // cargo 的默认 registry，发布时**不得**带 --registry 参数（带别名参数反而
+    // 会按私有 registry 语义解析并失败），依赖改写也不写 registry 字段。
+    const args = ['publish', '-p', pkgName, '--no-verify', '--allow-dirty'];
+    if (dryRun) args.push('--dry-run');
+    return args;
   }
   const args = ['publish', '-p', pkgName, '--no-verify', '--allow-dirty', '--registry', registry];
   if (dryRun) args.push('--dry-run');
   return args;
+}
+
+// 依赖改写用的 registry 字段：crates.io 上的依赖写裸 version（带 registry =
+// "crates.io" 反而无效——crates.io 不是可命名的别名 registry）。
+function depRegistryFor(registry) {
+  return registry === 'crates.io' ? null : registry;
 }
 
 // 发布 Rust crates。targets: all | libs | sdks
@@ -193,9 +207,10 @@ function publishRust({
     throw new GuardError(
       'RUST_REGISTRY_UNSET',
       'publish target registry is not set — refusing to publish (implicit crates.io fallback is forbidden). ' +
-        'Set [sdk].rust_registry in release.toml (e.g. "kellnr").',
+        'Set [sdk].rust_registry in release.toml (e.g. "kellnr"), or pass --registry crates.io explicitly.',
     );
   }
+  const depRegistry = depRegistryFor(registry);
   const sequences = targets === 'libs' ? { libs: LIBS_ORDER }
     : targets === 'sdks' ? { sdks: SDKS_ORDER }
     : { libs: LIBS_ORDER, sdks: SDKS_ORDER };
@@ -219,7 +234,8 @@ function publishRust({
 
   const plan = dirs.map(({ dir, family }) => `${dir} (${family}) → ${pkgNames[dir]}@${crateVersions[dir]}`);
   if (dryRun) {
-    out.log(`[sdk:rust] dry-run plan (registry=${registry}):`);
+    const target = registry === 'crates.io' ? 'crates.io（公网默认 registry）' : registry;
+    out.log(`[sdk:rust] dry-run plan (registry=${target}):`);
     for (const line of plan) out.log(`  - ${line}`);
     return { published: [], skipped: [], plan, dryRun: true };
   }
@@ -241,7 +257,7 @@ function publishRust({
     for (const { dir, family, base } of dirs) {
       const tomlPath = path.join(root, base, dir, 'Cargo.toml');
       const before = nodeFs.readFileSync(tomlPath, 'utf-8');
-      const after = rewritePathDeps(before, { crateVersions, registry, pkgNames });
+      const after = rewritePathDeps(before, { crateVersions, registry: depRegistry, pkgNames });
       if (after !== before && !originals.has(tomlPath)) originals.set(tomlPath, before);
       if (after !== before) nodeFs.writeFileSync(tomlPath, after, 'utf-8');
 
@@ -385,6 +401,7 @@ module.exports = {
   assertOrderRespectsDeps,
   readCrateManifest,
   cargoPublishArgs,
+  depRegistryFor,
   publishRust,
   publishNpm,
   publishMaven,

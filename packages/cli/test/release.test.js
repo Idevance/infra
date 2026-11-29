@@ -198,6 +198,19 @@ test('cargoPublishArgs 拒绝空 registry（禁止隐式回退 crates.io）', ()
   assert.ok(dry.includes('--dry-run') && dry.includes('--registry'));
 });
 
+test('cargoPublishArgs 接受显式 crates.io（公网默认 registry，不带 --registry 参数）', () => {
+  const { depRegistryFor } = require('../lib/sdk-publish.js');
+  const args = cargoPublishArgs('digua_common_error', 'crates.io', false);
+  assert.ok(args.includes('publish') && args.includes('-p'));
+  assert.ok(!args.includes('--registry'), 'crates.io 是默认 registry，不得带 --registry 参数');
+  const dry = cargoPublishArgs('digua_common_error', 'crates.io', true);
+  assert.ok(dry.includes('--dry-run') && !dry.includes('--registry'));
+
+  // 依赖改写跟随目标：crates.io 上写裸 version，不带 registry 字段
+  assert.equal(depRegistryFor('crates.io'), null);
+  assert.equal(depRegistryFor('kellnr'), 'kellnr');
+});
+
 test('rewritePathDeps supports the default crates.io registry without a private registry alias', () => {
   const before = 'digua_common_error = { path = "../common-error" }';
   const after = rewritePathDeps(before, {
@@ -303,20 +316,32 @@ test('仓库根存在 Apache-2.0 LICENSE', () => {
 });
 
 // ── 发布 workflow 触发与 tag 校验 ───────────────────────────────────────────
-test('public-release workflow 支持 workflow_dispatch 指定已存在的 tag', () => {
+// 用户裁决（2026-11-29）：GitHub Actions 只发公网目标；内网只在发布机本地脚本发布。
+test('public-release workflow 只由 PR（仅校验）与 v* tag（校验+公网发布）触发', () => {
   const wf = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'public-release.yml'), 'utf8');
-  assert.match(wf, /^\s{2}workflow_dispatch:/m, '必须支持 workflow_dispatch');
-  assert.match(wf, /^\s{6}tag:/m, 'workflow_dispatch 必须有 tag 输入');
-  assert.match(wf, /required:\s*true/, 'tag 输入必须必填');
+  assert.match(wf, /^  pull_request:\n    branches: \[main\]/m, 'PR 触发用于 release 计划校验');
+  assert.match(wf, /^  push:\n    tags:\n      - 'v\*'/m, 'tag 触发是唯一发布入口');
+  assert.ok(!/workflow_dispatch/.test(wf), 'tag-only 裁决后不得保留手动 dispatch 入口');
 });
 
-test('public-release 的手动补发仍校验 tag 属于 main，且发布 job 不在 PR 上运行', () => {
+test('public-release 的 tag 校验与公网发布 job 边界', () => {
   const wf = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'public-release.yml'), 'utf8');
   assert.match(wf, /\^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$/, '必须校验 vMAJOR.MINOR.PATCH 格式');
   assert.match(wf, /git merge-base --is-ancestor/, '必须校验 tag 的 commit 可从 main 到达');
-  assert.match(wf, /inputs\.tag/, 'dispatch 路径必须读取手动输入的 tag');
-  const jobGuards = wf.match(/^\s{2}publish-[a-z]+:\n\s{4}if: github\.event_name != 'pull_request'/gm) || [];
-  assert.equal(jobGuards.length, 3, '三个发布 job 都必须排除 pull_request 事件');
+  assert.match(wf, /CARGO_REGISTRY_TOKEN:\s*\$\{\{ secrets\.CRATES \}\}/, 'crates.io 凭据走 CARGO_REGISTRY_TOKEN + Secrets');
+  assert.match(wf, /NODE_AUTH_TOKEN:\s*\$\{\{ secrets\.NPMPUBLISHKEY \}\}/, 'npm 凭据走 NODE_AUTH_TOKEN + Secrets');
+  assert.match(wf, /password:\s*\$\{\{ secrets\.DOCKER_KEY \}\}/, 'Docker Hub 凭据走 Secrets');
+  assert.match(wf, /environment: release-public/, '发布 job 必须挂在 release-public Environment 下');
+  // 三个发布 job：只在 tag 事件运行（PR 永不发布）
+  const jobGuards = wf.match(/^ {4}if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/gm) || [];
+  assert.equal(jobGuards.length, 3, '三个发布 job 都必须限定 v* tag 事件');
+  // 公网发布必须显式 override + 不碰内网钉版
+  assert.match(wf, /release sdk rust --registry crates\.io/, 'Rust 公网发布必须显式 --registry crates.io');
+  assert.match(wf, /release sdk npm --registry https:\/\/registry\.npmjs\.org\//, 'npm 公网发布必须显式 URL');
+  assert.match(wf, /--no-pin/, '公网镜像发布必须 --no-pin（不得覆盖内网 .image.env）');
+  // 发布 job 段不得依赖内网目标（release.toml 的内网目标只允许出现在 dry-run 校验段）
+  const publishSection = wf.slice(wf.indexOf('  publish-crates:'));
+  assert.ok(!publishSection.includes('release.toml'), '发布 job 不得依赖内网 release.toml 目标');
 });
 
 
