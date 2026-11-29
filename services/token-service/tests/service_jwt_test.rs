@@ -229,11 +229,11 @@ async fn service_jwt_rejects_disabled_and_expired_tokens() {
     }
 }
 
-/// 启动 seed：env 未配置时用内置 dev 默认值灌入表。
+/// 启动 seed：SERVICE_BOOTSTRAP_FILE 未配置时用内置 dev 默认值灌入表。
 #[tokio::test]
 async fn seed_defaults_falls_back_to_built_in_dev_tokens() {
     let pool = crate::common::spawn_mysql().await;
-    let inserted = token_service::models::bootstrap_token::seed_defaults(&pool, "", "").await;
+    let inserted = token_service::models::bootstrap_token::seed_bootstrap_tokens(&pool).await;
     assert!(
         inserted.expect("seed") > 0,
         "should insert built-in defaults"
@@ -284,13 +284,13 @@ async fn seed_defaults_is_idempotent_and_does_not_overwrite_existing_owner() {
     .expect("insert pre-existing row");
 
     // 第一次 seed：只补插缺失的 owner
-    let first = token_service::models::bootstrap_token::seed_defaults(&pool, "", "")
+    let first = token_service::models::bootstrap_token::seed_bootstrap_tokens(&pool)
         .await
         .expect("seed first");
     assert!(first > 0);
 
     // 第二次 seed：全部 owner 都已存在 → 0 插入（幂等）
-    let second = token_service::models::bootstrap_token::seed_defaults(&pool, "", "")
+    let second = token_service::models::bootstrap_token::seed_bootstrap_tokens(&pool)
         .await
         .expect("seed second");
     assert_eq!(second, 0);
@@ -306,17 +306,20 @@ async fn seed_defaults_is_idempotent_and_does_not_overwrite_existing_owner() {
     assert_eq!(row.map(|(t,)| t).as_deref(), Some("rotated-token"));
 }
 
-/// env 提供的 token 优先于内置默认值。
+/// 显式 pairs（JSON 文件解析产物）按声明写入，优先于内置默认值。
 #[tokio::test]
-async fn seed_defaults_prefers_env_pairs() {
+async fn seed_pairs_write_declared_identities() {
+    use std::borrow::Cow;
     let pool = crate::common::spawn_mysql().await;
-    let inserted = token_service::models::bootstrap_token::seed_defaults(
+    let inserted = token_service::models::bootstrap_token::seed_pairs(
         &pool,
-        "env-token-a,env-token-b",
-        "svc-a,svc-b",
+        vec![
+            (Cow::Borrowed("svc-a"), Cow::Borrowed("env-token-a")),
+            (Cow::Borrowed("svc-b"), Cow::Borrowed("env-token-b")),
+        ],
     )
     .await
-    .expect("seed from env");
+    .expect("seed from pairs");
     assert_eq!(inserted, 2);
 
     let rows: Vec<(String, String)> = digua_common_db::db_fetch_all!(
@@ -332,24 +335,4 @@ async fn seed_defaults_prefers_env_pairs() {
             ("svc-b".to_string(), "env-token-b".to_string()),
         ]
     );
-}
-
-/// fail-closed：配了 tokens 但 owners 缺失 / 长度不等 → seed 报错，
-/// 且**不写入任何行**（绝不能静默回退到内置 dev token）。
-#[tokio::test]
-async fn seed_defaults_rejects_misconfigured_env_without_writing() {
-    let pool = crate::common::spawn_mysql().await;
-    let res =
-        token_service::models::bootstrap_token::seed_defaults(&pool, "tok-a,tok-b,tok-c", "svc-a")
-            .await;
-    assert!(res.is_err(), "mismatched env must be rejected");
-
-    // 表里一行都不能有
-    let count: i64 = digua_common_db::db_fetch_scalar!(
-        &pool,
-        i64,
-        "SELECT COUNT(*) FROM token_bootstrap_tokens"
-    )
-    .expect("count");
-    assert_eq!(count, 0, "must not write anything on config error");
 }
