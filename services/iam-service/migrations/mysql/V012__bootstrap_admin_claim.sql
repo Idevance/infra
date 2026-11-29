@@ -7,6 +7,11 @@
 --   2. 首管理员唯一性：单行单值 + 唯一索引——整个 Bootstrap 只绑定
 --      一个首管理员。
 --
+-- 部分执行恢复（FIX-R1）：ADD COLUMN / CREATE UNIQUE INDEX 双方言均
+-- 不可重入（MySQL 8.0 无 IF NOT EXISTS），由 db.rs::apply_v012 按数据
+-- 字典（information_schema.COLUMNS / STATISTICS）逐对象探测、缺失才
+-- 执行；全部结构正确后哨兵表落地，不允许仅凭列存在视为迁移完成。
+--
 -- ⚠️ 迁移执行器先按 ASCII 分号切分、再剥离 -- 注释行，注释里不能出现分号。
 
 ALTER TABLE iam_bootstrap_init_requests

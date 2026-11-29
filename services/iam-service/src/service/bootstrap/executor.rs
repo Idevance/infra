@@ -127,7 +127,6 @@ pub async fn mark_step_failed(
     )?;
     Ok(n)
 }
-
 /// 全部步骤完成 → 总状态 completed（唯一完成入口；调用方必须先用
 /// `StepsState::all_completed()` 证实全部完成）。
 pub async fn mark_completed(

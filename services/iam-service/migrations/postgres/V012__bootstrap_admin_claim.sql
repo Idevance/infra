@@ -2,6 +2,10 @@
 --
 -- 与 mysql/V012 语义对齐；NULL 不参与 PG 唯一索引（未认领的多行共存）。
 --
+-- 部分执行恢复（FIX-R1）：由 db.rs::apply_v012 按数据字典（information_
+-- schema.columns / pg_indexes）逐对象探测、缺失才执行；全部结构正确后
+-- 哨兵表落地，不允许仅凭列存在视为迁移完成。
+--
 -- ⚠️ 迁移执行器先按 ASCII 分号切分、再剥离 -- 注释行，注释里不能出现分号；
 --   禁止 dollar-quote / DO 块 / CREATE FUNCTION / CREATE TRIGGER。
 

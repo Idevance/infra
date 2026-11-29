@@ -15,6 +15,9 @@
 //! 幂等键 = (owner, audience) 主键：重试 / 恢复不产生重复 Grant；已存在
 //! 但被人工禁用的行**不覆盖**，作为 conflict 上报（fail-closed，与
 //! `ensure_system_grants` "只补缺失行、不复活显式撤销授权" 语义一致）。
+//! ensure-grants 的 Check/Insert/Verify 在**单个普通事务**内完成：
+//! 任意一条失败整体回滚，不出现"第一条插入成功、第二条失败"的部分状态
+//!（conflict 是正常业务结果，不触发回滚）。
 
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
@@ -159,8 +162,16 @@ pub async fn handle_ensure_grants(
     let mut ensured = Vec::with_capacity(grant::SYSTEM_GRANTS.len());
     let mut conflicts = Vec::new();
 
+    // P2-01：整个 SYSTEM_GRANTS 集合的 Check/Insert/Verify 在同一普通事务
+    // 内完成——任意一条检查或写入失败整体回滚，不留部分成功的数据。
+    // conflict（已存在但 disabled，不复活）是正常业务结果，不触发回滚。
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
     for (owner, audience) in grant::SYSTEM_GRANTS {
-        let existing = grant::find_by_owner_and_audience(pool, owner, audience)
+        let existing = grant::find_by_owner_and_audience_in_tx(&mut tx, owner, audience)
             .await
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         match existing {
@@ -178,11 +189,12 @@ pub async fn handle_ensure_grants(
                 conflicts.push(g);
             }
             None => {
-                // 幂等补插（主键唯一约束兜底并发竞态，system_managed=TRUE）。
-                grant::provision_system_grant(pool, owner, audience)
+                // 幂等补插（主键唯一约束兜底并发竞态，system_managed=TRUE）；
+                // 事务内 Verify：读回刚写入的行再上报 ensured。
+                grant::provision_system_grant_tx(&mut tx, owner, audience)
                     .await
                     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                let row = grant::find_by_owner_and_audience(pool, owner, audience)
+                let row = grant::find_by_owner_and_audience_in_tx(&mut tx, owner, audience)
                     .await
                     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
                 let mut g = grant_state(row);
@@ -192,6 +204,12 @@ pub async fn handle_ensure_grants(
             }
         }
     }
+
+    // 全部 Grant 检查/写入语句执行成功才提交；COMMIT 结果不明确时（连接
+    // 中断等）不假定成败——下一次调用走同样的 Check-first 逻辑核实。
+    tx.commit()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(EnsureGrantsResponse { ensured, conflicts }))
 }

@@ -531,3 +531,100 @@ async fn pg_recovery_confirms_remote_steps_via_check() {
         assert_eq!(resp.status, "completed");
     });
 }
+
+/// P2-02（PG）：failed 状态持久化失败必须显式暴露（不能静默吞掉）。
+#[tokio::test]
+async fn pg_failed_state_persist_failure_is_surfaced_as_internal() {
+    pg_case!(
+        "pg_failed_state_persist_failure_is_surfaced_as_internal",
+        pool,
+        {
+            use iam_service::service::bootstrap::{executor, persist_step_failure};
+
+            let rid = executor::create_request(pool)
+                .await
+                .expect("create request");
+
+            // 注入：init requests 表改名 → mark_step_failed 的 UPDATE 必失败。
+            db_execute!(
+                pool,
+                "ALTER TABLE iam_bootstrap_init_requests RENAME TO iam_bootstrap_init_requests_inject"
+            )
+            .expect("rename table (inject persist failure)");
+            let err = persist_step_failure(
+                pool,
+                rid,
+                "default_tenant",
+                &serde_json::json!({}),
+                "step_conflict",
+                iam_service::error::IamError::BootstrapStepFailed(
+                    "step default_tenant failed".into(),
+                ),
+            )
+            .await;
+            db_execute!(
+                pool,
+                "ALTER TABLE iam_bootstrap_init_requests_inject RENAME TO iam_bootstrap_init_requests"
+            )
+            .expect("restore table name");
+
+            match err {
+                iam_service::error::IamError::Internal(msg) => {
+                    assert!(
+                        msg.contains("failed-state persist failed"),
+                        "must surface persist failure, got: {msg}"
+                    );
+                    assert!(
+                        msg.contains(&rid.to_string()),
+                        "must carry request id: {msg}"
+                    );
+                }
+                other => panic!("expected Internal, got {other:?}"),
+            }
+
+            // 正常路径：持久化成功 → 原业务错误透传 + 总状态落 failed。
+            let err = persist_step_failure(
+                pool,
+                rid,
+                "default_tenant",
+                &serde_json::json!({"steps": "injected"}),
+                "step_conflict",
+                iam_service::error::IamError::BootstrapStepFailed(
+                    "step default_tenant failed".into(),
+                ),
+            )
+            .await;
+            assert!(
+                matches!(err, iam_service::error::IamError::BootstrapStepFailed(_)),
+                "business error must pass through when persist succeeds, got {err:?}"
+            );
+            let (status,): (String,) = db_fetch_one!(
+                pool,
+                (String,),
+                "SELECT status FROM iam_bootstrap_init_requests WHERE id = ?",
+                rid
+            )
+            .expect("fetch status");
+            assert_eq!(status, "failed");
+
+            // 0 行路径：目标记录不存在 → Internal（不假定持久化成功）。
+            let err = persist_step_failure(
+                pool,
+                999_999,
+                "default_tenant",
+                &serde_json::json!({}),
+                "x",
+                iam_service::error::IamError::BootstrapStepFailed(
+                    "step default_tenant failed".into(),
+                ),
+            )
+            .await;
+            match err {
+                iam_service::error::IamError::Internal(msg) => {
+                    assert!(msg.contains("affected 0 rows"), "msg: {msg}");
+                }
+                other => panic!("expected Internal for 0-row update, got {other:?}"),
+            }
+        }
+    );
+}

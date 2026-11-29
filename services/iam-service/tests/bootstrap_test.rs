@@ -743,3 +743,93 @@ async fn different_username_recovery_conflicts() {
     .unwrap();
     assert_eq!(users, 0, "impostor must not be created");
 }
+
+// ── P2-02：failed 状态持久化错误不得静默忽略 ─────────────────────────────
+
+use iam_service::service::bootstrap::{executor, persist_step_failure};
+
+/// 持久化失败（表不可写）→ Internal 且带 request_id 定位，绝不伪装成
+/// 原业务错误；持久化成功 → 原业务错误透传 + DB 落 failed；0 行命中
+/// → Internal（不允许 0 行更新时假定状态已持久化）。
+#[tokio::test]
+async fn failed_state_persist_failure_is_surfaced_as_internal() {
+    let mysql_h = common::spawn_mysql().await;
+    let p = &mysql_h.pool;
+    let pool = digua_common_db::DbPool::from(mysql_h.pool.clone());
+
+    let rid = executor::create_request(&pool)
+        .await
+        .expect("create request");
+
+    // 注入：init requests 表改名 → mark_step_failed 的 UPDATE 必失败。
+    sqlx::query("RENAME TABLE iam_bootstrap_init_requests TO iam_bootstrap_init_requests_inject")
+        .execute(p)
+        .await
+        .expect("rename table (inject persist failure)");
+    let err = persist_step_failure(
+        &pool,
+        rid,
+        "default_tenant",
+        &json!({}),
+        "step_conflict",
+        iam_service::error::IamError::BootstrapStepFailed("step default_tenant failed".into()),
+    )
+    .await;
+    sqlx::query("RENAME TABLE iam_bootstrap_init_requests_inject TO iam_bootstrap_init_requests")
+        .execute(p)
+        .await
+        .expect("restore table name");
+
+    match err {
+        iam_service::error::IamError::Internal(msg) => {
+            assert!(
+                msg.contains("failed-state persist failed"),
+                "must surface persist failure, got: {msg}"
+            );
+            assert!(
+                msg.contains(&rid.to_string()),
+                "must carry request id: {msg}"
+            );
+        }
+        other => panic!("expected Internal, got {other:?}"),
+    }
+
+    // 正常路径：持久化成功 → 原业务错误透传 + 总状态落 failed。
+    let err = persist_step_failure(
+        &pool,
+        rid,
+        "default_tenant",
+        &json!({"steps": "injected"}),
+        "step_conflict",
+        iam_service::error::IamError::BootstrapStepFailed("step default_tenant failed".into()),
+    )
+    .await;
+    assert!(
+        matches!(err, iam_service::error::IamError::BootstrapStepFailed(_)),
+        "business error must pass through when persist succeeds, got {err:?}"
+    );
+    let (status,): (String,) =
+        sqlx::query_as("SELECT status FROM iam_bootstrap_init_requests WHERE id = ?")
+            .bind(rid)
+            .fetch_one(p)
+            .await
+            .expect("fetch status");
+    assert_eq!(status, "failed");
+
+    // 0 行路径：目标记录不存在 → Internal（不假定持久化成功）。
+    let err = persist_step_failure(
+        &pool,
+        999_999,
+        "default_tenant",
+        &json!({}),
+        "x",
+        iam_service::error::IamError::BootstrapStepFailed("step default_tenant failed".into()),
+    )
+    .await;
+    match err {
+        iam_service::error::IamError::Internal(msg) => {
+            assert!(msg.contains("affected 0 rows"), "msg: {msg}");
+        }
+        other => panic!("expected Internal for 0-row update, got {other:?}"),
+    }
+}

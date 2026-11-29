@@ -389,6 +389,52 @@ pub async fn delete_grant(pool: &DbPool, owner: &str, audience: &str) -> Result<
 // 把先查后改的 TOCTOU 窗口交给行锁闭合；system_managed 保护仍由
 // 条件 UPDATE / DELETE 在 SQL 内原子兜底。
 
+/// 事务内按主体+audience 读 grant 行（不加锁）。
+///
+/// Bootstrap ensure-grants 的批量 Check 用：整个 SYSTEM_GRANTS 集合的
+/// Check/Insert/Verify 在同一事务内完成（P2-01 原子性），读取无需
+/// `FOR UPDATE`——缺失行锁不住、已有行只读不写，唯一约束兜底即可。
+pub async fn find_by_owner_and_audience_in_tx(
+    tx: &mut Transaction<'_>,
+    owner: &str,
+    audience: &str,
+) -> Result<Option<ServiceJwtGrantRow>, sqlx::Error> {
+    let row: Option<ServiceJwtGrantRow> = db_tx_fetch_optional!(
+        tx,
+        ServiceJwtGrantRow,
+        "SELECT owner, audience, status, system_managed, created_at, updated_at \
+         FROM token_service_jwt_grants WHERE owner = ? AND audience = ?",
+        owner,
+        audience
+    )?;
+    Ok(row)
+}
+
+/// 事务内幂等补插**单个** code-owned 系统 Grant（`system_managed = TRUE`）。
+///
+/// 与池级 [`provision_system_grant`] 同语义的事务内版本：只补缺失行，
+/// 唯一约束判负（并发窗口）视为已完成。事务上下文见
+/// [`find_by_owner_and_audience_in_tx`]。
+pub async fn provision_system_grant_tx(
+    tx: &mut Transaction<'_>,
+    owner: &str,
+    audience: &str,
+) -> Result<u64, sqlx::Error> {
+    let res = db_tx_execute!(
+        tx,
+        "INSERT INTO token_service_jwt_grants (owner, audience, status, system_managed) \
+         VALUES (?, ?, 'active', TRUE)",
+        owner,
+        audience
+    );
+    match res {
+        Ok(_) => Ok(1),
+        // 并发竞态：唯一约束判负的副本视为已完成。
+        Err(ref e) if is_duplicate_key(e) => Ok(0),
+        Err(e) => Err(e),
+    }
+}
+
 /// 事务内按主体+audience 取单行，`FOR UPDATE` 行锁至事务结束。
 /// 供 set_status / delete 在变更前锁定目标行并读取 before 状态。
 pub async fn find_by_owner_and_audience_for_update(

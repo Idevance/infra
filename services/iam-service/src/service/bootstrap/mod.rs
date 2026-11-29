@@ -236,15 +236,19 @@ impl BootstrapService {
                 Err(failure) => {
                     let (summary, err) = map_failure(key, &failure);
                     steps.set_failed(key, summary);
-                    let _ = executor::mark_step_failed(
+                    // P2-02：failed 状态持久化错误不得静默忽略——持久化
+                    // 成功才返回原业务错误；持久化失败（或未命中恰一行）
+                    // 记 error 日志并返回反映持久化失败的内部错误，绝不
+                    // 伪装成普通业务失败。
+                    return Err(persist_step_failure(
                         &self.state.db,
                         request_id,
+                        key,
                         &steps.to_value(),
                         summary,
-                        Utc::now(),
+                        err,
                     )
-                    .await;
-                    return Err(err);
+                    .await);
                 }
             }
         }
@@ -255,9 +259,20 @@ impl BootstrapService {
             ));
         }
         // 唯一完成入口：全部 Step 完成 → 总状态 completed（此后 404）。
-        executor::mark_completed(&self.state.db, request_id, &steps.to_value(), Utc::now())
+        let n = executor::mark_completed(&self.state.db, request_id, &steps.to_value(), Utc::now())
             .await
             .map_err(db_err)?;
+        // P2-02：完成标记也必须恰命中一行，0 行 = 完成状态未持久化。
+        if n != 1 {
+            tracing::error!(
+                request_id,
+                rows = n,
+                "bootstrap completion persist touched unexpected row count"
+            );
+            return Err(IamError::Internal(format!(
+                "bootstrap completion persist affected {n} rows (request {request_id})"
+            )));
+        }
 
         let admin_username = self.admin_username_for_response(creds, request_id).await;
         Ok(BootstrapResponse {
@@ -268,9 +283,26 @@ impl BootstrapService {
     }
 
     async fn persist(&self, request_id: i64, steps: &StepsState) -> Result<(), IamError> {
-        executor::persist_step_progress(&self.state.db, request_id, &steps.to_value(), Utc::now())
-            .await
-            .map_err(|e| map_db_err("step persist", e))?;
+        let n = executor::persist_step_progress(
+            &self.state.db,
+            request_id,
+            &steps.to_value(),
+            Utc::now(),
+        )
+        .await
+        .map_err(|e| map_db_err("step persist", e))?;
+        // P2-02：应更新恰一行（活动记录按 id 命中）；0 行说明记录不存在
+        // 或状态前置条件不满足——绝不允许在未持久化时假定已持久化。
+        if n != 1 {
+            tracing::error!(
+                request_id,
+                rows = n,
+                "bootstrap step persist touched unexpected row count"
+            );
+            return Err(IamError::Internal(format!(
+                "bootstrap step persist affected {n} rows (request {request_id})"
+            )));
+        }
         Ok(())
     }
 
@@ -350,6 +382,49 @@ impl BootstrapService {
 fn unknown_step(key: &str) -> &'static str {
     tracing::error!(step = %key, "bootstrap unknown step key");
     "unknown step"
+}
+
+/// 持久化步骤失败状态并返回应向上抛出的错误（P2-02）。
+///
+/// - 持久化成功（恰 1 行）→ 返回原业务错误 [`IamError`]；
+/// - 持久化失败（DB 错误 / 未命中恰 1 行）→ 记 error 日志（request_id、
+///   step key、持久化错误；不含凭据），返回反映**状态持久化失败**的
+///   内部错误——绝不静默吞掉、也不伪装成普通业务失败。
+///
+/// 独立成函数以便故障注入测试直接驱动（RENAME 表 → 断言内部错误）。
+pub async fn persist_step_failure(
+    pool: &digua_common_db::DbPool,
+    request_id: i64,
+    step_key: &str,
+    steps_value: &serde_json::Value,
+    summary: &str,
+    business_err: IamError,
+) -> IamError {
+    match executor::mark_step_failed(pool, request_id, steps_value, summary, Utc::now()).await {
+        Ok(1) => business_err,
+        Ok(n) => {
+            tracing::error!(
+                request_id,
+                step = %step_key,
+                rows = n,
+                "bootstrap failed-state persist touched unexpected row count"
+            );
+            IamError::Internal(format!(
+                "bootstrap failed-state persist affected {n} rows (request {request_id}, step {step_key})"
+            ))
+        }
+        Err(e) => {
+            tracing::error!(
+                request_id,
+                step = %step_key,
+                persist_error = %e,
+                "bootstrap failed-state persist failed; surfacing persist error"
+            );
+            IamError::Internal(format!(
+                "bootstrap failed-state persist failed (request {request_id}, step {step_key}): {e}"
+            ))
+        }
+    }
 }
 
 fn step_status_str(s: &steps::StepStatus) -> &'static str {
