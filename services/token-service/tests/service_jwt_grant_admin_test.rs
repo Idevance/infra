@@ -1225,7 +1225,10 @@ async fn two_entries_share_business_state() {
 #[tokio::test]
 async fn issuance_fails_closed_when_db_unavailable() {
     // 连接到必然失败的地址（lazy pool）：签发路径上的 DB 查询都会报错。
+    // 显式收紧 acquire_timeout：CI runner 上连 127.0.0.1:1 是挂起到超时而
+    // 非立即拒绝，sqlx 默认 30s 会让本用例空等（实测 58s = 2 次查询 × 30s）。
     let bad = sqlx::mysql::MySqlPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_secs(1))
         .connect_lazy("mysql://127.0.0.1:1/none")
         .expect("lazy pool");
     let pool = token_service::db::DbPool::from(bad);
@@ -1859,7 +1862,10 @@ async fn concurrent_http_creates_race_insert_after_both_preflights() {
 
 #[tokio::test]
 async fn admin_ops_fail_closed_when_db_unavailable() {
+    // 同 issuance_fails_closed_when_db_unavailable：收紧 acquire_timeout
+    //（本用例循环 3 个请求，默认 30s 时空等 87s）。
     let bad = sqlx::mysql::MySqlPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_secs(1))
         .connect_lazy("mysql://127.0.0.1:1/none")
         .expect("lazy pool");
     let pool = token_service::db::DbPool::from(bad);
