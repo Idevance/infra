@@ -91,5 +91,20 @@ curl -sS -X POST "$LMMS_GATEWAY/v1/iam/auth/login" \
 - 密码契约：`LMMS_INIT_PASSWORD` 未配置 → 404；密码缺失或不符 → 403；初始化完成后 → 404（Bootstrap 永久关闭）。
 - 首管理员明文密码不落库（仅保存 argon2 哈希）；初始化完成后建议从部署配置移除 `LMMS_INIT_PASSWORD`。
 - 中断与恢复：步骤失败会持久化 `failed` 状态与安全错误摘要；修复问题后对同一 URL 重新 `POST` 即可继续（已完成步骤自动跳过；首管理员步骤已完成时无需重提凭据）。
-- 完整的部署契约、步骤清单与故障恢复手册：仓库 `docs/bootstrap-deploy.md`。
+
+调用示例（在 iam-service 所在内网直连执行）：
+
+```bash
+curl -X POST http://<iam-service-host>:8081/v1/bootstrap \
+  -H "X-LMMS-Init-Password: $LMMS_INIT_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"<首管理员密码>","email":"admin@example.com"}'
+
+curl http://<iam-service-host>:8081/v1/bootstrap/status \
+  -H "X-LMMS-Init-Password: $LMMS_INIT_PASSWORD"
+```
+
+完整的部署契约、步骤清单与故障恢复手册：仓库 `docs/bootstrap-deploy.md`。
+
+**SDK 不提供 Bootstrap 方法**（Rust / Java / npm SDK 均如此，见 [9.9](./09-rust-sdk.md#99-sdk-与服务端内部调用的边界)）：Bootstrap 是部署期运维接口——不经网关、需要部署方持有的 `LMMS_INIT_PASSWORD`，不属于业务应用通过 SDK 调用的能力；上层平台（如 AI-PM）同样不应持有该密码或承担初始化职责，见 [11.1](./11-ai-pm-integration.md#11-集成原则)。
 

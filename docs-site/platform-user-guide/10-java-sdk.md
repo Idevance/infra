@@ -102,6 +102,7 @@ bash examples/java8-webapi/scripts/demo.sh
 - Java SDK 的模块覆盖面较窄；没有 Java file-service SDK。
 - Java 历史模块曾有 12 处端点漂移，相关旧模块已删除，notification 路径已修正。
 - Java SDK 通用 HTTP 客户端和服务端身份模型不能据此推断为支持所有 Rust 内部服务调用。
+- 与 Rust SDK 一致，Java SDK 也不包含 Bootstrap（首管理员初始化）方法——该接口是部署期运维接口，直连 iam-service、不经网关，见 [3.7 Bootstrap](./03-user-authentication.md#37-bootstrap全新部署初始化首管理员)。
 
 ## 10.7 发布坐标与发布安全
 

@@ -100,6 +100,8 @@ SDK 返回 `Result<T, SdkError>`。错误分类：`Auth`（401/403）、`Validat
 
 普通业务应用使用 `sdk/rust` 的 typed clients。Rust 微服务内部调用使用 `libs/common-http` 中的 `ResilientClient`、`ServiceJwtCache` 等平台内部组件。不要将内部 crate 当成稳定的外部 SDK，也不要使用用户 bearer supplier 替代服务 audience 鉴权。
 
+**SDK 不包含 Bootstrap（首管理员初始化）方法**：该接口是部署期运维接口，直连 iam-service、需要部署方持有的 `LMMS_INIT_PASSWORD`，且不经 API Gateway（网关路由表无 bootstrap 路由）——SDK 的 base URL 面向 Gateway，天然打不到它。全新平台的初始化由部署运维执行，见 [3.7 Bootstrap](./03-user-authentication.md#37-bootstrap全新部署初始化首管理员) 与仓库 `docs/bootstrap-deploy.md`；AI-PM 等上层平台的集成前提是平台已完成初始化（[11.1](./11-ai-pm-integration.md#11-集成原则)）。
+
 ## 9.10 源码入口
 
 - `sdk/rust/README.md`

@@ -4,6 +4,8 @@
 
 将 LMMS 视为平台基础能力提供方；上层平台保留自己的领域模型、业务授权和 UI 状态。LMMS 负责身份和基础服务，不替代 AI-PM 的项目、需求、任务、Agent、审批或知识库模型。
 
+**AI-PM 不承担平台初始化（Bootstrap）职责**：全新 LMMS 部署的首管理员由部署运维通过 Bootstrap API 创建（[3.7](./03-user-authentication.md#37-bootstrap全新部署初始化首管理员)、仓库 `docs/bootstrap-deploy.md`）。该接口需要部署方持有的 `LMMS_INIT_PASSWORD`，且直连 iam-service、不经网关，SDK 亦不提供该方法——AI-PM 不应持有该密码，也不应把"初始化平台"做进自己的启动流程。AI-PM 的集成前提是：平台已完成 Bootstrap、首管理员存在、AI-PM 的服务身份与用户账号已由管理员配置。
+
 推荐分层：
 
 ```text
@@ -92,6 +94,7 @@ AI-PM 以下消息应由自身领域实现，除非 LMMS 后续提供明确消�
 
 ## 11.7 建议的集成顺序
 
+0. **平台就绪前提**：部署运维已完成 Bootstrap 初始化（首管理员存在，见 [3.7](./03-user-authentication.md#37-bootstrap全新部署初始化首管理员)）；AI-PM 不执行、也不自动触发该步骤。
 1. 接入 IAM 登录、refresh、logout 和当前用户上下文。
 2. 建立 tenant/user 外部 ID 映射和 AI-PM 项目级授权。
 3. 配置 AI-PM backend 服务身份，验证 audience 最小授权。
