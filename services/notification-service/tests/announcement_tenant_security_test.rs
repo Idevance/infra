@@ -20,7 +20,7 @@
 mod common;
 
 use digua_jwt_ctx::TenantScope;
-use notification_service::db::Db;
+use notification_service::db::{Db, ReadOutcome};
 use notification_service::models::{CreateAnnouncement, ScopeInput, ScopeType};
 
 const TENANT_A: i64 = 7;
@@ -221,22 +221,167 @@ async fn undelivered_user_cannot_mark_read() {
     db.insert_deliveries(id, &users).await.unwrap();
 
     // 同租户未接收用户
-    let n = db
+    let outcome = db
         .mark_delivered_read(id, "stranger", TENANT_A)
         .await
         .unwrap();
-    assert_eq!(n, 0, "未接收用户不得创建 read 记录");
+    assert_eq!(
+        outcome,
+        ReadOutcome::Inaccessible,
+        "未接收用户不得创建 read 记录"
+    );
     assert_eq!(reads_count(&db, id, "stranger").await, 0);
 
     // 跨租户用户（tenant 参数错误）
-    let n = db.mark_delivered_read(id, "a1", TENANT_B).await.unwrap();
-    assert_eq!(n, 0, "租户参数不符时不得创建 read 记录");
+    let outcome = db.mark_delivered_read(id, "a1", TENANT_B).await.unwrap();
+    assert_eq!(
+        outcome,
+        ReadOutcome::Inaccessible,
+        "租户参数不符时不得创建 read 记录"
+    );
     assert_eq!(reads_count(&db, id, "a1").await, 0);
 
-    // 接收用户 + 正确租户 → 1 行
-    let n = db.mark_delivered_read(id, "a1", TENANT_A).await.unwrap();
-    assert_eq!(n, 1);
+    // 接收用户 + 正确租户 → 新增 1 行
+    let outcome = db.mark_delivered_read(id, "a1", TENANT_A).await.unwrap();
+    assert_eq!(outcome, ReadOutcome::NewlyRead);
     assert_eq!(reads_count(&db, id, "a1").await, 1);
+
+    // 重复已读 → 幂等，判定为 AlreadyRead 而非 Inaccessible，且不产生第二行
+    let outcome = db.mark_delivered_read(id, "a1", TENANT_A).await.unwrap();
+    assert_eq!(outcome, ReadOutcome::AlreadyRead);
+    assert_eq!(reads_count(&db, id, "a1").await, 1);
+}
+
+// ── 5b. 已读三态 × 过期过滤（FIX-02 / FIX-03）───────────────────────────
+
+/// 造一条投递给 `user` 的公告；`publish_at`（过去=published / 未来=scheduled）与
+/// `expire_at`（过去=已过期 / None=永不过期）由调用方给定 —— 全程走生产 API 造数。
+async fn deliver_announcement(
+    db: &Db,
+    tenant: i64,
+    user: &str,
+    publish_at: chrono::DateTime<chrono::Utc>,
+    expire_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> i64 {
+    let id = db
+        .create_announcement(
+            &CreateAnnouncement {
+                publish_at,
+                expire_at,
+                ..req("三态", vec![to_user(user)])
+            },
+            tenant,
+            "boss".into(),
+        )
+        .await
+        .unwrap();
+    let mut users = std::collections::HashSet::new();
+    users.insert(user.to_string());
+    db.insert_deliveries(id, &users).await.unwrap();
+    id
+}
+
+#[tokio::test]
+async fn mark_read_three_states_respect_expiry_and_visibility() {
+    let (db, _c) = setup_db().await;
+    let past = chrono::Utc::now() - chrono::Duration::days(2);
+    let future = chrono::Utc::now() + chrono::Duration::days(1);
+
+    // (1) 未过期 + 已投递 → 首次 NewlyRead，重复 AlreadyRead
+    let fresh = deliver_announcement(&db, TENANT_A, "a1", past, None).await;
+    assert_eq!(
+        db.mark_delivered_read(fresh, "a1", TENANT_A).await.unwrap(),
+        ReadOutcome::NewlyRead
+    );
+    assert_eq!(reads_count(&db, fresh, "a1").await, 1);
+    assert_eq!(
+        db.mark_delivered_read(fresh, "a1", TENANT_A).await.unwrap(),
+        ReadOutcome::AlreadyRead
+    );
+    assert_eq!(
+        reads_count(&db, fresh, "a1").await,
+        1,
+        "重复已读不得产生第二行"
+    );
+
+    // (2) 已过期 + 已投递 → Inaccessible，不新增 read 行
+    let expired = deliver_announcement(&db, TENANT_A, "a1", past, Some(past)).await;
+    assert_eq!(
+        db.mark_delivered_read(expired, "a1", TENANT_A)
+            .await
+            .unwrap(),
+        ReadOutcome::Inaccessible,
+        "过期公告不能新增已读记录"
+    );
+    assert_eq!(reads_count(&db, expired, "a1").await, 0);
+
+    // (3) 未投递（同租户另一用户）→ Inaccessible
+    assert_eq!(
+        db.mark_delivered_read(fresh, "stranger", TENANT_A)
+            .await
+            .unwrap(),
+        ReadOutcome::Inaccessible
+    );
+
+    // (4) 跨租户 → Inaccessible
+    assert_eq!(
+        db.mark_delivered_read(fresh, "a1", TENANT_B).await.unwrap(),
+        ReadOutcome::Inaccessible
+    );
+
+    // (5) 不存在 → Inaccessible
+    assert_eq!(
+        db.mark_delivered_read(999_999, "a1", TENANT_A)
+            .await
+            .unwrap(),
+        ReadOutcome::Inaccessible
+    );
+
+    // (6) 未发布（publish_at 在未来 → scheduled）→ Inaccessible
+    let scheduled = deliver_announcement(&db, TENANT_A, "a1", future, None).await;
+    assert_eq!(status_of(&db, scheduled).await, "scheduled");
+    assert_eq!(
+        db.mark_delivered_read(scheduled, "a1", TENANT_A)
+            .await
+            .unwrap(),
+        ReadOutcome::Inaccessible
+    );
+
+    // (7) 已撤销 → Inaccessible
+    db.revoke_in_tenant(scheduled, &TenantScope::Single(TENANT_A))
+        .await
+        .unwrap();
+    assert_eq!(status_of(&db, scheduled).await, "revoked");
+    assert_eq!(
+        db.mark_delivered_read(scheduled, "a1", TENANT_A)
+            .await
+            .unwrap(),
+        ReadOutcome::Inaccessible
+    );
+
+    // (8) 先读后过期：曾有 read 行，过期后再次标记也统一表现为不可访问
+    let then_expired = deliver_announcement(&db, TENANT_A, "a1", past, Some(future)).await;
+    assert_eq!(
+        db.mark_delivered_read(then_expired, "a1", TENANT_A)
+            .await
+            .unwrap(),
+        ReadOutcome::NewlyRead
+    );
+    // 把 expire_at 改到过去（方言无关：经 db_execute! 宏按后端改写占位符）
+    digua_common_db::db_execute!(
+        &db.pool,
+        "UPDATE ntf_announcements SET expire_at = ? WHERE id = ?",
+        past,
+        then_expired
+    )
+    .unwrap();
+    assert_eq!(
+        db.mark_delivered_read(then_expired, "a1", TENANT_A)
+            .await
+            .unwrap(),
+        ReadOutcome::Inaccessible,
+        "过期后即使曾有 read 行也统一不可访问"
+    );
 }
 
 // ── 6. read_all 严格限定投递 + 本租户 ───────────────────────────────────

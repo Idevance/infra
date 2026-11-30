@@ -3,7 +3,7 @@
 
 use digua_jwt_ctx::TenantScope;
 use notification_service::config::AppConfig;
-use notification_service::db::Db;
+use notification_service::db::{Db, ReadOutcome};
 use notification_service::models::{CreateAnnouncement, ScopeInput, ScopeType};
 use notification_service::redis_cli::RedisCli;
 
@@ -44,13 +44,21 @@ async fn create_then_deliver_then_read_flow() {
 
     // 已读必须以投递为前提：未投递时 0 行。
     let not_delivered = db.mark_delivered_read(id, "42", 1).await.unwrap();
-    assert_eq!(not_delivered, 0, "未投递用户不得创建 read 记录");
+    assert_eq!(
+        not_delivered,
+        ReadOutcome::Inaccessible,
+        "未投递用户不得创建 read 记录"
+    );
 
     let mut users = std::collections::HashSet::new();
     users.insert("42".to_string());
     db.insert_deliveries(id, &users).await.unwrap();
     let delivered = db.mark_delivered_read(id, "42", 1).await.unwrap();
-    assert_eq!(delivered, 1, "已投递用户首次已读计 1 行");
+    assert_eq!(
+        delivered,
+        ReadOutcome::NewlyRead,
+        "已投递用户首次已读新增记录"
+    );
 
     r.decr_unread_floor0("42".into()).await.unwrap();
     assert!(r.get_unread("42".into()).await.unwrap() <= 0);

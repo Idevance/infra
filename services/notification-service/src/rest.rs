@@ -1,5 +1,5 @@
 use crate::auth::{AdminCheck, Identity};
-use crate::db::Db;
+use crate::db::{Db, ReadOutcome};
 use crate::error::{AppError, AppResult};
 use crate::iam_client::IamMemberClient;
 use crate::models::*;
@@ -152,7 +152,7 @@ pub async fn publish(
     // （id 恒非负，minimum: 0 语义仍成立）。
     Path(id): Path<i64>,
 ) -> AppResult<Json<serde_json::Value>> {
-    if !me.is_admin() {
+    if !me.can_manage(perms::NTF_ANNOUNCEMENT_PUBLISH) {
         return Err(AppError::Forbidden);
     }
     let user_ids = s.db.publish_announcement(id, &scope).await?;
@@ -304,7 +304,8 @@ pub async fn list_all(
     summary = "Mark announcement as read",
     params(("id" = u64, Path, description = "公告ID")),
     responses(
-        (status = 200, description = "标记已读", body = serde_json::Value),
+        (status = 200, description = "标记成功（幂等）：`changed=true` 表示本次新增已读记录，`changed=false` 表示此前已标记", body = serde_json::Value),
+        (status = 404, description = "公告不存在，或未投递给当前用户 / 跨租户 / 未发布 / 已撤销 / 已过期"),
     ),
     tag = "notifications"
 )]
@@ -313,17 +314,25 @@ pub async fn read_one(
     me: Identity,
     Path(id): Path<i64>,
 ) -> AppResult<Json<serde_json::Value>> {
-    // 仅当公告已投递给本人（且 published、本租户）才允许创建 read 记录；
-    // 未投递 / 跨租户 / 未发布 → 404，杜绝为任意公告 ID 伪造已读。
-    let affected =
-        s.db.mark_delivered_read(id, &me.user_id, me.tenant_id)
-            .await?;
-    if affected > 0 {
-        s.redis.decr_unread_floor0(me.user_id).await.ok();
-    }
-    Ok(Json(
-        serde_json::json!({ "ok": true, "changed": affected > 0 }),
-    ))
+    // 仅当公告已投递给本人（且 published、未过期、本租户）才允许创建 read 记录，
+    // 杜绝为任意公告 ID 伪造已读。三态由 `mark_delivered_read` 区分：
+    //   首次已读   → 200 changed=true（并递减未读缓存）
+    //   重复已读   → 200 changed=false（幂等，不误判为 404）
+    //   不可访问   → 404（不存在 / 未投递 / 跨租户 / 未发布 / 已撤销 / 已过期，
+    //                统一 404 不泄露存在性，与 detail 的约定一致）
+    let changed = match s
+        .db
+        .mark_delivered_read(id, &me.user_id, me.tenant_id)
+        .await?
+    {
+        ReadOutcome::NewlyRead => {
+            s.redis.decr_unread_floor0(me.user_id).await.ok();
+            true
+        }
+        ReadOutcome::AlreadyRead => false,
+        ReadOutcome::Inaccessible => return Err(AppError::NotFound),
+    };
+    Ok(Json(serde_json::json!({ "ok": true, "changed": changed })))
 }
 
 #[utoipa::path(

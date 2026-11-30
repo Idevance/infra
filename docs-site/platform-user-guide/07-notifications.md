@@ -36,7 +36,7 @@ OpenAPI 中公告状态包括：
 - 公告创建、面向当前用户的列表、详情、租户公告管理列表。
 - 发布：`POST /notification/announcements/{id}/publish`
 - 撤销：`POST /notification/announcements/{id}/revoke`
-- 标记单条已读：`POST /notification/announcements/{id}/read`
+- 标记单条已读：`POST /notification/announcements/{id}/read`（幂等：首次返回 `{ "ok": true, "changed": true }`，重复返回 `changed: false`；公告不存在、未投递给当前用户、跨租户、未发布/已撤销或已过期时返回 404）
 - 全部标记已读：`POST /notification/announcements/read-all`
 - 未读计数：`GET /notification/unread-count`
 

@@ -170,10 +170,12 @@ paths:
           minimum: 0
       responses:
         '200':
-          description: 标记已读
+          description: 标记成功（幂等）：`changed=true` 表示本次新增已读记录，`changed=false` 表示此前已标记
           content:
             application/json:
               schema: {}
+        '404':
+          description: 公告不存在，或未投递给当前用户 / 跨租户 / 未发布 / 已撤销 / 已过期
   /notification/announcements/{id}/revoke:
     post:
       tags:

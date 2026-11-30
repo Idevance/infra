@@ -21,7 +21,9 @@ use crate::models::*;
 use chrono::{DateTime, Utc};
 use digua_common_db::dialect::DialectKind;
 use digua_common_db::WithTenantScope;
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_optional, migration_state, DbPool};
+use digua_common_db::{
+    db_execute, db_fetch_all, db_fetch_optional, db_fetch_scalar, migration_state, DbPool,
+};
 use digua_common_event::events::NotificationAnnouncementPublished;
 use digua_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
 use digua_jwt_ctx::TenantScope;
@@ -106,6 +108,24 @@ pub const MIGRATIONS: &[Migration] = &[
         sql_postgres: V004_SQL_POSTGRES,
     },
 ];
+
+/// `mark_delivered_read` 的写入与判定两条语句**共用**的"对当前用户可访问"条件
+/// 片段：已投递给本人 + 本租户 + published + **未过期**（与 `get_delivered` /
+/// `list_for_user(active=true)` / `unread_count_db` 同一组口径）。别名固定为
+/// `d`（deliveries）与 `a`（announcements），占位符顺序：`d.user_id`、`a.tenant_id`。
+const DELIVERED_ACCESSIBLE: &str = "d.user_id = ? AND a.tenant_id = ? AND a.status = 'published' \
+     AND (a.expire_at IS NULL OR a.expire_at > NOW())";
+
+/// `mark_delivered_read` 的三态结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadOutcome {
+    /// 本次新增了已读记录。
+    NewlyRead,
+    /// 公告对当前用户可访问，且此前已标记过（幂等重复）。
+    AlreadyRead,
+    /// 公告不存在 / 未投递给本人 / 跨租户 / 未发布（含已撤销）/ 已过期。
+    Inaccessible,
+}
 
 #[derive(Clone)]
 pub struct Db {
@@ -514,39 +534,66 @@ impl Db {
         Ok(db_execute!(&self.pool, sql, user_id, user_id, tenant_id)?)
     }
 
-    /// 标记单条公告已读 —— 仅当公告**已投递给该用户**、published 且属于其租户
-    /// 时插入 read 记录（INSERT..SELECT 原子校验，避免"先查后插"竞态）。
-    /// 返回受影响行数（0 = 无投递关系/跨租户/未发布 → 调用方回 404）。
+    /// 标记单条公告已读，区分三态（见 [`ReadOutcome`]）。
+    ///
+    /// 两步、无事务、无锁，但不存在"先查后写"的 TOCTOU：
+    /// 1. **先写** —— `INSERT .. SELECT` 把全部访问条件（`DELIVERED_ACCESSIBLE`）
+    ///    内嵌在写入语句里，条件不满足时根本不会产生 read 行；受影响 1 行即首次已读。
+    /// 2. **后判** —— 0 行时才执行判定查询，且与写入共用同一条件片段：只有
+    ///    "read 行已存在 **且** 公告当前仍可访问"才算重复已读，其余一律不可访问。
+    ///
+    /// 两步之间状态若变化（如恰好过期 / 被撤销），最坏结果是重复已读被判为不可
+    /// 访问而返回 404 —— 正是"过期 / 撤销后统一不可访问"的期望行为，既无错误写入，
+    /// 也不泄露存在性。
     pub async fn mark_delivered_read(
         &self,
         ann_id: i64,
         user_id: &str,
         tenant_id: i64,
-    ) -> AppResult<u64> {
+    ) -> AppResult<ReadOutcome> {
         // 归属表 #8：INSERT IGNORE 仅 MySQL 有；PG 用 ON CONFLICT DO NOTHING。
-        const SQL_MYSQL: &str = "INSERT IGNORE INTO ntf_announcement_reads \
-             (announcement_id, user_id, read_at) \
-             SELECT d.announcement_id, ?, NOW() \
-             FROM ntf_announcement_deliveries d \
-             JOIN ntf_announcements a ON a.id = d.announcement_id \
-             WHERE d.announcement_id = ? AND d.user_id = ? AND a.tenant_id = ? \
-               AND a.status = 'published'";
-        const SQL_PG: &str = "INSERT INTO ntf_announcement_reads \
-             (announcement_id, user_id, read_at) \
-             SELECT d.announcement_id, ?, NOW() \
-             FROM ntf_announcement_deliveries d \
-             JOIN ntf_announcements a ON a.id = d.announcement_id \
-             WHERE d.announcement_id = ? AND d.user_id = ? AND a.tenant_id = ? \
-               AND a.status = 'published' \
-             ON CONFLICT (announcement_id, user_id) DO NOTHING";
-
-        let sql = match self.pool.dialect() {
-            DialectKind::Postgres => SQL_PG,
-            _ => SQL_MYSQL,
+        let insert_sql = match self.pool.dialect() {
+            DialectKind::Postgres => format!(
+                "INSERT INTO ntf_announcement_reads \
+                 (announcement_id, user_id, read_at) \
+                 SELECT d.announcement_id, ?, NOW() \
+                 FROM ntf_announcement_deliveries d \
+                 JOIN ntf_announcements a ON a.id = d.announcement_id \
+                 WHERE d.announcement_id = ? AND {DELIVERED_ACCESSIBLE} \
+                 ON CONFLICT (announcement_id, user_id) DO NOTHING"
+            ),
+            _ => format!(
+                "INSERT IGNORE INTO ntf_announcement_reads \
+                 (announcement_id, user_id, read_at) \
+                 SELECT d.announcement_id, ?, NOW() \
+                 FROM ntf_announcement_deliveries d \
+                 JOIN ntf_announcements a ON a.id = d.announcement_id \
+                 WHERE d.announcement_id = ? AND {DELIVERED_ACCESSIBLE}"
+            ),
         };
-        Ok(db_execute!(
-            &self.pool, sql, user_id, ann_id, user_id, tenant_id
-        )?)
+        let affected = db_execute!(&self.pool, insert_sql, user_id, ann_id, user_id, tenant_id)?;
+        if affected > 0 {
+            return Ok(ReadOutcome::NewlyRead);
+        }
+        let already_read: i64 = db_fetch_scalar!(
+            &self.pool,
+            i64,
+            format!(
+                "SELECT COUNT(*) FROM ntf_announcement_reads r \
+                 JOIN ntf_announcement_deliveries d \
+                   ON d.announcement_id = r.announcement_id AND d.user_id = r.user_id \
+                 JOIN ntf_announcements a ON a.id = r.announcement_id \
+                 WHERE r.announcement_id = ? AND {DELIVERED_ACCESSIBLE}"
+            ),
+            ann_id,
+            user_id,
+            tenant_id
+        )?;
+        Ok(if already_read > 0 {
+            ReadOutcome::AlreadyRead
+        } else {
+            ReadOutcome::Inaccessible
+        })
     }
 
     /// 未读数数据库事实查询（Redis 缓存不可用时的回退）：

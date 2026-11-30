@@ -19,7 +19,7 @@
 #![cfg(feature = "postgres")]
 
 use digua_jwt_ctx::TenantScope;
-use notification_service::db::Db;
+use notification_service::db::{Db, ReadOutcome};
 use notification_service::models::{CreateAnnouncement, ScopeInput, ScopeType, Status};
 use std::collections::HashSet;
 
@@ -141,7 +141,7 @@ async fn pg_create_announcement_and_deliveries_roundtrip_chinese() {
 }
 
 /// mark_delivered_read：PG `ON CONFLICT (announcement_id, user_id) DO NOTHING`
-/// 幂等 —— 首次 rows_affected=1（新读），重复投递返回 0 且不产生第二行。
+/// 幂等 —— 首次 `NewlyRead`，重复 `AlreadyRead`（不是 `Inaccessible`），且不产生第二行。
 /// 前置：公告必须**已投递给该用户**（INSERT..SELECT 校验 delivery 存在）。
 #[tokio::test]
 async fn pg_mark_read_on_conflict_is_idempotent() {
@@ -173,10 +173,11 @@ async fn pg_mark_read_on_conflict_is_idempotent() {
     db.insert_deliveries(id, &delivered).await.unwrap();
 
     let first = db.mark_delivered_read(id, "u1", 1).await.unwrap();
-    assert_eq!(first, 1, "first read must count");
+    assert_eq!(first, ReadOutcome::NewlyRead, "first read must count");
     let second = db.mark_delivered_read(id, "u1", 1).await.unwrap();
     assert_eq!(
-        second, 0,
+        second,
+        ReadOutcome::AlreadyRead,
         "duplicate read must be absorbed by ON CONFLICT DO NOTHING"
     );
 
@@ -479,7 +480,10 @@ async fn pg_tenant_security_cross_tenant_isolation() {
     );
 
     // 已读：撤销后未投递用户不能造 read；已投递用户在撤销前已可读
-    assert_eq!(db.mark_delivered_read(id, "stranger", 7).await.unwrap(), 0);
+    assert_eq!(
+        db.mark_delivered_read(id, "stranger", 7).await.unwrap(),
+        ReadOutcome::Inaccessible
+    );
     let (reads,): (i64,) =
         sqlx::query_as("SELECT COUNT(*) FROM ntf_announcement_reads WHERE announcement_id = $1")
             .bind(id)
@@ -535,4 +539,144 @@ async fn pg_pagination_total_and_unread_fallback() {
     assert_eq!(db.unread_count_db("a1", 7).await.unwrap(), 2);
     // 跨租户用户隔离
     assert_eq!(db.unread_count_db("a1", 8).await.unwrap(), 0);
+}
+
+/// 已读三态 × 过期过滤的 PG 侧（FIX-02 / FIX-03）：与 MySQL 的
+/// `mark_read_three_states_respect_expiry_and_visibility` 同一组断言。
+/// 过期条件用 `NOW()`（PG 侧会话时区由 init_pool_with 锁定为 UTC，列为 TIMESTAMPTZ）。
+#[tokio::test]
+async fn pg_mark_read_three_states_respect_expiry_and_visibility() {
+    let Some(db) = fresh_pg_db().await else {
+        return;
+    };
+    let past = chrono::Utc::now() - chrono::Duration::days(2);
+    let future = chrono::Utc::now() + chrono::Duration::days(1);
+    const T: i64 = 7;
+
+    async fn deliver(
+        db: &Db,
+        tenant: i64,
+        user: &str,
+        publish_at: chrono::DateTime<chrono::Utc>,
+        expire_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> i64 {
+        let id = db
+            .create_announcement(
+                &CreateAnnouncement {
+                    title: "三态".into(),
+                    body: "b".into(),
+                    publish_at,
+                    expire_at,
+                    pinned: false,
+                    popover: false,
+                    recipients: vec![ScopeInput {
+                        scope_type: ScopeType::User,
+                        scope_id: user.into(),
+                    }],
+                },
+                tenant,
+                "boss".into(),
+            )
+            .await
+            .unwrap();
+        let mut users = HashSet::new();
+        users.insert(user.to_string());
+        db.insert_deliveries(id, &users).await.unwrap();
+        id
+    }
+    async fn reads_count(db: &Db, ann_id: i64, user: &str) -> i64 {
+        let pg = db.pool.as_postgres().expect("pg pool");
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM ntf_announcement_reads WHERE announcement_id = $1 AND user_id = $2",
+        )
+        .bind(ann_id)
+        .bind(user)
+        .fetch_one(pg)
+        .await
+        .unwrap();
+        n
+    }
+
+    // (1) 未过期 + 已投递 → 首次 NewlyRead，重复 AlreadyRead
+    let fresh = deliver(&db, T, "a1", past, None).await;
+    assert_eq!(
+        db.mark_delivered_read(fresh, "a1", T).await.unwrap(),
+        ReadOutcome::NewlyRead
+    );
+    assert_eq!(reads_count(&db, fresh, "a1").await, 1);
+    assert_eq!(
+        db.mark_delivered_read(fresh, "a1", T).await.unwrap(),
+        ReadOutcome::AlreadyRead
+    );
+    assert_eq!(
+        reads_count(&db, fresh, "a1").await,
+        1,
+        "重复已读不得产生第二行"
+    );
+
+    // (2) 已过期 + 已投递 → Inaccessible，不新增 read 行
+    let expired = deliver(&db, T, "a1", past, Some(past)).await;
+    assert_eq!(
+        db.mark_delivered_read(expired, "a1", T).await.unwrap(),
+        ReadOutcome::Inaccessible,
+        "过期公告不能新增已读记录"
+    );
+    assert_eq!(reads_count(&db, expired, "a1").await, 0);
+
+    // (3) 未投递 → Inaccessible
+    assert_eq!(
+        db.mark_delivered_read(fresh, "stranger", T).await.unwrap(),
+        ReadOutcome::Inaccessible
+    );
+    // (4) 跨租户 → Inaccessible
+    assert_eq!(
+        db.mark_delivered_read(fresh, "a1", T + 1).await.unwrap(),
+        ReadOutcome::Inaccessible
+    );
+    // (5) 不存在 → Inaccessible
+    assert_eq!(
+        db.mark_delivered_read(999_999, "a1", T).await.unwrap(),
+        ReadOutcome::Inaccessible
+    );
+
+    // (6) 未发布（publish_at 在未来 → scheduled）→ Inaccessible；(7) 撤销后同样不可访问
+    let scheduled = deliver(&db, T, "a1", future, None).await;
+    assert_eq!(
+        db.get_in_tenant(scheduled, &TenantScope::Single(T))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        Status::Scheduled
+    );
+    assert_eq!(
+        db.mark_delivered_read(scheduled, "a1", T).await.unwrap(),
+        ReadOutcome::Inaccessible
+    );
+    db.revoke_in_tenant(scheduled, &TenantScope::Single(T))
+        .await
+        .unwrap();
+    assert_eq!(
+        db.mark_delivered_read(scheduled, "a1", T).await.unwrap(),
+        ReadOutcome::Inaccessible
+    );
+
+    // (8) 先读后过期：曾有 read 行，过期后再次标记也统一表现为不可访问
+    let then_expired = deliver(&db, T, "a1", past, Some(future)).await;
+    assert_eq!(
+        db.mark_delivered_read(then_expired, "a1", T).await.unwrap(),
+        ReadOutcome::NewlyRead
+    );
+    digua_common_db::db_execute!(
+        &db.pool,
+        "UPDATE ntf_announcements SET expire_at = ? WHERE id = ?",
+        past,
+        then_expired
+    )
+    .unwrap();
+    assert_eq!(
+        db.mark_delivered_read(then_expired, "a1", T).await.unwrap(),
+        ReadOutcome::Inaccessible,
+        "过期后即使曾有 read 行也统一不可访问"
+    );
 }
