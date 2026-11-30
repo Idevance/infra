@@ -239,20 +239,32 @@ async fn upload_file_without_bearer_is_auth_error() {
 /// dedicated variant — both must land on `HttpStatus`, never `Network`.
 const STATUS_CASES: [u16; 11] = [400, 401, 403, 404, 409, 422, 429, 500, 503, 304, 405];
 
-/// Assert the publicly exposed error variant matches the classification
-/// table for the given HTTP status.
+/// Strict one-to-one mapping between HTTP status codes and `SdkError` variants.
+///
+/// Every dedicated status code matches ONLY its dedicated variant (and exact
+/// status code when carried by the variant). `SdkError::HttpStatus` is accepted
+/// ONLY for non-2xx statuses that have no dedicated variant — never as a
+/// catch-all fallback for 400/401/403/404/409/422/429/5xx.
+fn matches_expected_status(status: u16, err: &SdkError) -> bool {
+    match status {
+        400 | 422 => matches!(err, SdkError::Validation { status: s, .. } if *s == status),
+        401 | 403 => matches!(err, SdkError::Auth { status: s, .. } if *s == status),
+        404 => matches!(err, SdkError::NotFound { .. }),
+        409 => matches!(err, SdkError::Conflict { .. }),
+        429 => matches!(err, SdkError::RateLimit { .. }),
+        500..=599 => matches!(err, SdkError::Server { status: s, .. } if *s == status),
+        s if !(200..300).contains(&s) => {
+            matches!(err, SdkError::HttpStatus { status: actual, .. } if *actual == status)
+        }
+        _ => false,
+    }
+}
+
+/// Assert the publicly exposed error variant strictly matches the
+/// classification table for the given HTTP status.
 fn assert_matches_status(status: u16, err: &SdkError) {
     assert!(
-        matches!(
-            (status, err),
-            (401 | 403, SdkError::Auth { .. })
-                | (404, SdkError::NotFound { .. })
-                | (409, SdkError::Conflict { .. })
-                | (429, SdkError::RateLimit { .. })
-                | (400 | 422, SdkError::Validation { .. })
-                | (500..=599, SdkError::Server { .. })
-                | (_, SdkError::HttpStatus { .. })
-        ),
+        matches_expected_status(status, err),
         "HTTP {} misclassified as {:?}",
         status,
         err
@@ -402,4 +414,242 @@ async fn transport_failure_is_network_on_all_paths() {
 
     let err = client.download_file("f-1").await.unwrap_err();
     assert!(matches!(err, SdkError::Network(_)), "download: {:?}", err);
+}
+
+/// Self-verification for `assert_matches_status`: mapping any status to a wrong
+/// variant — especially letting a dedicated status fall into `HttpStatus` or
+/// `Network`, or mismatching the inner `status` field — MUST fail (panic).
+#[test]
+fn assert_matches_status_rejects_misclassified_variants() {
+    let assert_fails = |status: u16, err: SdkError, label: &str| {
+        assert!(
+            !matches_expected_status(status, &err),
+            "expected mismatch for HTTP {} with {} ({:?})",
+            status,
+            label,
+            err
+        );
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert_matches_status(status, &err);
+        }))
+        .is_err();
+        assert!(
+            panicked,
+            "assert_matches_status must panic for HTTP {} with {}",
+            status, label
+        );
+    };
+
+    // Every dedicated status code must fail if misclassified as HttpStatus or Network.
+    let dedicated_statuses: [u16; 9] = [400, 401, 403, 404, 409, 422, 429, 500, 503];
+    for status in dedicated_statuses {
+        assert_fails(
+            status,
+            SdkError::HttpStatus {
+                status,
+                message: "wrong".into(),
+                details: None,
+            },
+            "HttpStatus fallback",
+        );
+        assert_fails(status, SdkError::Network("wrong".into()), "Network");
+    }
+
+    // Cross-variant misclassifications between dedicated variants.
+    assert_fails(
+        404,
+        SdkError::Conflict {
+            message: "wrong".into(),
+            details: None,
+        },
+        "404 -> Conflict",
+    );
+    assert_fails(
+        409,
+        SdkError::NotFound {
+            message: "wrong".into(),
+            details: None,
+        },
+        "409 -> NotFound",
+    );
+    assert_fails(
+        400,
+        SdkError::Auth {
+            status: 400,
+            message: "wrong".into(),
+            details: None,
+        },
+        "400 -> Auth",
+    );
+    assert_fails(
+        429,
+        SdkError::Server {
+            status: 429,
+            message: "wrong".into(),
+            details: None,
+        },
+        "429 -> Server",
+    );
+    assert_fails(
+        500,
+        SdkError::Validation {
+            status: 500,
+            message: "wrong".into(),
+            details: None,
+        },
+        "500 -> Validation",
+    );
+
+    // Inner status field mismatches on variants carrying `status`.
+    assert_fails(
+        401,
+        SdkError::Auth {
+            status: 403,
+            message: "wrong".into(),
+            details: None,
+        },
+        "401 -> Auth(403)",
+    );
+    assert_fails(
+        400,
+        SdkError::Validation {
+            status: 422,
+            message: "wrong".into(),
+            details: None,
+        },
+        "400 -> Validation(422)",
+    );
+    assert_fails(
+        500,
+        SdkError::Server {
+            status: 503,
+            message: "wrong".into(),
+            details: None,
+        },
+        "500 -> Server(503)",
+    );
+
+    // Other non-2xx statuses must fail if mapped to a dedicated variant, Network,
+    // or HttpStatus with the wrong status code.
+    for status in [304u16, 405] {
+        assert_fails(
+            status,
+            SdkError::NotFound {
+                message: "wrong".into(),
+                details: None,
+            },
+            "other non-2xx -> NotFound",
+        );
+        assert_fails(
+            status,
+            SdkError::Network("wrong".into()),
+            "other non-2xx -> Network",
+        );
+        assert_fails(
+            status,
+            SdkError::HttpStatus {
+                status: 418,
+                message: "wrong".into(),
+                details: None,
+            },
+            "other non-2xx -> HttpStatus(418)",
+        );
+    }
+
+    // 2xx is never a valid error status.
+    assert_fails(
+        200,
+        SdkError::HttpStatus {
+            status: 200,
+            message: "wrong".into(),
+            details: None,
+        },
+        "200 -> HttpStatus",
+    );
+}
+
+/// Non-UTF-8 error bodies on binary download must preserve diagnostic hex
+/// details instead of being silently replaced with an empty string, while
+/// keeping exact HTTP status classification unchanged.
+#[tokio::test]
+async fn binary_download_non_utf8_error_body_preserves_diagnostics() {
+    let raw_bytes: Vec<u8> = vec![0xff, 0xfe, 0x00, 0x80];
+    let expected_details = "<non-utf8 body: 4 bytes, hex=fffe0080>";
+
+    for status in [404u16, 500, 405] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/file/f-bin-err"))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .set_body_bytes(raw_bytes.clone())
+                    .append_header("content-type", "application/octet-stream"),
+            )
+            .mount(&server)
+            .await;
+        let client = bearer_client(&server, "test.jwt");
+        let err = client.download_file("f-bin-err").await.unwrap_err();
+        assert_matches_status(status, &err);
+        assert_details_preserved(&err, expected_details);
+    }
+
+    // Mixed ASCII + invalid UTF-8 bytes must also preserve exact hex bytes.
+    let mixed = b"upstream\xfferr".to_vec();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/file/f-mixed-err"))
+        .respond_with(ResponseTemplate::new(503).set_body_bytes(mixed))
+        .mount(&server)
+        .await;
+    let client = bearer_client(&server, "test.jwt");
+    let err = client.download_file("f-mixed-err").await.unwrap_err();
+    assert_matches_status(503, &err);
+    assert_details_preserved(
+        &err,
+        "<non-utf8 body: 12 bytes, hex=757073747265616dff657272>",
+    );
+
+    // Oversized non-UTF-8 error body (> 256 bytes) is capped cleanly with total length.
+    let mut big = vec![0xab; 300];
+    big[0] = 0xff;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/file/f-big-err"))
+        .respond_with(ResponseTemplate::new(500).set_body_bytes(big))
+        .mount(&server)
+        .await;
+    let client = bearer_client(&server, "test.jwt");
+    let err = client.download_file("f-big-err").await.unwrap_err();
+    assert_matches_status(500, &err);
+    let expected_big = format!(
+        "<non-utf8 body: 300 bytes, hex[..256]=ff{}>",
+        "ab".repeat(255)
+    );
+    assert_details_preserved(&err, &expected_big);
+}
+
+/// Normal 200 binary downloads containing arbitrary non-UTF-8 bytes must return
+/// exact unmodified bytes without error-body interference.
+#[tokio::test]
+async fn binary_download_200_preserves_raw_non_utf8_bytes() {
+    let png_like: Vec<u8> = vec![
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0x80,
+    ];
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/file/f-png"))
+        .and(header("authorization", "Bearer test.jwt"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(png_like.clone())
+                .append_header("content-type", "image/png")
+                .append_header("content-disposition", "attachment; filename=\"logo.png\""),
+        )
+        .mount(&server)
+        .await;
+    let client = bearer_client(&server, "test.jwt");
+    let file = client.download_file("f-png").await.unwrap();
+    assert_eq!(file.bytes, png_like);
+    assert_eq!(file.content_type.as_deref(), Some("image/png"));
+    assert_eq!(file.filename.as_deref(), Some("logo.png"));
 }

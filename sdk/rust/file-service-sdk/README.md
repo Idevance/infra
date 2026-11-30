@@ -65,3 +65,6 @@ classifier:
 | connect / send / body-read failure | `Network` (transport only) |
 
 The error response body is preserved in the variant's `details` field.
+For binary downloads returning a non-UTF-8 error payload, `details`
+records `<non-utf8 body: N bytes, hex=...>` (preview capped at 256 bytes)
+instead of dropping the body.
