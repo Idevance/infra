@@ -42,16 +42,11 @@ AI 的**思考过程、文档撰写、对话回复必须使用中文**。代码�
   发布镜像（多架构 / musl）只能走 `node packages/cli/bin/coder.js build images`，主机侧产物与之不等价。
 - **纯单元测试可以脱离容器跑**（前提：本机有 MSVC Build Tools / cc / gcc）：
   ```bash
-  # 一次性：把 swagger-ui zip 预下载到 infrastructure/vendor/，避免 build.rs 触发网络
-  pnpm run assets:download
-
   # 单 service 的纯单测（src/ 下的 #[test] / #[tokio::test]），不依赖 MySQL
-  # Windows（PowerShell）：
-  $env:SWAGGER_UI_DOWNLOAD_URL="file:///d:/kudi-project/templates/low-memory-micro-services/infrastructure/vendor/swagger-ui-v5.17.14.zip"
   cargo test -p token_service --lib
   ```
   两个常见坑：
-  - `utoipa-swagger-ui` build.rs 默认直连 GitHub 拉 zip，本机 SSL 拦截 → 先跑 `pnpm run assets:download`，再设 `SWAGGER_UI_DOWNLOAD_URL=file://...`；`scripts/build-cargo.js` 会自动注入。
+  - `utoipa-swagger-ui` 已切 `vendored` feature（2026-11-30，WP-LMMS-SERVICE-AUTH-FIX1）：zip 由 `utoipa-swagger-ui-vendored` crate 内嵌提供（同为 swagger-ui 5.17.14），build.rs 走离线分支——**裸 `cargo` 任何机器 / CI / bind-mount 容器都不再需要 `SWAGGER_UI_DOWNLOAD_URL`**（`scripts/build-cargo.js` 的自动注入保留，显式 env 优先）。`infrastructure/vendor/` 的 zip 保留作离线兜底（可手动 `SWAGGER_UI_DOWNLOAD_URL=file://...` 引用）。
   - 不要 `sudo chown` repo 根目录的 `target/`——会被 docker volume `coder-cargo-target` 抢回去。用 `CARGO_TARGET_DIR` 指向用户-writable 目录。
 - crates.io 已在 `.cargo/config` 替换为 `rsproxy.cn` 镜像；CI 走内网 `crates.kudi.repos`。
 - 起本地开发：`pnpm run dev:infra`（Consul/Redis/MySQL）→ `pnpm run dev`。`pnpm run check:env` 检查环境。

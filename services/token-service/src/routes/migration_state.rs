@@ -64,6 +64,13 @@ impl MigrationState for TokenMigrationState {
                 name: "service_jwt_grant_audit",
                 marker_table: "token_migration_v006_applied",
             },
+            // V007 建 token_bootstrap_token_audit（Bootstrap Token 管理审计，
+            // WP-LMMS-SERVICE-AUTH-FIX1）。
+            MigrationDescriptor {
+                version: "V007",
+                name: "bootstrap_token_audit",
+                marker_table: "token_migration_v007_applied",
+            },
         ]
     }
 }
@@ -128,11 +135,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn token_has_six_migrations() {
+    fn token_has_seven_migrations() {
         let s = TokenMigrationState;
         assert_eq!(s.service_name(), "token-service");
         assert_eq!(s.dialect(), "mysql");
-        assert_eq!(s.migrations().len(), 6);
+        assert_eq!(s.migrations().len(), 7);
         assert_eq!(s.migrations()[0].version, "V001");
         assert_eq!(s.migrations()[0].marker_table, "token_oauth_clients");
         assert_eq!(s.migrations()[1].version, "V002");
@@ -159,6 +166,11 @@ mod tests {
         assert_eq!(
             s.migrations()[5].marker_table,
             "token_migration_v006_applied"
+        );
+        assert_eq!(s.migrations()[6].version, "V007");
+        assert_eq!(
+            s.migrations()[6].marker_table,
+            "token_migration_v007_applied"
         );
     }
 

@@ -56,7 +56,11 @@ nanoid = "0.4"
 validator = { version = "0.18", features = ["derive"] }
 prometheus = "0.13"
 utoipa = { version = "5", features = ["axum_extras", "chrono", "yaml"] }
-utoipa-swagger-ui = { version = "9", features = ["axum"] }
+# vendored feature：swagger-ui zip 由 utoipa-swagger-ui-vendored crate 内嵌
+# 提供（build.rs 的 vendored 分支优先级最高），编译完全离线——不再连
+# github 下载，也无需 SWAGGER_UI_DOWNLOAD_URL。内嵌版本同为 5.17.14。
+# default-features = false：`url` feature 只服务 file:/http 分支，关掉。
+utoipa-swagger-ui = { version = "9", features = ["axum", "vendored"], default-features = false }
 sha2 = "0.10"
 hex = "0.4"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "hostname", "aws-lc-rs", "webpki-roots"] }

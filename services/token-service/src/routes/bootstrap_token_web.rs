@@ -14,14 +14,21 @@
 //!
 //! ⚠️ user-jwt 的 `aud` 不做强制（`Principal` extractor 用 `None`）——
 //! 网关已经验签 + 查黑名单，下游信任网关。真正的门禁是权限码。
+//!
+//! WP-LMMS-SERVICE-AUTH-FIX1：本入口权限模型**不变**；变更操作现在与
+//! service-jwt 入口共用同一份「业务变更 + success 审计同事务」的 ops
+//! （actor 为 `Actor::User`，request_id 取 `X-Request-Id`），审计落
+//! `token_bootstrap_token_audit`。
 
+use crate::models::bootstrap_token::Actor;
 use crate::routes::bootstrap_token_admin::{
-    ops, BootstrapTokenCreated, BootstrapTokenDto, CreateBootstrapTokenRequest,
-    ListBootstrapTokensResponse, RotateBootstrapTokenResponse, SetStatusRequest,
+    ops, request_id_from_headers, BootstrapTokenCreated, BootstrapTokenDto,
+    CreateBootstrapTokenRequest, ListBootstrapTokensResponse, RotateBootstrapTokenResponse,
+    SetStatusRequest,
 };
 use crate::TokenServerState;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use digua_authz::perms::perms;
 use digua_jwt_ctx::Principal;
@@ -131,11 +138,18 @@ pub async fn handle_get(
 )]
 pub async fn handle_create(
     State(state): State<TokenServerState>,
+    headers: HeaderMap,
     principal: Principal,
     Json(req): Json<CreateBootstrapTokenRequest>,
 ) -> Result<Json<BootstrapTokenCreated>, (StatusCode, &'static str)> {
     require_perm(&principal, perms::TOKEN_BOOTSTRAP_CREATE)?;
-    Ok(Json(ops::create(&state.db, &req).await?))
+    let actor = Actor::User {
+        user_id: principal.user_id.clone(),
+    };
+    let request_id = request_id_from_headers(&headers);
+    Ok(Json(
+        ops::create(&state.db, &req, &actor, &request_id).await?,
+    ))
 }
 
 /// POST /v1/admin/bootstrap-tokens/{owner}/rotate — 换新 token（返回明文一次）。
@@ -155,13 +169,25 @@ pub async fn handle_create(
 )]
 pub async fn handle_rotate(
     State(state): State<TokenServerState>,
+    headers: HeaderMap,
     principal: Principal,
     Path(owner): Path<String>,
     Json(req): Json<RotateRequest>,
 ) -> Result<Json<RotateBootstrapTokenResponse>, (StatusCode, &'static str)> {
     require_perm(&principal, perms::TOKEN_BOOTSTRAP_UPDATE)?;
+    let actor = Actor::User {
+        user_id: principal.user_id.clone(),
+    };
+    let request_id = request_id_from_headers(&headers);
     Ok(Json(
-        ops::rotate(&state.db, &owner, req.grace_period_sec.unwrap_or(0)).await?,
+        ops::rotate(
+            &state.db,
+            &owner,
+            req.grace_period_sec.unwrap_or(0),
+            &actor,
+            &request_id,
+        )
+        .await?,
     ))
 }
 
@@ -183,12 +209,19 @@ pub async fn handle_rotate(
 )]
 pub async fn handle_set_status(
     State(state): State<TokenServerState>,
+    headers: HeaderMap,
     principal: Principal,
     Path(owner): Path<String>,
     Json(req): Json<SetStatusRequest>,
 ) -> Result<Json<BootstrapTokenDto>, (StatusCode, &'static str)> {
     require_perm(&principal, perms::TOKEN_BOOTSTRAP_UPDATE)?;
-    Ok(Json(ops::set_status(&state.db, &owner, &req.status).await?))
+    let actor = Actor::User {
+        user_id: principal.user_id.clone(),
+    };
+    let request_id = request_id_from_headers(&headers);
+    Ok(Json(
+        ops::set_status(&state.db, &owner, &req.status, &actor, &request_id).await?,
+    ))
 }
 
 /// DELETE /v1/admin/bootstrap-tokens/{owner} — 删除。
@@ -207,11 +240,16 @@ pub async fn handle_set_status(
 )]
 pub async fn handle_delete(
     State(state): State<TokenServerState>,
+    headers: HeaderMap,
     principal: Principal,
     Path(owner): Path<String>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
     require_perm(&principal, perms::TOKEN_BOOTSTRAP_DELETE)?;
-    ops::delete(&state.db, &owner).await
+    let actor = Actor::User {
+        user_id: principal.user_id.clone(),
+    };
+    let request_id = request_id_from_headers(&headers);
+    ops::delete(&state.db, &owner, &actor, &request_id).await
 }
 
 /// `/v1/admin/bootstrap-tokens*` 路由（user-jwt + 权限码）。

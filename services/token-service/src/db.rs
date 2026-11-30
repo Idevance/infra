@@ -127,6 +127,15 @@ pub const MIGRATIONS: &[Migration] = &[
         marker_table: "token_migration_v006_applied",
         rust_step: None,
     },
+    // V007（WP-LMMS-SERVICE-AUTH-FIX1）：Bootstrap Token 管理审计表。
+    // 纯 CREATE TABLE IF NOT EXISTS 幂等脚本，无需 rust_step。
+    Migration {
+        version: "V007",
+        sql_mysql: include_str!("../migrations/mysql/V007__bootstrap_token_audit.sql"),
+        sql_postgres: include_str!("../migrations/postgres/V007__bootstrap_token_audit.sql"),
+        marker_table: "token_migration_v007_applied",
+        rust_step: None,
+    },
 ];
 
 /// 需要状态感知逻辑的迁移步（WP-02-R2）。纯 SQL 无法在「分号切分 +
@@ -431,7 +440,7 @@ mod tests {
         let versions: Vec<&str> = MIGRATIONS.iter().map(|m| m.version).collect();
         assert_eq!(
             versions,
-            vec!["V001", "V002", "V003", "V004", "V005", "V006"]
+            vec!["V001", "V002", "V003", "V004", "V005", "V006", "V007"]
         );
     }
 

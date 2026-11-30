@@ -111,6 +111,9 @@ services:
       SERVICE_NAME: "token-service"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}"
       TOKEN_DATABASE_URL: "${DATABASE_URL}"
+      # WP-LMMS-SERVICE-AUTH-FIX1：Bootstrap Token 管理面管理员清单
+      # （逗号分隔 canonical bootstrap owner；空 = fail-closed 全拒）。
+      TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS: "${TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS:-}"
     volumes:
       # JWT signing keys must survive container recreation (2026-11-23 key
       # persistence). First boot generates keystore.json here; later boots

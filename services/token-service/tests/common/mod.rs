@@ -156,16 +156,27 @@ pub const TEST_PUBLIC_PEM: &str =
 /// 构造带真实 DB pool 的 TokenServerState（HTTP 级测试用，oneshot 房规）。
 /// `user_service_url` 指向不可达地址 → claims 拉取走降级路径。
 ///
-/// `service_jwt_grant_admins` 默认为**空清单**（fail-closed：任何 service-jwt
-/// 调 grant 管理面都会 403）——需要 service-jwt 管理面放行的测试用
-/// [`build_state_with_admins`]。
+/// `service_jwt_grant_admins` / `service_jwt_bootstrap_token_admins` 默认均为
+/// **空清单**（fail-closed：任何 service-jwt 调 grant / Bootstrap Token 管理
+/// 面都会 403）——需要放行的测试用 [`build_state_with_admins`]
+///（grant 面）/ [`build_state_with_bootstrap_admins`]（Bootstrap Token 面）。
 pub fn build_state(pool: DbPool) -> token_service::TokenServerState {
-    build_state_with_admins(pool, Vec::new())
+    build_state_with_bootstrap_admins(pool, Vec::new(), Vec::new())
 }
 
 /// 同 [`build_state`]，但可指定 grant 管理员清单
-///（WP-LMMS-SERVICE-JWT-AUDIENCE-ADMIN-02 P1-01）。
+///（WP-LMMS-SERVICE-JWT-AUDIENCE-ADMIN-02 P1-01）。Bootstrap Token 清单为空。
 pub fn build_state_with_admins(pool: DbPool, admins: Vec<&str>) -> token_service::TokenServerState {
+    build_state_with_bootstrap_admins(pool, admins, Vec::new())
+}
+
+/// 同 [`build_state`]，但可分别指定 grant 管理员与 Bootstrap Token 管理员
+/// 清单（WP-LMMS-SERVICE-AUTH-FIX1；两份清单相互独立）。
+pub fn build_state_with_bootstrap_admins(
+    pool: DbPool,
+    grant_admins: Vec<&str>,
+    bootstrap_admins: Vec<&str>,
+) -> token_service::TokenServerState {
     // fixture PEM 以 legacy kid="default" 进 keystore（内存构造，不落盘），
     // 与 mint_service_bearer / sign_token 的 legacy kid 链路一致。
     let keystore = token_service::keystore::KeyStore::from_legacy_pems(
@@ -194,7 +205,10 @@ pub fn build_state_with_admins(pool: DbPool, admins: Vec<&str>) -> token_service
         keys: std::sync::Arc::new(std::sync::RwLock::new(keystore)),
         jwks,
         service_jwt_grant_admins: std::sync::Arc::new(
-            admins.into_iter().map(String::from).collect(),
+            grant_admins.into_iter().map(String::from).collect(),
+        ),
+        service_jwt_bootstrap_token_admins: std::sync::Arc::new(
+            bootstrap_admins.into_iter().map(String::from).collect(),
         ),
     }
 }

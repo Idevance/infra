@@ -30,6 +30,67 @@ async fn insert_token(pool: &token_service::db::DbPool, owner: &str, token: &str
     .expect("insert bootstrap token");
 }
 
+/// AUTH-FIX1：池级 bootstrap token 写函数已收口到 ops 事务路径并删除；
+/// 本文件的历史用例改为直接驱动事务版本（行为与旧池级函数一致）。
+async fn bt_rotate(
+    pool: &token_service::db::DbPool,
+    owner: &str,
+    grace_period_sec: i64,
+) -> Option<(String, Option<chrono::DateTime<chrono::Utc>>)> {
+    let mut tx = pool.begin().await.expect("begin tx");
+    let exists = token_service::models::bootstrap_token::find_by_owner_for_update(&mut tx, owner)
+        .await
+        .expect("lock row")
+        .is_some();
+    let out = if exists {
+        Some(
+            token_service::models::bootstrap_token::rotate_tx(&mut tx, owner, grace_period_sec)
+                .await
+                .expect("rotate"),
+        )
+    } else {
+        None
+    };
+    tx.commit().await.expect("commit");
+    out
+}
+
+async fn bt_set_status(pool: &token_service::db::DbPool, owner: &str, status: &str) -> bool {
+    let mut tx = pool.begin().await.expect("begin tx");
+    let exists = token_service::models::bootstrap_token::find_by_owner_for_update(&mut tx, owner)
+        .await
+        .expect("lock row")
+        .is_some();
+    let out = if exists {
+        token_service::models::bootstrap_token::set_status_tx(&mut tx, owner, status)
+            .await
+            .expect("set status")
+            > 0
+    } else {
+        false
+    };
+    tx.commit().await.expect("commit");
+    out
+}
+
+async fn bt_delete(pool: &token_service::db::DbPool, owner: &str) -> bool {
+    let mut tx = pool.begin().await.expect("begin tx");
+    let exists = token_service::models::bootstrap_token::find_by_owner_for_update(&mut tx, owner)
+        .await
+        .expect("lock row")
+        .is_some();
+    let out = if exists {
+        token_service::models::bootstrap_token::delete_tx(&mut tx, owner)
+            .await
+            .expect("delete")
+            > 0
+    } else {
+        false
+    };
+    tx.commit().await.expect("commit");
+    out
+}
+
 /// 插入一条显式 grant（非系统默认，模拟人工/迁移授予）。
 #[allow(dead_code)] // 供后续按用例扩展显式授权场景；当前负向用例走系统 grant
 async fn insert_grant(pool: &token_service::db::DbPool, owner: &str, audience: &str) {
@@ -475,11 +536,9 @@ async fn grace_period_token_resolves_to_canonical_owner_grants() {
         .expect("ensure grants");
 
     // rotate with grace：当前行换新 token，旧 token 进 `iam-service#old` 行
-    let (new_plain, old_expiry) =
-        token_service::models::bootstrap_token::rotate(&pool, "iam-service", 3600)
-            .await
-            .expect("rotate")
-            .expect("owner exists");
+    let (new_plain, old_expiry) = bt_rotate(&pool, "iam-service", 3600)
+        .await
+        .expect("owner exists");
     assert!(old_expiry.is_some());
     assert_ne!(new_plain, "bt-iam-current");
 
@@ -513,9 +572,8 @@ async fn rotation_does_not_lose_grants() {
     token_service::models::service_jwt_grant::ensure_system_grants(&pool)
         .await
         .expect("ensure grants");
-    token_service::models::bootstrap_token::rotate(&pool, "iam-service", 0)
+    bt_rotate(&pool, "iam-service", 0)
         .await
-        .expect("rotate")
         .expect("owner exists");
 
     let grants = token_service::models::service_jwt_grant::list_all(&pool)
@@ -537,12 +595,11 @@ async fn admin_token_ops_cannot_touch_system_grants() {
         .expect("ensure grants");
 
     // 现有管理操作只作用于 token_bootstrap_tokens 表
-    token_service::models::bootstrap_token::set_status(&pool, "iam-service", "disabled")
-        .await
-        .expect("disable owner");
-    token_service::models::bootstrap_token::delete(&pool, "iam-service")
-        .await
-        .expect("delete owner");
+    assert!(
+        bt_set_status(&pool, "iam-service", "disabled").await,
+        "disable owner"
+    );
+    assert!(bt_delete(&pool, "iam-service").await, "delete owner");
 
     let grants = token_service::models::service_jwt_grant::list_all(&pool)
         .await
