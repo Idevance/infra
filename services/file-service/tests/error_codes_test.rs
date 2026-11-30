@@ -23,3 +23,8 @@ fn presign_expired_returns_3001() {
     let err = AppError::presign_expired("expired");
     assert_eq!(err.code(), "FILE_PRESIGN_3001");
 }
+#[test]
+fn tenant_scope_required_returns_1002() {
+    let err = AppError::tenant_scope_required("cross-tenant rejected");
+    assert_eq!(err.code(), "FILE_ITEM_1002");
+}

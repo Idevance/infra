@@ -5,6 +5,7 @@ pub trait AppErrorExt {
     fn file_upload_failed(msg: impl Into<String>) -> Self;
     fn file_too_large(msg: impl Into<String>) -> Self;
     fn presign_expired(msg: impl Into<String>) -> Self;
+    fn tenant_scope_required(msg: impl Into<String>) -> Self;
 }
 
 impl AppErrorExt for AppError {
@@ -19,5 +20,8 @@ impl AppErrorExt for AppError {
     }
     fn presign_expired(msg: impl Into<String>) -> Self {
         Self::unauthorized("FILE_PRESIGN_3001", msg)
+    }
+    fn tenant_scope_required(msg: impl Into<String>) -> Self {
+        Self::forbidden("FILE_ITEM_1002", msg)
     }
 }

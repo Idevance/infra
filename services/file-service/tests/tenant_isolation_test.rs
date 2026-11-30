@@ -309,3 +309,140 @@ async fn user_jwt_rejected_on_file_routes() {
         "user-jwt must not create presign urls"
     );
 }
+/// FIX1-3.1：CrossTenant（ct=true）上传必须显式拒绝（403），
+/// 不得静默落到租户 1（回归 `scope.tenant_id().unwrap_or(1)`）。
+#[tokio::test]
+async fn cross_tenant_upload_is_rejected() {
+    let ctx = setup().await;
+    let admin_token = make_token(&ctx.key_pair, "platform_admin", 1, true);
+
+    let boundary = "----fix1ct";
+    let metadata = r#"{"filename":"ct.txt","content_type":"text/plain"}"#;
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ct.txt\"\r\n\r\nct-bytes\r\n--{boundary}--\r\n"
+    );
+
+    let resp = ctx
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/file/upload")
+                .header("Authorization", format!("Bearer {}", admin_token))
+                .header(
+                    "content-type",
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "CrossTenant upload must be rejected with 403"
+    );
+
+    let (rows,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files")
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0, "拒绝后不得留下任何文件记录（含租户 1）");
+}
+
+/// FIX1-3.1：租户 A 不能删除租户 B 的文件（delete 走 get_file_info 的
+/// and_tenant，跨租户 404 短路，DB 行保留）。
+#[tokio::test]
+async fn tenant_a_cannot_delete_tenant_b_file() {
+    let ctx = setup().await;
+
+    let t2_file = seed_file(&ctx.pool, 2).await;
+    let t1_token = make_token(&ctx.key_pair, "user-1", 1, false);
+
+    let resp = ctx
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/file/{}", t2_file))
+                .header("Authorization", format!("Bearer {}", t1_token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "tenant-1 must not delete tenant-2 file"
+    );
+
+    let (rows,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files WHERE id = ?")
+        .bind(&t2_file)
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 1, "tenant-2 文件必须原样保留");
+}
+
+/// FIX1-3.1：缺失租户上下文（无 Authorization）必须 fail closed（401），
+/// 不得以任何默认租户进入业务路径。
+#[tokio::test]
+async fn missing_authorization_is_rejected() {
+    let ctx = setup().await;
+    let t1_file = seed_file(&ctx.pool, 1).await;
+
+    let resp = ctx
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/file/list")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "list needs auth");
+
+    let resp = ctx
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/file/{}", t1_file))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::UNAUTHORIZED,
+        "download needs auth"
+    );
+
+    let resp = ctx
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/file/upload")
+                .header("content-type", "multipart/form-data; boundary=x")
+                .body(Body::from("--x--\r\n"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "upload needs auth");
+
+    let (rows,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files")
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 1, "只有 seed 的一行，无 Authorization 不得写入");
+}

@@ -88,10 +88,16 @@ pub mod codes {
     pub const AUD_LOG_6003: &str = "AUD_LOG_6003";
     /// file not found
     pub const FILE_ITEM_1001: &str = "FILE_ITEM_1001";
+    /// tenant scope required
+    pub const FILE_ITEM_1002: &str = "FILE_ITEM_1002";
     /// file upload failed
     pub const FILE_UPLOAD_2001: &str = "FILE_UPLOAD_2001";
     /// file too large
     pub const FILE_UPLOAD_2002: &str = "FILE_UPLOAD_2002";
+    /// temporary file TTL must be positive
+    pub const FILE_UPLOAD_2003: &str = "FILE_UPLOAD_2003";
+    /// invalid query parameter
+    pub const FILE_QUERY_2005: &str = "FILE_QUERY_2005";
     /// presign url expired
     pub const FILE_PRESIGN_3001: &str = "FILE_PRESIGN_3001";
     /// file read failed
@@ -145,8 +151,11 @@ pub fn message(code: &str) -> &str {
         "AUD_LOG_6002" => "export format not supported",
         "AUD_LOG_6003" => "export generation failed",
         "FILE_ITEM_1001" => "file not found",
+        "FILE_ITEM_1002" => "tenant scope required",
         "FILE_UPLOAD_2001" => "file upload failed",
         "FILE_UPLOAD_2002" => "file too large",
+        "FILE_UPLOAD_2003" => "temporary file TTL must be positive",
+        "FILE_QUERY_2005" => "invalid query parameter",
         "FILE_PRESIGN_3001" => "presign url expired",
         "FILE_READ_4001" => "file read failed",
         "FILE_DELETE_4002" => "refine forbidden for caller",
@@ -201,8 +210,11 @@ pub fn kind(code: &str) -> ErrorKind {
         "AUD_LOG_6002" => ErrorKind::BadRequest,
         "AUD_LOG_6003" => ErrorKind::Internal,
         "FILE_ITEM_1001" => ErrorKind::NotFound,
+        "FILE_ITEM_1002" => ErrorKind::Forbidden,
         "FILE_UPLOAD_2001" => ErrorKind::Internal,
         "FILE_UPLOAD_2002" => ErrorKind::BadRequest,
+        "FILE_UPLOAD_2003" => ErrorKind::BadRequest,
+        "FILE_QUERY_2005" => ErrorKind::BadRequest,
         "FILE_PRESIGN_3001" => ErrorKind::Unauthorized,
         "FILE_READ_4001" => ErrorKind::Internal,
         "FILE_DELETE_4002" => ErrorKind::Forbidden,

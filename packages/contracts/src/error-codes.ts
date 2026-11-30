@@ -44,8 +44,11 @@ export type ErrorCode =
   | 'AUD_LOG_6002'
   | 'AUD_LOG_6003'
   | 'FILE_ITEM_1001'
+  | 'FILE_ITEM_1002'
   | 'FILE_UPLOAD_2001'
   | 'FILE_UPLOAD_2002'
+  | 'FILE_UPLOAD_2003'
+  | 'FILE_QUERY_2005'
   | 'FILE_PRESIGN_3001'
   | 'FILE_READ_4001'
   | 'FILE_DELETE_4002'
@@ -94,8 +97,11 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   'AUD_LOG_6002': 'export format not supported',
   'AUD_LOG_6003': 'export generation failed',
   'FILE_ITEM_1001': 'file not found',
+  'FILE_ITEM_1002': 'tenant scope required',
   'FILE_UPLOAD_2001': 'file upload failed',
   'FILE_UPLOAD_2002': 'file too large',
+  'FILE_UPLOAD_2003': 'temporary file TTL must be positive',
+  'FILE_QUERY_2005': 'invalid query parameter',
   'FILE_PRESIGN_3001': 'presign url expired',
   'FILE_READ_4001': 'file read failed',
   'FILE_DELETE_4002': 'refine forbidden for caller',

@@ -6,10 +6,45 @@ use crate::models::presign_url::{
 use crate::storage::object_store::ObjectStore;
 use bytes::Bytes;
 use digua_common_db::WithTenantScope;
-use digua_common_db::{db_execute, db_qb_execute, db_qb_fetch_all, db_qb_fetch_optional, DbPool};
+use digua_common_db::{
+    db_execute, db_qb_execute, db_qb_fetch_all, db_qb_fetch_one, db_qb_fetch_optional, DbPool,
+};
 use digua_jwt_ctx::TenantScope;
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// COUNT(*) result row shared by the list query total.
+#[derive(sqlx::FromRow)]
+struct CountRow {
+    count: i64,
+}
+
+/// Append the WHERE fragments shared by the list query and its COUNT twin.
+///
+/// Written as a macro (not a generic fn) because `QueryBuilder::push_bind`
+/// requires per-backend `Encode` bounds that cannot be expressed generically
+/// — same rationale as the triplicated `WithTenantScope` impls in
+/// `digua_common_db::scope`. Both call sites below expand this macro so the
+/// filter set is identical by construction (COUNT == list semantics).
+macro_rules! push_file_filters {
+    ($qb:expr, $query:expr, $scope:expr, $extra_tenant:expr) => {
+        $qb.and_tenant($scope);
+        // CrossTenant ops path: optional client-supplied tenant narrowing.
+        if let Some(tid) = $extra_tenant {
+            $qb.push(" AND tenant_id = ").push_bind(tid);
+        }
+        if let Some(user_id) = $query.user_id.as_deref().filter(|s| !s.is_empty()) {
+            $qb.push(" AND user_id = ").push_bind(user_id.to_string());
+        }
+        // Fuzzy match, mirroring iam_service list conventions (username LIKE).
+        // Empty string is treated as "filter not provided".
+        if let Some(filename) = $query.filename.as_deref().filter(|s| !s.is_empty()) {
+            $qb.push(" AND filename LIKE ")
+                .push_bind(format!("%{filename}%"));
+        }
+    };
+}
 
 /// S3 SigV4 query authentication supports at most seven days.
 const MAX_PRESIGN_TTL_SECONDS: i64 = 7 * 24 * 60 * 60;
@@ -58,6 +93,21 @@ impl FileService {
             )));
         }
 
+        // tenant_id 只来自已验证的 TenantScope（fail-closed）：
+        // - Single(tid) → 使用网关验签后的 tid claim；
+        // - CrossTenant → 上传必须有明确目标租户，当前接口不提供该通道，显式拒绝
+        //   （参照 notification-service create 的同一裁决；跨租户写入将来走
+        //   独立授权端点 + 显式 tenant_id 参数）。
+        // 客户端 metadata 里的 tenant_id 字段从来不被信任（仅 SDK 兼容字段）。
+        let tenant_id = match scope {
+            TenantScope::Single(tid) => *tid,
+            TenantScope::CrossTenant => {
+                return Err(AppError::tenant_scope_required(
+                    "upload requires a single-tenant scope; cross-tenant upload is rejected",
+                ));
+            }
+        };
+
         let is_temporary = meta.is_temporary.unwrap_or(false);
         let now = chrono::Utc::now();
         let expires_at = if is_temporary {
@@ -79,15 +129,21 @@ impl FileService {
         // Object keys are server-generated and never contain client-controlled filename bytes.
         let storage_path = id.clone();
         let data_len = data.len();
+        // SHA-256 over the uploaded bytes (not filename/path/client-supplied
+        // hash). Single pass over the in-memory buffer — the upload path is
+        // already fully buffered (`Bytes`), so this does not re-read or
+        // double-buffer the content.
+        let hash = Sha256::digest(&data);
+        let hash = format!("{hash:x}");
         let info = FileInfo {
             url: String::new(),
             id: id.clone(),
             filename: meta.filename,
             content_type: meta.content_type,
             size: data_len as i64,
-            hash: None,
+            hash: Some(hash),
             storage_path: storage_path.clone(),
-            tenant_id: scope.tenant_id().unwrap_or(1),
+            tenant_id,
             user_id: meta.user_id,
             is_temporary,
             expires_at,
@@ -210,16 +266,54 @@ impl FileService {
         scope: &TenantScope,
     ) -> AppResult<PagedFiles> {
         let page = query.page.unwrap_or(1).max(1);
-        let size = query.size.unwrap_or(20).min(100);
-        let offset = (page - 1) * size;
+        let size = query.size.unwrap_or(20).clamp(1, 100);
+        // 宽整数计算避免 u32 乘法溢出（HTTP 可传 page=u32::MAX）。
+        // page >= 1 由上面的 max(1) 保证；saturating_mul 再兜底，
+        // min(i64::MAX) 保证转 i64 不回绕、不产生负 OFFSET。
+        let offset = (u64::from(page) - 1)
+            .saturating_mul(u64::from(size))
+            .min(i64::MAX as u64) as i64;
+
+        // CrossTenant（平台运维通道，见 tenant_isolation_test 的 mesh-only
+        // ruling）下客户端 tenant_id 仅作**可选收窄**；Single scope 时它被
+        // and_tenant 强制覆盖，不可越权。非法值显式 400（不静默吞掉格式错误）。
+        let extra_tenant = match scope {
+            TenantScope::CrossTenant => match query.tenant_id.as_deref() {
+                None => None,
+                Some(raw) => {
+                    let tid: i64 = raw.parse().map_err(|_| {
+                        AppError::bad_request(
+                            "FILE_QUERY_2005",
+                            "tenant_id must be a non-negative integer",
+                        )
+                    })?;
+                    if tid < 0 {
+                        return Err(AppError::bad_request(
+                            "FILE_QUERY_2005",
+                            "tenant_id must be a non-negative integer",
+                        ));
+                    }
+                    Some(tid)
+                }
+            },
+            TenantScope::Single(_) => None,
+        };
+
+        // COUNT 与列表查询共享同一 `push_file_filters!` 宏展开 → 过滤条件
+        // 与租户边界按构造保证一致（total = 完整匹配数，而非当前页长度）。
+        let total: i64 = db_qb_fetch_one!(&self.pool, CountRow, |qb| {
+            qb.push("SELECT COUNT(*) AS count FROM file_files WHERE 1=1");
+            push_file_filters!(qb, query, scope, extra_tenant);
+        })?
+        .count;
+
         let files: Vec<FileInfo> = db_qb_fetch_all!(&self.pool, FileInfo, |qb| {
             qb.push("SELECT * FROM file_files WHERE 1=1");
-            qb.and_tenant(scope);
+            push_file_filters!(qb, query, scope, extra_tenant);
             qb.push(" ORDER BY created_at DESC LIMIT ")
                 .push_bind(size as i64);
-            qb.push(" OFFSET ").push_bind(offset as i64);
+            qb.push(" OFFSET ").push_bind(offset);
         })?;
-        let total = files.len() as i64;
         Ok(PagedFiles {
             items: files,
             total,

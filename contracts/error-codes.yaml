@@ -146,11 +146,20 @@ codes:
   FILE_ITEM_1001:
     message: "file not found"
     kind: NotFound
+  FILE_ITEM_1002:
+    message: "tenant scope required"
+    kind: Forbidden
   FILE_UPLOAD_2001:
     message: "file upload failed"
     kind: Internal
   FILE_UPLOAD_2002:
     message: "file too large"
+    kind: BadRequest
+  FILE_UPLOAD_2003:
+    message: "temporary file TTL must be positive"
+    kind: BadRequest
+  FILE_QUERY_2005:
+    message: "invalid query parameter"
     kind: BadRequest
   FILE_PRESIGN_3001:
     message: "presign url expired"
