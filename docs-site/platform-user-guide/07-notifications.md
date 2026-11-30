@@ -38,9 +38,25 @@ OpenAPI 中公告状态包括：
 - 撤销：`POST /notification/announcements/{id}/revoke`
 - 标记单条已读：`POST /notification/announcements/{id}/read`（幂等：首次返回 `{ "ok": true, "changed": true }`，重复返回 `changed: false`；公告不存在、未投递给当前用户、跨租户、未发布/已撤销或已过期时返回 404）
 - 全部标记已读：`POST /notification/announcements/read-all`
-- 未读计数：`GET /notification/unread-count`
+- 未读计数：`GET /notification/unread-count`（以数据库为权威来源实时计算，不依赖缓存；公告发布投递后立即反映，已读/全部已读后立即减少）
 
-当前 OpenAPI 的用户公告列表响应是 `Announcement[]`，查询参数为 `pinned`、`active`；管理列表为租户范围内的 `Announcement[]`。当前 OpenAPI 未定义公告 update API，不要在 UI 中假设存在通用更新接口。以 `services/notification-service/openapi.yaml` 和 `services/notification-service/src/rest.rs` 为准。
+面向当前用户的公告列表（`GET /notification/announcements`）返回分页信封，查询参数为 `pinned`、`active`、`page`、`size`：
+
+- `page` 从 **1** 开始；`size` 默认 **20**，上限 **100**。
+- `total` 是**当前过滤条件命中的总记录数**，不是当前页行数；翻页时不变。
+
+响应示例（与 `services/notification-service/openapi.yaml` 的 `PagedAnnouncements` 一致）：
+
+```json
+{
+  "items": [ { "id": 1, "title": "...", "read": false, "...": "Announcement 其余字段" } ],
+  "total": 42,
+  "page": 1,
+  "size": 20
+}
+```
+
+管理列表（`GET /notification/announcements/manage`）仍为租户范围内的 `Announcement[]`（未分页）。当前 OpenAPI 未定义公告 update API，不要在 UI 中假设存在通用更新接口。以 `services/notification-service/openapi.yaml` 和 `services/notification-service/src/rest.rs` 为准。
 
 ## 7.5 WebSocket 实时推送
 

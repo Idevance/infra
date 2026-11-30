@@ -3,7 +3,6 @@ use crate::db::{Db, ReadOutcome};
 use crate::error::{AppError, AppResult};
 use crate::iam_client::IamMemberClient;
 use crate::models::*;
-use crate::redis_cli::RedisCli;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -24,7 +23,6 @@ const DEFAULT_PAGE_SIZE: u32 = 20;
 #[derive(Clone)]
 pub struct RestState {
     pub db: Db,
-    pub redis: RedisCli,
     pub rate_limiter: RateLimiter,
     pub iam_client: Arc<IamMemberClient>,
     /// Phase 5-B: JWKS cache for verifying inbound user-jwt.
@@ -316,19 +314,17 @@ pub async fn read_one(
 ) -> AppResult<Json<serde_json::Value>> {
     // 仅当公告已投递给本人（且 published、未过期、本租户）才允许创建 read 记录，
     // 杜绝为任意公告 ID 伪造已读。三态由 `mark_delivered_read` 区分：
-    //   首次已读   → 200 changed=true（并递减未读缓存）
+    //   首次已读   → 200 changed=true
     //   重复已读   → 200 changed=false（幂等，不误判为 404）
     //   不可访问   → 404（不存在 / 未投递 / 跨租户 / 未发布 / 已撤销 / 已过期，
     //                统一 404 不泄露存在性，与 detail 的约定一致）
+    // 未读数没有缓存（unread_count 以 DB 为权威来源），这里无需再动 Redis。
     let changed = match s
         .db
         .mark_delivered_read(id, &me.user_id, me.tenant_id)
         .await?
     {
-        ReadOutcome::NewlyRead => {
-            s.redis.decr_unread_floor0(me.user_id).await.ok();
-            true
-        }
+        ReadOutcome::NewlyRead => true,
         ReadOutcome::AlreadyRead => false,
         ReadOutcome::Inaccessible => return Err(AppError::NotFound),
     };
@@ -340,7 +336,7 @@ pub async fn read_one(
     path = "/notification/unread-count",
     summary = "Get unread notification count",
     responses(
-        (status = 200, description = "获取未读数", body = serde_json::Value),
+        (status = 200, description = "获取未读数（以数据库为权威来源）", body = serde_json::Value),
     ),
     tag = "notifications"
 )]
@@ -348,17 +344,11 @@ pub async fn unread_count(
     State(s): State<RestState>,
     me: Identity,
 ) -> AppResult<Json<serde_json::Value>> {
-    // Redis 是缓存不是事实源：读失败时回退数据库真值并尽力回填缓存，
-    // 不允许短暂 Redis 故障把未读数伪装成 0。
-    let count = match s.redis.get_unread(me.user_id.clone()).await {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!(error = %e, user_id = %me.user_id, "unread redis read failed, falling back to db");
-            let db_count = s.db.unread_count_db(&me.user_id, me.tenant_id).await?;
-            s.redis.set_unread(me.user_id.clone(), db_count).await.ok();
-            db_count
-        }
-    };
+    // 未读数以数据库为权威来源（低并发假设下的最简实现）：直接按
+    // 已投递 + published + 未过期 + 本租户 − 已读 计算。不经过 Redis：
+    // 曾经的"缓存 + 失败回退"无法解决缓存值陈旧的问题（公告发布投递后
+    // 缓存并不会同步），任何基于缓存的路径都可能返回偏小的数字。
+    let count = s.db.unread_count_db(&me.user_id, me.tenant_id).await?;
     Ok(Json(serde_json::json!({ "count": count })))
 }
 #[utoipa::path(
@@ -376,6 +366,5 @@ pub async fn read_all(
 ) -> AppResult<Json<serde_json::Value>> {
     // 严格限定：本人已投递 + published + 未过期 + **本租户**。
     let changed = s.db.mark_all_read(&me.user_id, me.tenant_id).await?;
-    s.redis.set_unread(me.user_id, 0).await.ok();
     Ok(Json(serde_json::json!({ "ok": true, "changed": changed })))
 }

@@ -1,20 +1,20 @@
 //! handler 级测试：走**真实** `rest::router` + `Principal` 验签 + 真库，
 //! 覆盖 FIX-01（发布权限码）、FIX-02 / FIX-03（已读三态与过期 → 404）、
-//! FIX-04（Redis 故障时 unread_count 回退 DB）。
+//! FIX2-02（未读数以 DB 为权威来源，Redis 的值/故障均不影响结果）。
 //!
 //! 库由 `common::spawn_db_env()` 选方言：设了 `TEST_PG_URL` 走 PG，否则走 MySQL。
 //! 造数全程走生产 API，文件内没有方言 SQL。
 //!
-//! CI 覆盖现状（2026-11-30）：`dialect-matrix.yml` 的 MySQL job（`test-services`）
-//! 包列表里没有 notification_service，本包只在 `test-services-postgres (rest)`
-//! job 里跑，而该 job 设了 `TEST_PG_URL` —— 所以 **CI 上本文件走的是 PG**；
-//! MySQL 侧需在不设 `TEST_PG_URL` 的环境下执行（本地，或
-//! `scripts/run-tests-docker.js`），两边都跑过才算双方言验证。
+//! CI 覆盖（FIX2-01 起）：`dialect-matrix.yml` 的 MySQL job（`test-services`）
+//! 与 PG job（`test-services-postgres (rest)`）都编译并运行本包，PG job 设
+//! `TEST_PG_URL`（本文件走 PG），MySQL job 只设 `TEST_MYSQL_HOST/PORT`
+//! （本文件走 MySQL）—— 两个 job 各用本方言把同一批用例跑一遍。
 //!
-//! Redis 用本地 **RESP2 假服务器**注入故障（[`FakeRedis`]）：只对 `GET` / `SET`
-//! 按模式回包，其余命令（`DECR`、限流的 `EVALSHA` 等）一律回错误 —— 上层对
-//! 这两类本就是"尽力而为"（`decr` 结果 `.ok()` 丢弃、限流 fail-open），因此不改变
-//! 被测路径。这样无需改动生产代码结构，也不依赖真实 Redis / testcontainers。
+//! Redis 用本地 **RESP2 假服务器**（[`FakeRedis`]）：未读数不再使用 Redis 后，
+//! 它仍作为限流器的连接端点存在（限流对 Redis 错误 fail-open），同时被
+//! stale/failing 用例用来证明 Redis 的任何值或故障都不影响未读数结果。
+//! 假服务器对不认识的命令一律回错误；无需改动生产代码结构，
+//! 也不依赖真实 Redis / testcontainers。
 
 mod common;
 
@@ -158,6 +158,10 @@ async fn read_command<R: AsyncBufRead + Unpin>(r: &mut R) -> std::io::Result<Opt
 
 // ── 夹具 ─────────────────────────────────────────────────────────────────
 
+/// `redis_url` 只用于**限流器**的连接（限流对 Redis 错误 fail-open，假服务器
+/// 对 `EVALSHA` 回错也不影响被测路径）。未读数不再经过 Redis：
+/// `unread_count` 直接查库（FIX2-02），下面的 stale/failing-Redis 用例正是
+/// 用来证明 Redis 的任何值/故障都不影响接口结果。
 async fn make_state(db: Db, redis_url: &str) -> RestState {
     let redis = RedisCli::connect(redis_url)
         .await
@@ -182,7 +186,6 @@ async fn make_state(db: Db, redis_url: &str) -> RestState {
     ));
     RestState {
         rate_limiter: RateLimiter::new(redis.conn.clone(), rest::default_limits()),
-        redis,
         iam_client: Arc::new(IamMemberClient::new(
             http,
             "http://127.0.0.1:9".into(),
@@ -529,17 +532,94 @@ async fn publish_legacy_admin_role_still_allowed_via_compatibility_path() {
     assert_eq!(body["status"], "published");
 }
 
-// ── FIX-04：Redis 故障时 unread_count 回退 DB ────────────────────────────
+// ── FIX2-02：未读数以数据库为权威来源（不经 Redis）────────────────────────
+//
+// 旧实现是"Redis 缓存 + 读失败回退 DB"，但公告发布投递从不更新缓存，
+// Redis 正常时可能返回陈旧的小数字。现改为 unread_count 直接查库，
+// 这里用假 Redis 证明：无论 Redis 返回什么值或报什么错，接口结果都等于
+// DB 真值。真实宕机场景（redis-rs 重连重试后才报错）不在此覆盖——
+// handler 已无任何 Redis 未读代码路径，可用 grep 复核。
 
-/// 造 2 条投递给 `u1` 的未读公告，并确认 DB 真值为 2（与 Redis 侧的值刻意不同）。
+/// 造 2 条投递给 `u1` 的未读公告，并确认 DB 真值为 2。
 async fn seed_two_unread(db: &Db) {
     delivered(db, TENANT_A, "u1", false).await;
     delivered(db, TENANT_A, "u1", false).await;
     assert_eq!(db.unread_count_db("u1", TENANT_A).await.unwrap(), 2);
 }
 
+/// 场景 2：DB 没有任何未读 → 0。
 #[tokio::test]
-async fn unread_count_uses_redis_value_when_available() {
+async fn unread_count_zero_when_no_deliveries() {
+    let h = common::spawn_db_env().await;
+    let redis = FakeRedis::start(RedisMode {
+        get: Some(99),
+        set_ok: true,
+    })
+    .await;
+    let app = app(make_state(h.db.clone(), &redis.url).await);
+
+    // 同租户但没有投递记录的用户；Redis 里的 99 也不得泄漏成结果。
+    let (status, body) = call(
+        &app,
+        "GET",
+        "/notification/unread-count",
+        &token("nobody", TENANT_A, &[], &[]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "count": 0 }));
+}
+
+/// 场景 5：公告**发布并产生投递**后，未读数立即反映新投递（走真实
+/// publish_announcement 投递路径，不经任何缓存刷新步骤）。
+#[tokio::test]
+async fn unread_count_reflects_publish_delivery_immediately() {
+    let h = common::spawn_db_env().await;
+    let redis = FakeRedis::start(RedisMode {
+        get: Some(0),
+        set_ok: true,
+    })
+    .await;
+    let app = app(make_state(h.db.clone(), &redis.url).await);
+
+    // 先确认初始为 0（Redis 里也故意放了 0）
+    let (status, body) = call(
+        &app,
+        "GET",
+        "/notification/unread-count",
+        &token("a1", TENANT_A, &[], &[]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "count": 0 }));
+
+    // scheduled 公告 → 走生产 publish_announcement（创建 deliveries）→ 立即查询
+    let ann = scheduled(&h.db, TENANT_A, "a1").await;
+    let users =
+        h.db.publish_announcement(ann, &digua_jwt_ctx::TenantScope::Single(TENANT_A))
+            .await
+            .unwrap();
+    assert_eq!(users.len(), 1, "user scope 解析出 a1");
+
+    let (status, body) = call(
+        &app,
+        "GET",
+        "/notification/unread-count",
+        &token("a1", TENANT_A, &[], &[]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({ "count": 1 }),
+        "发布投递后未读数必须立即反映 DB（Redis 里是旧值 0）"
+    );
+}
+
+/// 场景 4：Redis 正常但值陈旧（7 ≠ DB 的 2）→ 返回 DB 真值；
+/// 同时断言不再有任何未读缓存写入（SET 仅可能来自旧逻辑）。
+#[tokio::test]
+async fn unread_count_ignores_stale_redis_value() {
     let h = common::spawn_db_env().await;
     seed_two_unread(&h.db).await;
     let redis = FakeRedis::start(RedisMode {
@@ -559,50 +639,21 @@ async fn unread_count_uses_redis_value_when_available() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body,
-        json!({ "count": 7 }),
-        "Redis 正常时采用 Redis 的值（而非 DB 的 2）"
+        json!({ "count": 2 }),
+        "Redis 的陈旧值 7 不得影响结果（DB 真值 2）"
     );
     assert!(
         redis.commands_named("SET").is_empty(),
-        "Redis 命中时不回填：{:?}",
+        "未读数不再写缓存：{:?}",
         redis.commands()
     );
 }
 
+/// 场景 3：Redis 对 GET/SET 全部报错 → 未读数仍然正确。
+/// （真实宕机时 redis-rs 先重连重试再报错，表现为同样的命令错误，
+/// 只是多一段延迟；handler 对错误的处理路径与此处相同。）
 #[tokio::test]
-async fn unread_count_falls_back_to_db_when_redis_get_fails() {
-    let h = common::spawn_db_env().await;
-    seed_two_unread(&h.db).await;
-    let redis = FakeRedis::start(RedisMode {
-        get: None,
-        set_ok: true,
-    })
-    .await;
-    let app = app(make_state(h.db.clone(), &redis.url).await);
-
-    let (status, body) = call(
-        &app,
-        "GET",
-        "/notification/unread-count",
-        &token("u1", TENANT_A, &[], &[]),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(
-        body,
-        json!({ "count": 2 }),
-        "Redis 读失败必须返回 DB 真值，而不是 0"
-    );
-
-    // 且尽力回填缓存：SET notif:unread:u1 2
-    let sets = redis.commands_named("SET");
-    assert_eq!(sets.len(), 1, "回退后应回填一次：{:?}", redis.commands());
-    assert_eq!(sets[0][1], RedisCli::unread_key("u1".to_string()));
-    assert_eq!(sets[0][2], "2");
-}
-
-#[tokio::test]
-async fn unread_count_fallback_unaffected_when_repopulate_fails() {
+async fn unread_count_correct_when_redis_errors() {
     let h = common::spawn_db_env().await;
     seed_two_unread(&h.db).await;
     let redis = FakeRedis::start(RedisMode {
@@ -619,11 +670,90 @@ async fn unread_count_fallback_unaffected_when_repopulate_fails() {
         &token("u1", TENANT_A, &[], &[]),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "回填失败不得影响响应：{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, json!({ "count": 2 }));
+    assert_eq!(redis.commands_named("SET").len(), 0, "不尝试写缓存");
+}
+
+/// 场景 6：read_one（首次）后未读数减少。
+#[tokio::test]
+async fn read_one_decreases_unread_count() {
+    let h = common::spawn_db_env().await;
+    seed_two_unread(&h.db).await;
+    let redis = FakeRedis::start(RedisMode {
+        get: None,
+        set_ok: true,
+    })
+    .await;
+    let app = app(make_state(h.db.clone(), &redis.url).await);
+    let ann =
+        h.db.create_announcement(
+            &announcement("u1", chrono::Utc::now() - chrono::Duration::days(2), None),
+            TENANT_A,
+            "boss".into(),
+        )
+        .await
+        .unwrap();
+    deliver_to(&h.db, ann, "u1").await;
+
+    let tok = token("u1", TENANT_A, &[], &[]);
+    let (st, body) = call(&app, "GET", "/notification/unread-count", &tok).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "count": 3 }));
+
+    let (st, body) = call(&app, "POST", &read_uri(ann), &tok).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["changed"], true);
+
+    let (st, body) = call(&app, "GET", "/notification/unread-count", &tok).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "count": 2 }), "首次已读后未读数 -1");
+}
+
+/// 场景 7：read_all 后未读数归零。
+#[tokio::test]
+async fn read_all_zeros_unread_count() {
+    let h = common::spawn_db_env().await;
+    seed_two_unread(&h.db).await;
+    let redis = FakeRedis::start(RedisMode {
+        get: None,
+        set_ok: true,
+    })
+    .await;
+    let app = app(make_state(h.db.clone(), &redis.url).await);
+    let tok = token("u1", TENANT_A, &[], &[]);
+
+    let (st, body) = call(&app, "POST", "/notification/announcements/read-all", &tok).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+
+    let (st, body) = call(&app, "GET", "/notification/unread-count", &tok).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "count": 0 }), "read_all 后未读数归零");
+}
+
+/// 场景 8：跨租户隔离——同名用户在租户 B 看不到租户 A 的未读。
+#[tokio::test]
+async fn unread_count_is_tenant_isolated() {
+    let h = common::spawn_db_env().await;
+    seed_two_unread(&h.db).await;
+    let redis = FakeRedis::start(RedisMode {
+        get: None,
+        set_ok: true,
+    })
+    .await;
+    let app = app(make_state(h.db.clone(), &redis.url).await);
+
+    let (status, body) = call(
+        &app,
+        "GET",
+        "/notification/unread-count",
+        &token("u1", TENANT_B, &[], &[]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
-        redis.commands_named("SET").len(),
-        1,
-        "回填确实尝试过（只是失败）"
+        body,
+        json!({ "count": 0 }),
+        "租户 B 的同名用户不得看到租户 A 的未读"
     );
 }

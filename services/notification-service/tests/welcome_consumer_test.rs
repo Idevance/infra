@@ -1,55 +1,14 @@
+//! iam.user.created → 欢迎公告 的消费链路真库测试。
+//! 未读数缓存移除（FIX2-02，unread_count 以 DB 为权威来源）后，
+//! 本链路不再接触 Redis —— 原来的 Redis testcontainer 夹具一并删除。
+
 mod common;
 
 use chrono::Utc;
 use digua_common_event::events::IamUserCreated;
 use notification_service::db::Db;
-use notification_service::redis_cli::RedisCli;
 use notification_service::service::announcement_service::ensure_welcome_for_user;
-use testcontainers::runners::AsyncRunner;
-use testcontainers_modules::redis::Redis;
-use tokio::sync::OnceCell;
 use uuid::Uuid;
-
-/// One Redis container reused across all 3 welcome tests in this binary so we
-/// don't pay the testcontainers cold-start cost three times. Container lives
-/// for the process lifetime (kept inside the static fixture).
-struct RedisFixture {
-    _container: Option<testcontainers::ContainerAsync<Redis>>,
-    cli: RedisCli,
-}
-
-static REDIS: OnceCell<RedisFixture> = OnceCell::const_new();
-
-/// 与 `scripts/run-tests-docker.js` 的共享容器约定对齐：`REDIS_URL` 存在时直连
-/// 共享 Redis（coder-test-redis，宿主 6379），否则回退本地 testcontainers
-/// （本机 testcontainers 建容器报 OS 53，本地验证必须走共享 env 路径）。
-/// CI 不设 `REDIS_URL`，行为与改造前完全一致。
-async fn redis_cli() -> RedisCli {
-    REDIS
-        .get_or_init(|| async {
-            if let Ok(url) = std::env::var("REDIS_URL") {
-                if !url.trim().is_empty() {
-                    let cli = RedisCli::connect(url.trim()).await.unwrap();
-                    return RedisFixture {
-                        _container: None,
-                        cli,
-                    };
-                }
-            }
-            let c = Redis.start().await.unwrap();
-            let host = c.get_host().await.unwrap();
-            let port = c.get_host_port_ipv4(6379).await.unwrap();
-            let url = format!("redis://{host}:{port}");
-            let cli = RedisCli::connect(&url).await.unwrap();
-            RedisFixture {
-                _container: Some(c),
-                cli,
-            }
-        })
-        .await
-        .cli
-        .clone()
-}
 
 fn payload(user_id: &str, username: &str) -> IamUserCreated {
     IamUserCreated {
@@ -97,7 +56,6 @@ async fn latest_ann_id(db: &Db) -> i64 {
 #[tokio::test]
 async fn welcome_idempotent_and_renders_template() {
     let h = common::spawn_db().await;
-    let redis = redis_cli().await;
     let db = h.db;
 
     let event_id = Uuid::now_v7();
@@ -105,7 +63,6 @@ async fn welcome_idempotent_and_renders_template() {
 
     let created = ensure_welcome_for_user(
         &db.pool,
-        &redis,
         db.outbox_repo.as_ref(),
         event_id,
         77,
@@ -136,7 +93,6 @@ async fn welcome_idempotent_and_renders_template() {
 #[tokio::test]
 async fn welcome_enqueues_outbox_event_in_same_tx() {
     let h = common::spawn_db().await;
-    let redis = redis_cli().await;
     let db = h.db;
 
     let event_id = Uuid::now_v7();
@@ -144,7 +100,6 @@ async fn welcome_enqueues_outbox_event_in_same_tx() {
 
     let created = ensure_welcome_for_user(
         &db.pool,
-        &redis,
         db.outbox_repo.as_ref(),
         event_id,
         77,
@@ -167,7 +122,6 @@ async fn welcome_enqueues_outbox_event_in_same_tx() {
 #[tokio::test]
 async fn welcome_redelivery_does_not_double_enqueue_outbox() {
     let h = common::spawn_db().await;
-    let redis = redis_cli().await;
     let db = h.db;
 
     let event_id = Uuid::now_v7();
@@ -175,7 +129,6 @@ async fn welcome_redelivery_does_not_double_enqueue_outbox() {
 
     let first = ensure_welcome_for_user(
         &db.pool,
-        &redis,
         db.outbox_repo.as_ref(),
         event_id,
         77,
@@ -191,7 +144,6 @@ async fn welcome_redelivery_does_not_double_enqueue_outbox() {
     // ntf_event_idempotency row and short-circuit before outbox enqueue.
     ensure_welcome_for_user(
         &db.pool,
-        &redis,
         db.outbox_repo.as_ref(),
         event_id,
         77,

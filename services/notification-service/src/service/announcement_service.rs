@@ -1,5 +1,4 @@
 use crate::consumer::placeholder::render_template;
-use crate::redis_cli::RedisCli;
 use chrono::{DateTime, Utc};
 use digua_common_db::db_fetch_optional;
 use digua_common_db::DbPool;
@@ -93,7 +92,6 @@ fn welcome_vars(
 #[allow(clippy::too_many_arguments)] // Consumer entry: event fields are passed one by one; coalescing into a struct would obscure the call site.
 pub async fn ensure_welcome_for_user(
     pool: &DbPool,
-    redis: &RedisCli,
     outbox_repo: &MySqlOutboxRepo,
     event_id: Uuid,
     tenant_id: i64,
@@ -253,10 +251,7 @@ pub async fn ensure_welcome_for_user(
     match created {
         None => Ok(false),
         Some(ann_id) => {
-            if let Err(e) = redis.incr_unread(user_id.to_string(), 1).await {
-                warn!(error = %e, user_id = %user_id, "incr_unread failed (non-fatal)");
-            }
-
+            // 未读数没有缓存可递增（unread_count 以 DB 为权威来源）。
             info!(event_id = %event_id, user_id = %user_id, ann_id, "welcome announcement created");
             Ok(true)
         }

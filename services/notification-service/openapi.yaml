@@ -207,7 +207,7 @@ paths:
       operationId: unread_count
       responses:
         '200':
-          description: 获取未读数
+          description: 获取未读数（以数据库为权威来源）
           content:
             application/json:
               schema: {}
