@@ -186,7 +186,12 @@ class NotificationServiceClientTest {
     @Test
     void createAnnouncement_throws_NotificationException_on_500() {
         server.enqueue(new MockResponse().setResponseCode(500).setBody("server err"));
-        AnnouncementRequest req = AnnouncementRequest.builder().title("x").body("y").build();
+        AnnouncementRequest req = AnnouncementRequest.builder()
+                .title("x")
+                .body("y")
+                .publishAt(Instant.parse("2026-12-01T08:00:00Z"))
+                .recipients(Arrays.asList(new ScopeInput(ScopeInput.ScopeType.USER, "u-1")))
+                .build();
         assertThrows(NotificationException.class, () -> client.createAnnouncement(req));
     }
 }
