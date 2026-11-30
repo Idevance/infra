@@ -51,8 +51,11 @@ export const ErrorMessagesZhCN: Record<ErrorCode, string> = {
   AUD_LOG_6002: "不支持的导出格式",
   AUD_LOG_6003: "导出生成失败",
   FILE_ITEM_1001: "文件不存在",
+  FILE_ITEM_1002: "需要单租户上下文",
   FILE_UPLOAD_2001: "文件上传失败",
   FILE_UPLOAD_2002: "文件大小超过限制",
+  FILE_UPLOAD_2003: "临时文件有效期必须为正数",
+  FILE_QUERY_2005: "查询参数不合法",
   FILE_PRESIGN_3001: "预签名 URL 已过期",
   FILE_READ_4001: "文件读取失败",
   FILE_DELETE_4002: "文件删除失败"
