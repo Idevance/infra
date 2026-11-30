@@ -130,6 +130,7 @@ async fn list(app: &axum::Router, token: &str, query: &str) -> (StatusCode, serd
     (status, json)
 }
 
+// check-tenant-scope: delegated (FileService::query_files applies and_tenant + filters)
 async fn service_query(
     pool: &sqlx::MySqlPool,
     query: QueryFiles,
