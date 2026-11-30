@@ -169,9 +169,13 @@ impl ListUsersQuery {
         if let Some(v) = self.page {
             out.push_str(&format!("page={}&", v));
         }
-        if let Some(v) = self.size {
-            out.push_str(&format!("size={}&", v));
-        }
+        // Server UserQuery.page/size are required. Match the service defaults used
+        // by the public API and always emit both parameters, even for Query::new().
+        out.push_str(&format!(
+            "page={}&size={}",
+            self.page.unwrap_or(1),
+            self.size.unwrap_or(20)
+        ));
         out
     }
 }
@@ -363,4 +367,46 @@ fn url_encode(s: &str) -> String {
         }
     }
     out
+}
+
+
+#[cfg(test)]
+mod pagination_query_tests {
+    use super::{ListPermissionsQuery, ListRolesQuery, ListUsersQuery};
+
+    #[test]
+    fn list_users_query_always_emits_required_pagination() {
+        assert_eq!(
+            ListUsersQuery::new().to_query_string(),
+            "page=1&size=20"
+        );
+        assert_eq!(
+            ListUsersQuery::new().page(3).size(50).to_query_string(),
+            "page=3&size=50"
+        );
+    }
+
+    #[test]
+    fn list_roles_query_always_emits_required_pagination() {
+        assert_eq!(
+            ListRolesQuery::new().to_query_string(),
+            "page=1&size=20"
+        );
+        assert_eq!(
+            ListRolesQuery::new().page(2).size(25).to_query_string(),
+            "page=2&size=25"
+        );
+    }
+
+    #[test]
+    fn list_permissions_query_always_emits_required_pagination() {
+        assert_eq!(
+            ListPermissionsQuery::new().to_query_string(),
+            "page=1&size=20"
+        );
+        assert_eq!(
+            ListPermissionsQuery::new().page(4).size(40).to_query_string(),
+            "page=4&size=40"
+        );
+    }
 }
