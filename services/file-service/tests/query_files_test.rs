@@ -355,3 +355,105 @@ async fn service_level_pagination_boundary_semantics() {
     assert_eq!(result.total, 7);
     assert_eq!(result.items.len(), 0);
 }
+
+/// R1: offset must be computed in a wide integer. `u32` multiplication
+/// overflowed for page=u32::MAX, size=100; this exercises the real DB path.
+#[tokio::test]
+async fn service_level_offset_is_wide_integer_safe() {
+    let ctx = setup().await;
+    seed_dataset(&ctx.pool).await;
+    let scope = TenantScope::Single(1);
+
+    // page 0 → 归一化为 1，offset 0：返回首页全部 7 条。
+    let result = service_query(
+        &ctx.pool,
+        QueryFiles {
+            tenant_id: None,
+            user_id: None,
+            filename: None,
+            page: Some(0),
+            size: Some(20),
+        },
+        &scope,
+    )
+    .await;
+    assert_eq!((result.page, result.size), (1, 20));
+    assert_eq!(result.total, 7);
+    assert_eq!(result.items.len(), 7);
+
+    // page 1 → offset 0，同样返回首页。
+    let result = service_query(
+        &ctx.pool,
+        QueryFiles {
+            tenant_id: None,
+            user_id: None,
+            filename: None,
+            page: Some(1),
+            size: Some(20),
+        },
+        &scope,
+    )
+    .await;
+    assert_eq!(result.items.len(), 7);
+
+    // page 2 → offset 20，超过 7 条 → 空页。若 offset 被回绕成 0，
+    // 这里会错误地返回 7 条，因此该断言同时覆盖 offset=20。
+    let result = service_query(
+        &ctx.pool,
+        QueryFiles {
+            tenant_id: None,
+            user_id: None,
+            filename: None,
+            page: Some(2),
+            size: Some(20),
+        },
+        &scope,
+    )
+    .await;
+    assert_eq!((result.page, result.size), (2, 20));
+    assert_eq!(result.total, 7);
+    assert!(
+        result.items.is_empty(),
+        "page 2 must be past the seeded rows"
+    );
+
+    // page = u32::MAX, size = 100 → 宽整数 offset，不 panic、不回绕、
+    // 不产生负 OFFSET；查询正常执行并返回空页。
+    let result = service_query(
+        &ctx.pool,
+        QueryFiles {
+            tenant_id: None,
+            user_id: None,
+            filename: None,
+            page: Some(u32::MAX),
+            size: Some(100),
+        },
+        &scope,
+    )
+    .await;
+    assert_eq!((result.page, result.size), (u32::MAX, 100));
+    assert_eq!(result.total, 7);
+    assert!(
+        result.items.is_empty(),
+        "max page must return an empty page, not wrap around"
+    );
+}
+
+/// R1: the same extreme page must survive the HTTP query-parameter path.
+#[tokio::test]
+async fn http_max_page_returns_empty_page_without_panic() {
+    let ctx = setup().await;
+    seed_dataset(&ctx.pool).await;
+    let token = make_token(&ctx.key_pair, 1, false);
+
+    let (status, json) = list(&ctx.app, &token, "?page=4294967295&size=100").await;
+    assert_eq!(status, StatusCode::OK, "max page must not 500: body={json}");
+    assert_eq!(json["page"].as_u64(), Some(u64::from(u32::MAX)));
+    assert_eq!(json["size"].as_u64(), Some(100));
+    assert_eq!(json["total"], 7);
+    assert_eq!(
+        json["items"].as_array().map(Vec::len),
+        Some(0),
+        "max page must return an empty array"
+    );
+}

@@ -267,7 +267,12 @@ impl FileService {
     ) -> AppResult<PagedFiles> {
         let page = query.page.unwrap_or(1).max(1);
         let size = query.size.unwrap_or(20).clamp(1, 100);
-        let offset = (page - 1) * size;
+        // 宽整数计算避免 u32 乘法溢出（HTTP 可传 page=u32::MAX）。
+        // page >= 1 由上面的 max(1) 保证；saturating_mul 再兜底，
+        // min(i64::MAX) 保证转 i64 不回绕、不产生负 OFFSET。
+        let offset = (u64::from(page) - 1)
+            .saturating_mul(u64::from(size))
+            .min(i64::MAX as u64) as i64;
 
         // CrossTenant（平台运维通道，见 tenant_isolation_test 的 mesh-only
         // ruling）下客户端 tenant_id 仅作**可选收窄**；Single scope 时它被
@@ -307,7 +312,7 @@ impl FileService {
             push_file_filters!(qb, query, scope, extra_tenant);
             qb.push(" ORDER BY created_at DESC LIMIT ")
                 .push_bind(size as i64);
-            qb.push(" OFFSET ").push_bind(offset as i64);
+            qb.push(" OFFSET ").push_bind(offset);
         })?;
         Ok(PagedFiles {
             items: files,
