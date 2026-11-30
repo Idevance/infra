@@ -15,7 +15,7 @@ async fn query_login_logs_sends_get_and_parses_paged_response() {
     let server = MockServer::start().await;
 
     Mock::given(method("GET"))
-        .and(path("/audit/login"))
+        .and(path("/v1/audit/login"))
         .and(query_param("username", "alice"))
         .and(query_param("page", "0"))
         .and(query_param("size", "20"))
@@ -54,7 +54,7 @@ async fn query_operation_logs_sends_get_and_parses_paged_response() {
     let server = MockServer::start().await;
 
     Mock::given(method("GET"))
-        .and(path("/audit/operation"))
+        .and(path("/v1/audit/operation"))
         .and(query_param("action", "user.update"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -95,7 +95,7 @@ async fn trigger_cleanup_posts_and_returns_object() {
     let server = MockServer::start().await;
 
     Mock::given(method("POST"))
-        .and(path("/audit/retention/cleanup"))
+        .and(path("/v1/audit/retention/cleanup"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
         .mount(&server)
@@ -113,7 +113,7 @@ async fn get_retention_policy_parses_complex_schema() {
     let server = MockServer::start().await;
 
     Mock::given(method("GET"))
-        .and(path("/audit/retention/policy"))
+        .and(path("/v1/audit/retention/policy"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "hot_days": 7,
@@ -140,7 +140,7 @@ async fn query_login_logs_401_maps_to_auth_error() {
     let server = MockServer::start().await;
 
     Mock::given(method("GET"))
-        .and(path("/audit/login"))
+        .and(path("/v1/audit/login"))
         .respond_with(ResponseTemplate::new(401).set_body_string("unauthorized"))
         .mount(&server)
         .await;
@@ -158,11 +158,13 @@ async fn query_login_logs_401_maps_to_auth_error() {
 }
 
 #[tokio::test]
-async fn update_retention_policy_round_trip() {
+async fn update_retention_policy_uses_put() {
     let server = MockServer::start().await;
 
-    Mock::given(method("POST"))
-        .and(path("/audit/retention/policy"))
+    // 服务端只挂 PUT（routes/retention.rs：get + put，无 POST 分支）；
+    // body 为全字段 RetentionPolicy（非 patch 语义）。
+    Mock::given(method("PUT"))
+        .and(path("/v1/audit/retention/policy"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "hot_days": 14,
@@ -186,4 +188,56 @@ async fn update_retention_policy_round_trip() {
 
     assert_eq!(updated.hot_days, 14);
     assert!(updated.purge_enabled);
+}
+
+#[tokio::test]
+async fn update_retention_policy_400_maps_to_validation_error() {
+    let server = MockServer::start().await;
+
+    // 服务端策略校验（warm > hot、cold > warm 等）失败返回 400 + CFG_VALID_*。
+    Mock::given(method("PUT"))
+        .and(path("/v1/audit/retention/policy"))
+        .respond_with(ResponseTemplate::new(400).set_body_string(
+            r#"{"error":"CFG_VALID_2003","detail":"warm_days must exceed hot_days"}"#,
+        ))
+        .mount(&server)
+        .await;
+
+    let client = client_with_bearer(&server, "test.jwt");
+    let bad_policy = RetentionPolicy {
+        hot_days: 30,
+        warm_days: 30,
+        cold_days: 90,
+        archive_enabled: false,
+        purge_enabled: false,
+    };
+    match client.update_retention_policy(&bad_policy).await {
+        Err(SdkError::Validation { status, .. }) => assert_eq!(status, 400),
+        other => panic!("expected SdkError::Validation, got {:?}", other.map(|_| ())),
+    }
+}
+
+#[tokio::test]
+async fn update_retention_policy_403_maps_to_auth_error() {
+    let server = MockServer::start().await;
+
+    // 非管理员更新策略：服务端 403 AUD_RET_3001。
+    Mock::given(method("PUT"))
+        .and(path("/v1/audit/retention/policy"))
+        .respond_with(ResponseTemplate::new(403).set_body_string("admin only"))
+        .mount(&server)
+        .await;
+
+    let client = client_with_bearer(&server, "readonly.jwt");
+    let policy = RetentionPolicy {
+        hot_days: 90,
+        warm_days: 365,
+        cold_days: 2555,
+        archive_enabled: false,
+        purge_enabled: false,
+    };
+    match client.update_retention_policy(&policy).await {
+        Err(SdkError::Auth { status, .. }) => assert_eq!(status, 403),
+        other => panic!("expected SdkError::Auth, got {:?}", other.map(|_| ())),
+    }
 }

@@ -14,6 +14,16 @@ pub enum KudiHttpError {
         message: String,
         details: Option<String>,
     },
+    #[error("not found (HTTP 404): {message}")]
+    NotFound {
+        message: String,
+        details: Option<String>,
+    },
+    #[error("conflict (HTTP 409): {message}")]
+    Conflict {
+        message: String,
+        details: Option<String>,
+    },
     #[error("rate limited (HTTP 429): {message}")]
     RateLimit {
         message: String,

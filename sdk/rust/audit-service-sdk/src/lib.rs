@@ -1,7 +1,8 @@
 //! `audit-service-sdk` — typed Rust client for the KudiCoder `audit-service`.
 //!
-//! Endpoints are taken from `services/audit-service/openapi.yaml` (the
-//! single source of truth; Java SDK paths are stale and have diverged).
+//! Endpoints follow the api-gateway public entry (`/v1/audit/...` prefix
+//! per the gateway route table) and `services/audit-service/openapi.yaml`
+//! shapes.
 //!
 //! ```no_run
 //! use digua_audit_sdk::{AuditClient, LoginLogQuery};

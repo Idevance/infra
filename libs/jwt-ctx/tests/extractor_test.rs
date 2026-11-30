@@ -119,7 +119,10 @@ async fn bad_signature_body_is_empty() {
     let state = make_state();
     let mut token = make_token(serde_json::json!({"sub":"u","tid":1}));
     let parts: Vec<&str> = token.split('.').collect();
-    let new_sig = format!("A{}", &parts[2][1..]);
+    let new_sig: String = parts[2]
+        .chars()
+        .map(|c| if c == 'A' { 'B' } else { 'A' })
+        .collect();
     token = format!("{}.{}.{}", parts[0], parts[1], new_sig);
     let app = Router::new().route("/", get(who)).with_state(state);
     assert_401_empty_body(app, &token).await;

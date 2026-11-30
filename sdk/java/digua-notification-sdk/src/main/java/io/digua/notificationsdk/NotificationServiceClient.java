@@ -1,8 +1,10 @@
 package io.digua.notificationsdk;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.digua.exception.NotificationAuthException;
 import io.digua.exception.NotificationException;
@@ -10,6 +12,7 @@ import io.digua.exception.NotificationRateLimitException;
 import io.digua.model.Announcement;
 import io.digua.model.AnnouncementRequest;
 import io.digua.model.PageResult;
+import io.digua.model.PublishAnnouncementResult;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -56,10 +59,18 @@ public class NotificationServiceClient {
                 .build();
         this.mapper = new ObjectMapper()
                 .registerModule(new JavaTimeModule())
+                // 服务端 `publish_at`/`expire_at` 是 serde DateTime<Utc>（RFC3339 字符串），
+                // 不接受 Instant 数字时间戳。
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     }
 
-    public Announcement createAnnouncement(AnnouncementRequest req) {
+    /**
+     * Creates an announcement. The server answers {@code 201 + {"id": <n>}}
+     * (not a full {@link Announcement}), so only the new id is returned.
+     */
+    public long createAnnouncement(AnnouncementRequest req) {
+        validateAnnouncementRequest(req);
         try {
             String body = mapper.writeValueAsString(req);
             Request httpReq = baseRequest("/v1/notification/announcements")
@@ -68,7 +79,7 @@ public class NotificationServiceClient {
             try (Response resp = http.newCall(httpReq).execute()) {
                 String respBody = readBody(resp);
                 ensureSuccess(resp, respBody);
-                return mapper.readValue(respBody, Announcement.class);
+                return readRequiredLongField(respBody, "id", "createAnnouncement");
             }
         } catch (IOException e) {
             throw new NotificationException("notification createAnnouncement IO error: " + e.getMessage(), 0, e);
@@ -91,7 +102,13 @@ public class NotificationServiceClient {
         }
     }
 
-    public Announcement publishAnnouncement(long id) {
+    /**
+     * Publishes an announcement. The server answers
+     * {@code {"id": n, "status": "published", "user_count": n}} — not a full
+     * {@link Announcement} — so the typed {@link PublishAnnouncementResult}
+     * carries those three fields verbatim.
+     */
+    public PublishAnnouncementResult publishAnnouncement(long id) {
         try {
             Request httpReq = baseRequest("/v1/notification/announcements/" + id + "/publish")
                     .post(RequestBody.create("", JSON))
@@ -99,7 +116,7 @@ public class NotificationServiceClient {
             try (Response resp = http.newCall(httpReq).execute()) {
                 String respBody = readBody(resp);
                 ensureSuccess(resp, respBody);
-                return mapper.readValue(respBody, Announcement.class);
+                return mapper.readValue(respBody, PublishAnnouncementResult.class);
             }
         } catch (IOException e) {
             throw new NotificationException("notification publishAnnouncement IO error: " + e.getMessage(), 0, e);
@@ -114,7 +131,7 @@ public class NotificationServiceClient {
                 ensureSuccess(resp, respBody);
                 // notification-service answers `{"count": <n>}` (rest.rs unread_count),
                 // not an array — read the `count` field defensively.
-                return mapper.readTree(respBody).path("count").asLong(0L);
+                return readRequiredLongField(respBody, "count", "unreadCount");
             }
         } catch (IOException e) {
             throw new NotificationException("notification unreadCount IO error: " + e.getMessage(), 0, e);
@@ -132,6 +149,53 @@ public class NotificationServiceClient {
             }
         } catch (IOException e) {
             throw new NotificationException("notification markAsRead IO error: " + e.getMessage(), 0, e);
+        }
+    }
+
+    /**
+     * Fail fast instead of silently omitting fields required by the server's
+     * CreateAnnouncement DTO (title, body, publish_at, pinned, popover, recipients).
+     */
+    private void validateAnnouncementRequest(AnnouncementRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("announcement request must not be null");
+        }
+        if (req.getTitle() == null || req.getTitle().trim().isEmpty()) {
+            throw new IllegalArgumentException("announcement title must not be blank");
+        }
+        if (req.getBody() == null) {
+            throw new IllegalArgumentException("announcement body must not be null");
+        }
+        if (req.getPublishAt() == null) {
+            throw new IllegalArgumentException("announcement publishAt must not be null");
+        }
+        if (req.getRecipients() == null || req.getRecipients().isEmpty()) {
+            throw new IllegalArgumentException("announcement recipients must not be empty");
+        }
+        for (io.digua.model.ScopeInput recipient : req.getRecipients()) {
+            if (recipient == null || recipient.getScopeType() == null
+                    || recipient.getScopeId() == null || recipient.getScopeId().trim().isEmpty()) {
+                throw new IllegalArgumentException("each announcement recipient requires scopeType and scopeId");
+            }
+        }
+    }
+
+    /**
+     * Reads a required integral response field without silently converting a missing or
+     * malformed value to zero. A 2xx response with the wrong shape is a protocol error.
+     */
+    private long readRequiredLongField(String responseBody, String field, String operation) {
+        try {
+            JsonNode root = mapper.readTree(responseBody);
+            JsonNode value = root == null ? null : root.get(field);
+            if (value == null || !value.isIntegralNumber() || !value.canConvertToLong()) {
+                throw new NotificationException(
+                        "notification " + operation + " returned invalid response field: " + field, 0);
+            }
+            return value.longValue();
+        } catch (IOException e) {
+            throw new NotificationException(
+                    "notification " + operation + " returned invalid JSON", 0, e);
         }
     }
 

@@ -4,6 +4,18 @@
 > **来源**：`scripts/check-java-sdk-drift.js` 扫描结果
 > **状态**：✅ 全部已处理 — 12 → 0 hard fails
 
+## 2026-11-30 追加（WP-LMMS-SDK-CONTRACT-CLOSURE-FIX1）
+
+`digua-notification-sdk` 模型字段级漂移修复（对照
+`services/notification-service/src/{rest.rs,models.rs}`）：
+
+| 问题 | 修复 |
+|------|------|
+| `Announcement`/`AnnouncementRequest` 字段（content/audience/level/channels…）与服务端 DTO（body/publish_at/popover/recipients…）完全不匹配 → create 端到端 400 | 模型重写对齐，`@JsonProperty` snake_case，`Instant` 序列化为 RFC3339（禁用 WRITE_DATES_AS_TIMESTAMPS） |
+| `createAnnouncement` 把 `201 {"id"}` 解析为完整 `Announcement` | 返回 `long id` |
+| `publishAnnouncement` 把 `{"id","status","user_count"}` 解析为完整 `Announcement`（空壳） | 返回新类型 `PublishAnnouncementResult` |
+| 模型类 import 的是 `io.digua.model` 包，但仓库只提交了 `io.digua.notificationsdk.model`（main 上该模块编译必失败） | `io.digua.model` 包入库（含 PageResult），删除旧包 |
+
 ## 处理方式
 
 | 模块 | 原问题 | 处理 | 状态 |

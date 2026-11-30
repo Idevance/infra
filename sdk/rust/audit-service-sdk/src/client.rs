@@ -37,7 +37,7 @@ impl AuditClient {
     }
 
     pub async fn query_login_logs(&self, q: &LoginLogQuery) -> Result<PagedLoginLogs, SdkError> {
-        let url = format!("{}/audit/login?{}", self.base_url, q.to_query_string());
+        let url = format!("{}/v1/audit/login?{}", self.base_url, q.to_query_string());
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "audit query_login_logs")?;
         serde_json::from_str(&resp.body)
@@ -48,7 +48,11 @@ impl AuditClient {
         &self,
         q: &OperationLogQuery,
     ) -> Result<PagedOperationLogs, SdkError> {
-        let url = format!("{}/audit/operation?{}", self.base_url, q.to_query_string());
+        let url = format!(
+            "{}/v1/audit/operation?{}",
+            self.base_url,
+            q.to_query_string()
+        );
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "audit query_operation_logs")?;
         serde_json::from_str(&resp.body)
@@ -56,7 +60,7 @@ impl AuditClient {
     }
 
     pub async fn trigger_cleanup(&self) -> Result<serde_json::Value, SdkError> {
-        let url = format!("{}/audit/retention/cleanup", self.base_url);
+        let url = format!("{}/v1/audit/retention/cleanup", self.base_url);
         let resp = self
             .http
             .post(&url, "{}", (self.bearer)().as_deref())
@@ -70,23 +74,25 @@ impl AuditClient {
     }
 
     pub async fn get_retention_policy(&self) -> Result<RetentionPolicy, SdkError> {
-        let url = format!("{}/audit/retention/policy", self.base_url);
+        let url = format!("{}/v1/audit/retention/policy", self.base_url);
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "audit get_retention_policy")?;
         serde_json::from_str(&resp.body)
             .map_err(|e| SdkError::Network(format!("decode RetentionPolicy: {}", e)))
     }
 
+    /// 服务端只挂 `PUT /v1/audit/retention/policy`（routes/retention.rs，无 POST 分支）。
+    /// body 为全字段 `RetentionPolicy`（非 patch 语义）。
     pub async fn update_retention_policy(
         &self,
         policy: &RetentionPolicy,
     ) -> Result<RetentionPolicy, SdkError> {
-        let url = format!("{}/audit/retention/policy", self.base_url);
+        let url = format!("{}/v1/audit/retention/policy", self.base_url);
         let body = serde_json::to_string(policy)
             .map_err(|e| SdkError::Network(format!("serialize RetentionPolicy: {}", e)))?;
         let resp = self
             .http
-            .post(&url, &body, (self.bearer)().as_deref())
+            .put(&url, &body, (self.bearer)().as_deref())
             .await?;
         ensure_success(&resp, "audit update_retention_policy")?;
         serde_json::from_str(&resp.body)
@@ -107,6 +113,14 @@ fn ensure_success(
     Err(match status {
         401 | 403 => SdkError::Auth {
             status,
+            message: msg,
+            details: Some(body),
+        },
+        404 => SdkError::NotFound {
+            message: msg,
+            details: Some(body),
+        },
+        409 => SdkError::Conflict {
             message: msg,
             details: Some(body),
         },
