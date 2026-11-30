@@ -1,4 +1,4 @@
-use digua_file_sdk::{CreatePresignUrl, FileClient, ListFilesQuery};
+use digua_file_sdk::{CreatePresignUrl, FileClient, ListFilesQuery, SdkError, UploadFileMeta};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use wiremock::matchers::{header, method, path};
@@ -120,7 +120,6 @@ async fn presign_401_maps_to_auth_error() {
 
 #[tokio::test]
 async fn upload_file_sends_multipart_and_parses_file_info() {
-    use digua_file_sdk::UploadFileMeta;
     use wiremock::matchers::body_partial_json;
 
     let server = MockServer::start().await;
@@ -222,10 +221,185 @@ async fn upload_file_without_bearer_is_auth_error() {
         .upload_file(&meta, "x.txt", vec![1])
         .await
         .unwrap_err();
-    assert!(matches!(
-        err,
-        digua_file_sdk::SdkError::Auth { status: 401, .. }
-    ));
+    assert!(matches!(err, SdkError::Auth { status: 401, .. }));
     // The mock server must never have been contacted.
     assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// HTTP error classification regression tests.
+//
+// Every request path in the SDK (JSON / multipart upload / binary download)
+// must classify the same HTTP status into the same SdkError variant, and
+// transport failures must stay `Network` while any server answer is not.
+// ---------------------------------------------------------------------------
+
+/// Statuses exercised on all three request paths. 304 is a redirect-family
+/// status reqwest never follows without a Location header; 405 has no
+/// dedicated variant — both must land on `HttpStatus`, never `Network`.
+const STATUS_CASES: [u16; 11] = [400, 401, 403, 404, 409, 422, 429, 500, 503, 304, 405];
+
+/// Assert the publicly exposed error variant matches the classification
+/// table for the given HTTP status.
+fn assert_matches_status(status: u16, err: &SdkError) {
+    assert!(
+        matches!(
+            (status, err),
+            (401 | 403, SdkError::Auth { .. })
+                | (404, SdkError::NotFound { .. })
+                | (409, SdkError::Conflict { .. })
+                | (429, SdkError::RateLimit { .. })
+                | (400 | 422, SdkError::Validation { .. })
+                | (500..=599, SdkError::Server { .. })
+                | (_, SdkError::HttpStatus { .. })
+        ),
+        "HTTP {} misclassified as {:?}",
+        status,
+        err
+    );
+}
+
+/// The error response body must survive into `details` for diagnostics.
+fn assert_details_preserved(err: &SdkError, marker: &str) {
+    let details = match err {
+        SdkError::Auth { details, .. }
+        | SdkError::Validation { details, .. }
+        | SdkError::NotFound { details, .. }
+        | SdkError::Conflict { details, .. }
+        | SdkError::RateLimit { details, .. }
+        | SdkError::Server { details, .. }
+        | SdkError::HttpStatus { details, .. } => details,
+        other => panic!("unexpected variant {:?}", other),
+    };
+    assert_eq!(details.as_deref(), Some(marker));
+}
+
+async fn mock_for_status(method_str: &str, path_str: &str, status: u16) -> (MockServer, Mock) {
+    let marker = format!("boom-{}", status);
+    let tpl = if status == 304 {
+        // 304 responses must not carry a body per the HTTP spec.
+        ResponseTemplate::new(status)
+    } else {
+        ResponseTemplate::new(status).set_body_string(marker.clone())
+    };
+    let server = MockServer::start().await;
+    let mock = Mock::given(method(method_str))
+        .and(path(path_str))
+        .respond_with(tpl);
+    (server, mock)
+}
+
+#[tokio::test]
+async fn json_path_classifies_http_statuses() {
+    for status in STATUS_CASES {
+        let (server, mock) = mock_for_status("GET", "/file/f-1/info", status).await;
+        mock.mount(&server).await;
+        let client = bearer_client(&server, "test.jwt");
+        let err = client.get_file_info("f-1").await.unwrap_err();
+        assert_matches_status(status, &err);
+        if status != 304 {
+            assert_details_preserved(&err, &format!("boom-{}", status));
+        }
+    }
+}
+
+#[tokio::test]
+async fn all_json_methods_route_through_the_classifier() {
+    for status in [404u16, 409] {
+        // create_presign (POST JSON)
+        let (server, mock) = mock_for_status("POST", "/file/presign", status).await;
+        mock.mount(&server).await;
+        let client = bearer_client(&server, "test.jwt");
+        let req = CreatePresignUrl {
+            file_id: "f-1".into(),
+            operation: "upload".into(),
+            expires_in_seconds: None,
+        };
+        let err = client.create_presign(&req).await.unwrap_err();
+        assert_matches_status(status, &err);
+
+        // list_files (GET JSON with query string)
+        let (server, mock) = mock_for_status("GET", "/file/list", status).await;
+        mock.mount(&server).await;
+        let client = bearer_client(&server, "test.jwt");
+        let err = client.list_files(&ListFilesQuery::new()).await.unwrap_err();
+        assert_matches_status(status, &err);
+    }
+}
+
+#[tokio::test]
+async fn multipart_upload_classifies_http_statuses() {
+    for status in STATUS_CASES {
+        let (server, mock) = mock_for_status("POST", "/file/upload", status).await;
+        mock.mount(&server).await;
+        let client = bearer_client(&server, "test.jwt");
+        let meta = UploadFileMeta {
+            filename: "contract.pdf".into(),
+            ..Default::default()
+        };
+        let err = client
+            .upload_file(&meta, "contract.pdf", b"hello".to_vec())
+            .await
+            .unwrap_err();
+        assert_matches_status(status, &err);
+        if status != 304 {
+            assert_details_preserved(&err, &format!("boom-{}", status));
+        }
+    }
+}
+
+#[tokio::test]
+async fn binary_download_classifies_http_statuses() {
+    for status in STATUS_CASES {
+        let (server, mock) = mock_for_status("GET", "/file/f-1", status).await;
+        mock.mount(&server).await;
+        let client = bearer_client(&server, "test.jwt");
+        let err = client.download_file("f-1").await.unwrap_err();
+        assert_matches_status(status, &err);
+        if status != 304 {
+            assert_details_preserved(&err, &format!("boom-{}", status));
+        }
+    }
+}
+
+/// A non-2xx response must never be served to the caller as file content —
+/// the download path checks the status before returning bytes.
+#[tokio::test]
+async fn download_error_response_is_error_not_file_content() {
+    let (server, mock) = mock_for_status("GET", "/file/f-1", 404).await;
+    mock.mount(&server).await;
+    let client = bearer_client(&server, "test.jwt");
+    let err = client.download_file("f-1").await.unwrap_err();
+    assert!(matches!(err, SdkError::NotFound { .. }));
+    // The success-shape struct would have surfaced "boom-404" as bytes.
+    assert!(format!("{:?}", err).contains("boom-404"));
+}
+
+/// Connect failures on all three paths stay `Network` — they are transport
+/// errors, never status-derived ones.
+#[tokio::test]
+async fn transport_failure_is_network_on_all_paths() {
+    // Bind + drop a listener to obtain a deterministically closed port.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let client = FileClient::new(format!("http://127.0.0.1:{}", port), || {
+        Some("test.jwt".to_string())
+    });
+
+    let err = client.get_file_info("f-1").await.unwrap_err();
+    assert!(matches!(err, SdkError::Network(_)), "json: {:?}", err);
+
+    let meta = UploadFileMeta {
+        filename: "x.txt".into(),
+        ..Default::default()
+    };
+    let err = client
+        .upload_file(&meta, "x.txt", vec![1])
+        .await
+        .unwrap_err();
+    assert!(matches!(err, SdkError::Network(_)), "upload: {:?}", err);
+
+    let err = client.download_file("f-1").await.unwrap_err();
+    assert!(matches!(err, SdkError::Network(_)), "download: {:?}", err);
 }

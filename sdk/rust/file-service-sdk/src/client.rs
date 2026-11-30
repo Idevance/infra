@@ -162,32 +162,52 @@ async fn split_text_response(resp: reqwest::Response, op: &str) -> Result<(u16, 
     Ok((status, body))
 }
 
+/// Single HTTP status classifier for every request path in this SDK:
+/// JSON calls via KudiWebClient (through [`ensure_success`]), multipart
+/// upload and binary download via the dedicated bytes client. Transport
+/// errors never reach this function — they already surface as
+/// `SdkError::Network` from the transport layer — so a status-derived
+/// error is always distinguishable from a network failure, and the
+/// response body is preserved in `details` for diagnostics.
 fn ensure_status(status: u16, body: &str, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&status) {
         return Ok(());
     }
+    let details = Some(body.to_string());
     let msg = format!("{}: HTTP {}", op, status);
     Err(match status {
         401 | 403 => SdkError::Auth {
             status,
             message: msg,
-            details: Some(body.to_string()),
+            details,
+        },
+        404 => SdkError::NotFound {
+            message: msg,
+            details,
+        },
+        409 => SdkError::Conflict {
+            message: msg,
+            details,
         },
         429 => SdkError::RateLimit {
             message: msg,
-            details: Some(body.to_string()),
+            details,
         },
         400 | 422 => SdkError::Validation {
             status,
             message: msg,
-            details: Some(body.to_string()),
+            details,
         },
         500..=599 => SdkError::Server {
             status,
             message: msg,
-            details: Some(body.to_string()),
+            details,
         },
-        _ => SdkError::Network(format!("{}: unexpected status {}", op, status)),
+        _ => SdkError::HttpStatus {
+            status,
+            message: msg,
+            details,
+        },
     })
 }
 
@@ -227,35 +247,10 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// JSON-path adapter: delegate to the shared [`ensure_status`] classifier
+/// so all request paths in this SDK share one classification table.
 fn ensure_success(resp: &HttpResponse, op: &str) -> Result<(), SdkError> {
-    let status = resp.status;
-    if (200..300).contains(&status) {
-        return Ok(());
-    }
-    let body = resp.body.clone();
-    let msg = format!("{}: HTTP {}", op, status);
-    Err(match status {
-        401 | 403 => SdkError::Auth {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        429 => SdkError::RateLimit {
-            message: msg,
-            details: Some(body),
-        },
-        400 | 422 => SdkError::Validation {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        500..=599 => SdkError::Server {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        _ => SdkError::Network(format!("{}: unexpected status {}", op, status)),
-    })
+    ensure_status(resp.status, &resp.body, op)
 }
 
 fn url_encode_path(s: &str) -> String {

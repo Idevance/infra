@@ -48,6 +48,20 @@ binary transfer would require extending that crate first.
 ## Errors
 
 All methods return `Result<T, digua_http_client::SdkError>` (re-exported
-as `digua_file_sdk::SdkError`). Five variants per the multi-lang SDK
-design spec §9: `Auth` / `Validation` / `RateLimit` / `Server` /
-`Network`.
+as `digua_file_sdk::SdkError`). Every HTTP request path in this SDK —
+JSON calls, multipart upload, binary download — shares one status
+classifier:
+
+| HTTP status | `SdkError` variant |
+| --- | --- |
+| 2xx | success |
+| 401 / 403 | `Auth` |
+| 404 | `NotFound` |
+| 409 | `Conflict` |
+| 429 | `RateLimit` |
+| 400 / 422 | `Validation` |
+| 5xx | `Server` |
+| other non-2xx (304, 405, ...) | `HttpStatus` |
+| connect / send / body-read failure | `Network` (transport only) |
+
+The error response body is preserved in the variant's `details` field.
