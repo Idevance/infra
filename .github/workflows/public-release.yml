@@ -55,6 +55,19 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Rust workspace library tests
         run: cargo test --workspace --lib
+      - name: Rust SDK integration tests
+        # F-05 (WP-LMMS-RUST-SDK-FIX1): the six SDK crates ship their
+        # contract tests under tests/ — `--lib` above skips them entirely.
+        # Each package test run covers both lib unit tests and the full
+        # integration suite; any failure fails the release validate gate.
+        # Self-contained (wiremock dev-dependency only) — no DB/Redis infra.
+        run: |
+          cargo test -p digua_http_client
+          cargo test -p digua_iam_sdk
+          cargo test -p digua_token_sdk
+          cargo test -p digua_audit_sdk
+          cargo test -p digua_file_sdk
+          cargo test -p digua_notification_sdk
       - name: Repository gates
         run: |
           node scripts/check-service-standard.js

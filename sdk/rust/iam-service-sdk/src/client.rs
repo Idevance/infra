@@ -74,6 +74,13 @@ impl IamClient {
             .http
             .post(&url, "{}", (self.bearer)().as_deref())
             .await?;
+        // Deliberate deviation from the shared status classifier: for logout,
+        // 401/403 mean "the session this logout targets is already gone (or
+        // was never valid)", which is the desired end state — so the call is
+        // treated as idempotent success instead of surfacing SdkError::Auth.
+        // Only this method short-circuits; every other IAM call goes through
+        // ensure_success → digua_http_client::classify_status_error unchanged.
+        // Contract test: `logout_treats_401_403_as_idempotent_success`.
         if resp.status == 401 || resp.status == 403 {
             return Ok(());
         }
@@ -273,42 +280,16 @@ impl IamClient {
 }
 
 fn ensure_success(resp: &HttpResponse, op: &str) -> Result<(), SdkError> {
-    let status = resp.status;
-    if (200..300).contains(&status) {
+    if (200..300).contains(&resp.status) {
         return Ok(());
     }
-    let body = resp.body.clone();
-    let msg = format!("{}: HTTP {}", op, status);
-    Err(match status {
-        401 | 403 => SdkError::Auth {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        404 => SdkError::NotFound {
-            message: msg,
-            details: Some(body),
-        },
-        409 => SdkError::Conflict {
-            message: msg,
-            details: Some(body),
-        },
-        429 => SdkError::RateLimit {
-            message: msg,
-            details: Some(body),
-        },
-        400 | 422 => SdkError::Validation {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        500..=599 => SdkError::Server {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        _ => SdkError::Network(format!("{}: unexpected status {}", op, status)),
-    })
+    // Single shared classifier from digua_http_client — the status-to-variant
+    // mapping must not be duplicated (or drifted) per service SDK.
+    Err(digua_http_client::classify_status_error(
+        resp.status,
+        &resp.body,
+        op,
+    ))
 }
 
 fn url_encode_path(s: &str) -> String {
