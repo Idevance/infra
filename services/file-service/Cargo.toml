@@ -35,6 +35,7 @@ async-trait = "0.1"
 # 默认 features 禁用走 native-tls，配 tokio-rustls-tls + with-tokio 与本仓库 musl + rustls 策略一致。
 rust-s3 = { version = "0.37", default-features = false, features = ["tokio-rustls-tls", "with-tokio"] }
 hmac = "0.12"
+sha2.workspace = true
 digua_common_error = { path = "../../libs/common-error" }
 digua_common_db = { path = "../../libs/common-db", features = ["mysql", "openapi"] }
 digua_authz = { path = "../../libs/authz" }

@@ -81,6 +81,11 @@ pub async fn upload_file(
             (StatusCode::PAYLOAD_TOO_LARGE, "file too large")
         } else if e.code() == "FILE_UPLOAD_2003" {
             (StatusCode::BAD_REQUEST, "invalid temporary file TTL")
+        } else if e.code() == "FILE_ITEM_1002" {
+            (
+                StatusCode::FORBIDDEN,
+                "upload requires a single-tenant scope",
+            )
         } else {
             (StatusCode::INTERNAL_SERVER_ERROR, "upload failed")
         }
@@ -104,10 +109,13 @@ pub async fn query_files(
     Query(query): Query<QueryFiles>,
     scope: TenantScope,
 ) -> Result<Json<PagedFiles>, (StatusCode, &'static str)> {
-    let mut result = state
-        .query_files(query, &scope)
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "query failed"))?;
+    let mut result = state.query_files(query, &scope).await.map_err(|e| {
+        if e.code() == "FILE_QUERY_2005" {
+            (StatusCode::BAD_REQUEST, "invalid query parameter")
+        } else {
+            (StatusCode::INTERNAL_SERVER_ERROR, "query failed")
+        }
+    })?;
     for item in result.items.iter_mut() {
         item.url = format!("/v1/file/{}", item.id);
     }
