@@ -174,7 +174,12 @@ class NotificationServiceClientTest {
     @Test
     void createAnnouncement_throws_RateLimitException_on_429() {
         server.enqueue(new MockResponse().setResponseCode(429).setBody("rate limit"));
-        AnnouncementRequest req = AnnouncementRequest.builder().title("x").body("y").build();
+        AnnouncementRequest req = AnnouncementRequest.builder()
+                .title("x")
+                .body("y")
+                .publishAt(Instant.parse("2026-12-01T08:00:00Z"))
+                .recipients(Arrays.asList(new ScopeInput(ScopeInput.ScopeType.USER, "u-1")))
+                .build();
         assertThrows(NotificationRateLimitException.class, () -> client.createAnnouncement(req));
     }
 
