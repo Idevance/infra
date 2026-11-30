@@ -69,6 +69,7 @@ public class NotificationServiceClient {
      * (not a full {@link Announcement}), so only the new id is returned.
      */
     public long createAnnouncement(AnnouncementRequest req) {
+        validateAnnouncementRequest(req);
         try {
             String body = mapper.writeValueAsString(req);
             Request httpReq = baseRequest("/v1/notification/announcements")
@@ -147,6 +148,34 @@ public class NotificationServiceClient {
             }
         } catch (IOException e) {
             throw new NotificationException("notification markAsRead IO error: " + e.getMessage(), 0, e);
+        }
+    }
+
+    /**
+     * Fail fast instead of silently omitting fields required by the server's
+     * CreateAnnouncement DTO (title, body, publish_at, pinned, popover, recipients).
+     */
+    private void validateAnnouncementRequest(AnnouncementRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("announcement request must not be null");
+        }
+        if (req.getTitle() == null || req.getTitle().trim().isEmpty()) {
+            throw new IllegalArgumentException("announcement title must not be blank");
+        }
+        if (req.getBody() == null) {
+            throw new IllegalArgumentException("announcement body must not be null");
+        }
+        if (req.getPublishAt() == null) {
+            throw new IllegalArgumentException("announcement publishAt must not be null");
+        }
+        if (req.getRecipients() == null || req.getRecipients().isEmpty()) {
+            throw new IllegalArgumentException("announcement recipients must not be empty");
+        }
+        for (io.digua.model.ScopeInput recipient : req.getRecipients()) {
+            if (recipient == null || recipient.getScopeType() == null
+                    || recipient.getScopeId() == null || recipient.getScopeId().trim().isEmpty()) {
+                throw new IllegalArgumentException("each announcement recipient requires scopeType and scopeId");
+            }
         }
     }
 
