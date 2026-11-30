@@ -94,8 +94,7 @@ async fn spawn_local() -> DbHandle {
 /// 双方言通用的取库入口（供本身不写方言 SQL 的用例使用，如 handler 级测试）：
 /// 设了 `TEST_PG_URL`（与 `pg_roundtrip_test.rs` 同一约定，需 `--features postgres`）
 /// 时建独立 PG 库；否则走 [`spawn_db`] 的 MySQL 路径。
-/// 注意 CI 的 MySQL job 不跑 notification_service，而 PG job 两种 env 都设了，
-/// 所以本函数在 CI 上恒走 PG —— MySQL 侧要在不设 `TEST_PG_URL` 的环境里另行执行。
+/// CI 的 MySQL job 不设置 `TEST_PG_URL`，因此走共享 MySQL；PG job 设置 `TEST_PG_URL`，因此走独立 PG 库。
 // common/mod.rs 按测试二进制各编译一份，不用它的用例会报 dead_code。
 #[allow(dead_code)]
 pub async fn spawn_db_env() -> DbHandle {
