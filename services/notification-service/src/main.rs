@@ -276,6 +276,13 @@ fn redact_url(raw: &str) -> String {
     if !REDACT_ALLOWED_SCHEMES.contains(&u.scheme()) {
         return "<redacted: unsupported connection string>".to_string();
     }
+    // A parseable URL is not necessarily a hierarchical connection URL.
+    // Opaque forms such as "mysql:user:secret@host/db" have no authority,
+    // so userinfo accessors cannot see the embedded credentials. Never echo
+    // these values; require a host for every scheme we allow to log.
+    if u.host().is_none() {
+        return "<redacted: connection URL has no host>".to_string();
+    }
     if !u.username().is_empty() {
         let _ = u.set_username("***");
     }
@@ -423,6 +430,24 @@ mod config_logging_tests {
             assert!(!out.contains("password=p"), "raw {raw} -> {out}");
             assert!(!out.contains("db-host"), "raw {raw} -> {out}");
             assert!(!out.contains("user:pass"), "raw {raw} -> {out}");
+        }
+    }
+
+    #[test]
+    fn opaque_urls_with_allowed_schemes_are_redacted_wholesale() {
+        for raw in [
+            "mysql:user:secret@host/db",
+            "postgres:pgadmin:PgPass@host/db",
+            "redis:default:redis-pass@cache:6379",
+            "amqp:guest:guest@rabbitmq:5672/%2f",
+        ] {
+            let out = redact_url(raw);
+            assert_ne!(out, raw, "echoed back verbatim: {raw}");
+            assert!(!out.contains("secret"), "raw {raw} -> {out}");
+            assert!(!out.contains("PgPass"), "raw {raw} -> {out}");
+            assert!(!out.contains("redis-pass"), "raw {raw} -> {out}");
+            assert!(!out.contains("guest"), "raw {raw} -> {out}");
+            assert!(!out.contains("pgadmin"), "raw {raw} -> {out}");
         }
     }
 
