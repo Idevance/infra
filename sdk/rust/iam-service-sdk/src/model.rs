@@ -166,11 +166,7 @@ impl ListUsersQuery {
         if let Some(v) = &self.status {
             out.push_str(&format!("status={}&", url_encode(v)));
         }
-        if let Some(v) = self.page {
-            out.push_str(&format!("page={}&", v));
-        }
-        // Server UserQuery.page/size are required. Match the service defaults used
-        // by the public API and always emit both parameters, even for Query::new().
+        // The server requires both pagination parameters.
         out.push_str(&format!(
             "page={}&size={}",
             self.page.unwrap_or(1),
@@ -260,12 +256,12 @@ impl ListRolesQuery {
         if let Some(v) = &self.status {
             out.push_str(&format!("status={}&", url_encode(v)));
         }
-        if let Some(v) = self.page {
-            out.push_str(&format!("page={}&", v));
-        }
-        if let Some(v) = self.size {
-            out.push_str(&format!("size={}&", v));
-        }
+        // The server requires both pagination parameters.
+        out.push_str(&format!(
+            "page={}&size={}",
+            self.page.unwrap_or(1),
+            self.size.unwrap_or(20)
+        ));
         out
     }
 }
@@ -346,12 +342,12 @@ impl ListPermissionsQuery {
         if let Some(v) = self.category {
             out.push_str(&format!("category={}&", v));
         }
-        if let Some(v) = self.page {
-            out.push_str(&format!("page={}&", v));
-        }
-        if let Some(v) = self.size {
-            out.push_str(&format!("size={}&", v));
-        }
+        // The server requires both pagination parameters.
+        out.push_str(&format!(
+            "page={}&size={}",
+            self.page.unwrap_or(1),
+            self.size.unwrap_or(20)
+        ));
         out
     }
 }
