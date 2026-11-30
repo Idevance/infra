@@ -127,8 +127,10 @@ impl FileClient {
             .await
             .map_err(|e| SdkError::Network(format!("file download: read body: {}", e)))?
             .to_vec();
-        let body_text = std::str::from_utf8(&body).unwrap_or("");
-        ensure_status(status, body_text, "file download")?;
+        if !(200..300).contains(&status) {
+            let body_text = format_error_body(&body);
+            ensure_status(status, &body_text, "file download")?;
+        }
         let content_type = headers
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
@@ -162,32 +164,88 @@ async fn split_text_response(resp: reqwest::Response, op: &str) -> Result<(u16, 
     Ok((status, body))
 }
 
+/// Maximum number of raw bytes rendered as hex in `SdkError::details` when
+/// an HTTP error response body is not valid UTF-8.
+const NON_UTF8_ERROR_BODY_PREVIEW_BYTES: usize = 256;
+
+/// Format an HTTP error response body for `SdkError::details`.
+///
+/// Valid UTF-8 is returned verbatim. Non-UTF-8 payloads are rendered as an
+/// explicit diagnostic marker with total byte length and lowercase hex preview
+/// (capped at [`NON_UTF8_ERROR_BODY_PREVIEW_BYTES`]) so binary error bodies
+/// are never silently dropped to an empty string.
+fn format_error_body(body: &[u8]) -> std::borrow::Cow<'_, str> {
+    if let Ok(text) = std::str::from_utf8(body) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let shown = body.len().min(NON_UTF8_ERROR_BODY_PREVIEW_BYTES);
+    let mut hex = String::with_capacity(shown * 2);
+    for b in &body[..shown] {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{:02x}", b);
+    }
+    if body.len() > shown {
+        std::borrow::Cow::Owned(format!(
+            "<non-utf8 body: {} bytes, hex[..{}]={}>",
+            body.len(),
+            shown,
+            hex
+        ))
+    } else {
+        std::borrow::Cow::Owned(format!(
+            "<non-utf8 body: {} bytes, hex={}>",
+            body.len(),
+            hex
+        ))
+    }
+}
+
+/// Single HTTP status classifier for every request path in this SDK:
+/// JSON calls via KudiWebClient (through [`ensure_success`]), multipart
+/// upload and binary download via the dedicated bytes client. Transport
+/// errors never reach this function — they already surface as
+/// `SdkError::Network` from the transport layer — so a status-derived
+/// error is always distinguishable from a network failure, and the
+/// response body is preserved in `details` for diagnostics.
 fn ensure_status(status: u16, body: &str, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&status) {
         return Ok(());
     }
+    let details = Some(body.to_string());
     let msg = format!("{}: HTTP {}", op, status);
     Err(match status {
         401 | 403 => SdkError::Auth {
             status,
             message: msg,
-            details: Some(body.to_string()),
+            details,
+        },
+        404 => SdkError::NotFound {
+            message: msg,
+            details,
+        },
+        409 => SdkError::Conflict {
+            message: msg,
+            details,
         },
         429 => SdkError::RateLimit {
             message: msg,
-            details: Some(body.to_string()),
+            details,
         },
         400 | 422 => SdkError::Validation {
             status,
             message: msg,
-            details: Some(body.to_string()),
+            details,
         },
         500..=599 => SdkError::Server {
             status,
             message: msg,
-            details: Some(body.to_string()),
+            details,
         },
-        _ => SdkError::Network(format!("{}: unexpected status {}", op, status)),
+        _ => SdkError::HttpStatus {
+            status,
+            message: msg,
+            details,
+        },
     })
 }
 
@@ -227,35 +285,10 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// JSON-path adapter: delegate to the shared [`ensure_status`] classifier
+/// so all request paths in this SDK share one classification table.
 fn ensure_success(resp: &HttpResponse, op: &str) -> Result<(), SdkError> {
-    let status = resp.status;
-    if (200..300).contains(&status) {
-        return Ok(());
-    }
-    let body = resp.body.clone();
-    let msg = format!("{}: HTTP {}", op, status);
-    Err(match status {
-        401 | 403 => SdkError::Auth {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        429 => SdkError::RateLimit {
-            message: msg,
-            details: Some(body),
-        },
-        400 | 422 => SdkError::Validation {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        500..=599 => SdkError::Server {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        _ => SdkError::Network(format!("{}: unexpected status {}", op, status)),
-    })
+    ensure_status(resp.status, &resp.body, op)
 }
 
 fn url_encode_path(s: &str) -> String {
