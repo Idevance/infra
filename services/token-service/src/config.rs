@@ -105,6 +105,14 @@ pub struct Config {
     /// 不受影响）。env：`TOKEN_SERVICE_JWT_GRANT_ADMINS`。
     #[serde(default)]
     pub service_jwt_grant_admins: Vec<String>,
+    /// WP-LMMS-SERVICE-AUTH-FIX1：允许管理 **Bootstrap Token** 的 service-jwt
+    /// 主体清单（canonical bootstrap owner，逗号分隔）。与 grant 清单
+    /// **完全独立**（能管 grant ≠ 能管服务身份凭据）。空 = fail-closed：
+    /// 任何 service-jwt 都不能调用 `/admin/bootstrap-tokens*`（Web UI 的
+    /// user-jwt + 权限码入口不受影响）。env：
+    /// `TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS`。
+    #[serde(default)]
+    pub service_jwt_bootstrap_token_admins: Vec<String>,
 }
 
 impl Default for Config {
@@ -135,6 +143,7 @@ impl Default for Config {
             default_resource_ttl_sec: 300,
             user_service_url: String::new(),
             service_jwt_grant_admins: Vec::new(),
+            service_jwt_bootstrap_token_admins: Vec::new(),
         }
     }
 }
@@ -288,13 +297,19 @@ where
 
     // ── grant 管理主体清单（WP-LMMS-SERVICE-JWT-AUDIENCE-ADMIN-02 P1-01）──
     if let Some(v) = env("TOKEN_SERVICE_JWT_GRANT_ADMINS") {
-        cfg.service_jwt_grant_admins = parse_grant_admins(&v);
+        cfg.service_jwt_grant_admins = parse_admin_subjects(&v);
+    }
+
+    // ── Bootstrap Token 管理主体清单（WP-LMMS-SERVICE-AUTH-FIX1）──
+    if let Some(v) = env("TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS") {
+        cfg.service_jwt_bootstrap_token_admins = parse_admin_subjects(&v);
     }
 }
 
-/// 解析逗号分隔的 grant 管理主体清单：逐项 trim、剥宽限期 `#old` 后缀
-///（与 grant 的 canonical owner 语义一致）、过滤空项。重复项去重（保序）。
-pub fn parse_grant_admins(raw: &str) -> Vec<String> {
+/// 解析逗号分隔的 service-jwt 管理主体清单（grant / Bootstrap Token 两个
+/// 管理面共用同一解析语义）：逐项 trim、剥宽限期 `#old` 后缀（与 grant 的
+/// canonical owner 语义一致）、过滤空项。重复项去重（保序）。
+pub fn parse_admin_subjects(raw: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for item in raw.split(',') {
         let canonical = crate::models::service_jwt_grant::canonical_owner(item.trim()).to_string();
@@ -640,13 +655,16 @@ database:
     /// WP-LMMS-SERVICE-JWT-AUDIENCE-ADMIN-02 (P1-01)：管理主体清单解析。
     #[test]
     fn default_config_has_empty_grant_admins() {
-        assert!(Config::default().service_jwt_grant_admins.is_empty());
+        let cfg = Config::default();
+        assert!(cfg.service_jwt_grant_admins.is_empty());
+        // AUTH-FIX1：Bootstrap Token 清单独立且同样默认空（fail-closed）。
+        assert!(cfg.service_jwt_bootstrap_token_admins.is_empty());
     }
 
     #[test]
     fn parse_grant_admins_trims_and_normalizes() {
         let parsed =
-            parse_grant_admins(" iam-service , ops-service#old , , token-service,,iam-service ");
+            parse_admin_subjects(" iam-service , ops-service#old , , token-service,,iam-service ");
         // `#old` 宽限期后缀剥成 canonical；空项丢弃；重复去重保序。
         assert_eq!(
             parsed,
@@ -662,28 +680,64 @@ database:
     fn parse_grant_admins_empty_input_is_fail_closed() {
         for raw in ["", "   ", ",", ", ,"] {
             assert!(
-                parse_grant_admins(raw).is_empty(),
+                parse_admin_subjects(raw).is_empty(),
                 "input {raw:?} must parse to an empty allow-list"
             );
         }
     }
 
+    /// AUTH-FIX1：配置里出现空项（如尾逗号 / 纯空白项）不得产生空串主体、
+    /// 不得因此放行任何主体。
+    #[test]
+    fn parse_admin_subjects_drops_empty_items() {
+        let parsed = parse_admin_subjects("ops-service,,   ,payment-service,");
+        assert_eq!(
+            parsed,
+            vec!["ops-service".to_string(), "payment-service".to_string()]
+        );
+    }
+
     #[test]
     fn env_overlay_sets_grant_admins() {
         let mut cfg = Config::default();
-        let env = env_from(&[(
-            "TOKEN_SERVICE_JWT_GRANT_ADMINS",
-            "iam-service, token-service",
-        )]);
+        let env = env_from(&[
+            (
+                "TOKEN_SERVICE_JWT_GRANT_ADMINS",
+                "iam-service, token-service",
+            ),
+            // AUTH-FIX1：Bootstrap Token 清单是独立的 env，互不串扰。
+            ("TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS", "ops-service"),
+        ]);
         apply_env_overrides(&mut cfg, &env);
         assert_eq!(
             cfg.service_jwt_grant_admins,
             vec!["iam-service".to_string(), "token-service".to_string()]
         );
+        assert_eq!(
+            cfg.service_jwt_bootstrap_token_admins,
+            vec!["ops-service".to_string()]
+        );
         // 未设置 env 时保持 yaml / 默认值（空 = fail-closed）。
         let mut untouched = Config::default();
         apply_env_overrides(&mut untouched, &env_from(&[]));
         assert!(untouched.service_jwt_grant_admins.is_empty());
+        assert!(untouched.service_jwt_bootstrap_token_admins.is_empty());
+    }
+
+    /// AUTH-FIX1：只设置其中一个清单时，另一个保持默认空（互为独立配置）。
+    #[test]
+    fn env_overlay_bootstrap_admins_do_not_leak_into_grant_admins() {
+        let mut cfg = Config::default();
+        let env = env_from(&[(
+            "TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS",
+            "ops-service#old, payment-service",
+        )]);
+        apply_env_overrides(&mut cfg, &env);
+        assert_eq!(
+            cfg.service_jwt_bootstrap_token_admins,
+            vec!["ops-service".to_string(), "payment-service".to_string()]
+        );
+        assert!(cfg.service_jwt_grant_admins.is_empty());
     }
 
     #[test]
@@ -695,11 +749,16 @@ database:
   url: "mysql://u:p@localhost:3306/db"
   max_connections: 8
 service_jwt_grant_admins: ["iam-service", "ops-service"]
+service_jwt_bootstrap_token_admins: ["ops-service"]
 "#;
         let cfg: Config = serde_yaml::from_str(yaml).unwrap();
         assert_eq!(
             cfg.service_jwt_grant_admins,
             vec!["iam-service".to_string(), "ops-service".to_string()]
+        );
+        assert_eq!(
+            cfg.service_jwt_bootstrap_token_admins,
+            vec!["ops-service".to_string()]
         );
     }
 }

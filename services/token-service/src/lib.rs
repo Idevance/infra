@@ -115,6 +115,12 @@ pub struct TokenServerState {
     /// / yaml `service_jwt_grant_admins`；**空 = fail-closed**（任何
     /// service-jwt 都被 403），不因缺配置而放权。
     pub service_jwt_grant_admins: Arc<Vec<String>>,
+    /// WP-LMMS-SERVICE-AUTH-FIX1: 可调用 `/admin/bootstrap-tokens*` 管理面的
+    /// service-jwt 主体清单（canonical bootstrap owner）。来自
+    /// `TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS` / yaml
+    /// `service_jwt_bootstrap_token_admins`；与 grant 清单**完全独立**
+    /// （能管 grant ≠ 能管服务身份凭据）。**空 = fail-closed**。
+    pub service_jwt_bootstrap_token_admins: Arc<Vec<String>>,
 }
 
 impl TokenServerState {
@@ -135,6 +141,18 @@ impl TokenServerState {
     pub fn is_service_jwt_grant_admin(&self, subject: &str) -> bool {
         let canonical = crate::models::service_jwt_grant::canonical_owner(subject);
         self.service_jwt_grant_admins
+            .iter()
+            .any(|a| crate::models::service_jwt_grant::canonical_owner(a) == canonical)
+    }
+
+    /// AUTH-FIX1：判定 service-jwt 主体（验签后的 `sub`）是否具备
+    /// Bootstrap Token 管理权限。语义与 [`Self::is_service_jwt_grant_admin`]
+    /// 相同（canonical 归一比对，宽限 token 与正式 token 等价），但清单
+    /// **独立**——本方法只读
+    /// `service_jwt_bootstrap_token_admins`，绝不回退到 grant 清单。
+    pub fn is_service_jwt_bootstrap_token_admin(&self, subject: &str) -> bool {
+        let canonical = crate::models::service_jwt_grant::canonical_owner(subject);
+        self.service_jwt_bootstrap_token_admins
             .iter()
             .any(|a| crate::models::service_jwt_grant::canonical_owner(a) == canonical)
     }
