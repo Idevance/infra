@@ -1,6 +1,7 @@
 package io.digua.notificationsdk;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -78,7 +79,7 @@ public class NotificationServiceClient {
             try (Response resp = http.newCall(httpReq).execute()) {
                 String respBody = readBody(resp);
                 ensureSuccess(resp, respBody);
-                return mapper.readTree(respBody).path("id").asLong(0L);
+                return readRequiredLongField(respBody, "id", "createAnnouncement");
             }
         } catch (IOException e) {
             throw new NotificationException("notification createAnnouncement IO error: " + e.getMessage(), 0, e);
@@ -130,7 +131,7 @@ public class NotificationServiceClient {
                 ensureSuccess(resp, respBody);
                 // notification-service answers `{"count": <n>}` (rest.rs unread_count),
                 // not an array — read the `count` field defensively.
-                return mapper.readTree(respBody).path("count").asLong(0L);
+                return readRequiredLongField(respBody, "count", "unreadCount");
             }
         } catch (IOException e) {
             throw new NotificationException("notification unreadCount IO error: " + e.getMessage(), 0, e);
@@ -176,6 +177,25 @@ public class NotificationServiceClient {
                     || recipient.getScopeId() == null || recipient.getScopeId().trim().isEmpty()) {
                 throw new IllegalArgumentException("each announcement recipient requires scopeType and scopeId");
             }
+        }
+    }
+
+    /**
+     * Reads a required integral response field without silently converting a missing or
+     * malformed value to zero. A 2xx response with the wrong shape is a protocol error.
+     */
+    private long readRequiredLongField(String responseBody, String field, String operation) {
+        try {
+            JsonNode root = mapper.readTree(responseBody);
+            JsonNode value = root == null ? null : root.get(field);
+            if (value == null || !value.isIntegralNumber() || !value.canConvertToLong()) {
+                throw new NotificationException(
+                        "notification " + operation + " returned invalid response field: " + field, 0);
+            }
+            return value.longValue();
+        } catch (IOException e) {
+            throw new NotificationException(
+                    "notification " + operation + " returned invalid JSON", 0, e);
         }
     }
 
