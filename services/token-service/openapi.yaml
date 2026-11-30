@@ -10,7 +10,7 @@ paths:
     get:
       tags:
       - admin
-      summary: List bootstrap tokens (no plaintext secrets)
+      summary: List bootstrap tokens (requires bootstrap token admin; no plaintext secrets)
       operationId: handle_list
       responses:
         '200':
@@ -19,12 +19,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ListBootstrapTokensResponse'
+        '401':
+          description: missing or invalid service-jwt
+        '403':
+          description: subject not in TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS
       security:
       - bearer_auth: []
     post:
       tags:
       - admin
-      summary: Create a bootstrap token (returns plaintext once)
+      summary: Create a bootstrap token (requires bootstrap token admin; returns plaintext once)
       operationId: handle_create
       requestBody:
         content:
@@ -41,6 +45,10 @@ paths:
                 $ref: '#/components/schemas/BootstrapTokenCreated'
         '400':
           description: bad request
+        '401':
+          description: missing or invalid service-jwt
+        '403':
+          description: subject not in TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS
         '409':
           description: owner already exists
       security:
@@ -49,7 +57,7 @@ paths:
     get:
       tags:
       - admin
-      summary: Get one bootstrap token metadata (no plaintext secret)
+      summary: Get one bootstrap token metadata (requires bootstrap token admin)
       operationId: handle_get
       parameters:
       - name: owner
@@ -64,6 +72,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BootstrapTokenDto'
+        '401':
+          description: missing or invalid service-jwt
+        '403':
+          description: subject not in TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS
         '404':
           description: not found
       security:
@@ -71,7 +83,7 @@ paths:
     delete:
       tags:
       - admin
-      summary: Delete a bootstrap token
+      summary: Delete a bootstrap token (requires bootstrap token admin)
       operationId: handle_delete
       parameters:
       - name: owner
@@ -82,6 +94,10 @@ paths:
       responses:
         '204':
           description: deleted
+        '401':
+          description: missing or invalid service-jwt
+        '403':
+          description: subject not in TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS
         '404':
           description: not found
       security:
@@ -90,7 +106,7 @@ paths:
     post:
       tags:
       - admin
-      summary: Rotate a bootstrap token (returns new plaintext once)
+      summary: Rotate a bootstrap token (requires bootstrap token admin; returns new plaintext once)
       operationId: handle_rotate
       parameters:
       - name: owner
@@ -114,6 +130,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RotateBootstrapTokenResponse'
+        '401':
+          description: missing or invalid service-jwt
+        '403':
+          description: subject not in TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS
         '404':
           description: not found
       security:
@@ -122,7 +142,7 @@ paths:
     put:
       tags:
       - admin
-      summary: Enable or disable a bootstrap token
+      summary: Enable or disable a bootstrap token (requires bootstrap token admin)
       operationId: handle_set_status
       parameters:
       - name: owner
@@ -145,6 +165,10 @@ paths:
                 $ref: '#/components/schemas/BootstrapTokenDto'
         '400':
           description: bad request
+        '401':
+          description: missing or invalid service-jwt
+        '403':
+          description: subject not in TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS
         '404':
           description: not found
       security:

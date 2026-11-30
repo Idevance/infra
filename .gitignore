@@ -40,9 +40,9 @@ reports/
 /.build-*.bat
 /*-build.log
 
-# utoipa-swagger-ui build.rs 依赖的 vendor zip；已提交进 git（4.4MB），
-# 避免 shell runner 无本地缓存时现场从 gh-proxy.org 下载超时
-# （runner 50 实证 download timeout 120s）。升级时重下并重新提交。
+# 历史 vendor zip（4.4MB，已提交进 git）：build.rs 自 2026-11-30 起切
+# vendored feature 离线内嵌，此文件保留作 file:// 兜底与 assets:download 产物。
+# 升级 swagger-ui 时重下并重新提交。
 /infrastructure/vendor/*
 !/infrastructure/vendor/swagger-ui-v5.17.14.zip
 

@@ -19,6 +19,7 @@ file-service 当前是明确的内部服务：`/file/*` 要求 `aud=file-service
 - **Bootstrap Token 管理（用户管理面）**：Gateway OpenAPI 提供 `/v1/admin/bootstrap-tokens`、`/{owner}`、`/{owner}/rotate`、`/{owner}/status` 等端点。使用有权限的管理员用户 JWT；权限码包括 `TOKEN_BOOTSTRAP_READ/CREATE/UPDATE/DELETE`。创建/轮换响应只返回一次明文 secret，列表/详情不返回明文。
 - **Service JWT Audience Grant 管理（用户管理面）**：`/v1/admin/service-jwt-grants` 及其 owner/audience 子路径使用管理员用户 JWT，并检查 `TOKEN_SERVICE_JWT_GRANT_*` 权限码。grant 定义某个服务 owner 可以申请哪个 audience。
 - **内部 grant 管理 API**：另有 `/admin/service-jwt-grants*` 路径，要求 `aud=token-service` 的 service-jwt，并且调用主体必须在 `TOKEN_SERVICE_JWT_GRANT_ADMINS` allowlist 中；该 allowlist 为空时 fail-closed。不要将它与上面的 Web UI 用户 API 混淆。
+- **内部 Bootstrap Token 管理 API**：同理，`/admin/bootstrap-tokens*`（service-jwt 入口）要求调用主体在独立的 `TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS` allowlist 中（与 grant allowlist 互不通用）；该 allowlist 为空时 fail-closed。变更操作与审计同事务落 `token_bootstrap_token_audit`。
 - **服务凭证交换**：服务使用自己的 bootstrap token，通过平台内部约定的 token-service 交换流程取得短期 service-jwt。准确请求路径和字段以当前 `libs/common-jwt` 的 `ServiceJwtCache` 实现及部署配置为准；不要从旧的 OAuth/client_credentials 示例推断。
 
 ### 5.2.1 部署期服务身份：JSON 文件注入（推荐途径）

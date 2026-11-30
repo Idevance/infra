@@ -1,5 +1,8 @@
 use crate::db::DbPool;
-use digua_common_db::{db_execute, db_fetch_optional, db_fetch_scalar};
+use digua_common_db::{
+    db_execute, db_fetch_optional, db_fetch_scalar, db_qb_fetch_all, db_tx_execute,
+    db_tx_fetch_optional, Transaction,
+};
 use rand::distributions::Alphanumeric;
 use rand::Rng;
 use std::borrow::Cow;
@@ -284,45 +287,229 @@ pub fn generate_token() -> String {
         .collect()
 }
 
-/// 新建某个 owner 的 bootstrap token，返回明文。
+/// 清理已过期的宽限期遗留行（`#old` 后缀且 expires_at 已到）。
+pub async fn purge_expired_grace_rows(pool: &DbPool) -> Result<u64, sqlx::Error> {
+    let affected = db_execute!(
+        pool,
+        "DELETE FROM token_bootstrap_tokens \
+         WHERE owner LIKE '%#old' AND expires_at IS NOT NULL AND expires_at <= NOW()"
+    )?;
+    Ok(affected as u64)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 事务内执行 + 管理审计（WP-LMMS-SERVICE-AUTH-FIX1）
+//
+// 管理面（routes/bootstrap_token_admin.rs / bootstrap_token_web.rs）的变更
+// 操作与 success 审计行**同一事务提交**（P1-02 同款契约）：审计失败 →
+// 业务变更整体回滚 → 500，数据库不留"已变更但无审计"的状态。读走
+// `FOR UPDATE` 行锁闭合先查后改窗口。审计走同库 append-only 表
+// `token_bootstrap_token_audit`（V007），记录变更与拒绝（denied），
+// **永不**携带 token 明文 / token_hash / JWT / Authorization header。
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Bootstrap Token 的两种合法状态（与 grant 同名常量语义一致）。
+pub const STATUS_ACTIVE: &str = "active";
+pub const STATUS_DISABLED: &str = "disabled";
+
+/// 归一化 status 字符串到合法枚举；非法输入返回 None（调用方映射 400）。
+pub fn parse_status(status: &str) -> Option<&'static str> {
+    match status {
+        STATUS_ACTIVE => Some(STATUS_ACTIVE),
+        STATUS_DISABLED => Some(STATUS_DISABLED),
+        _ => None,
+    }
+}
+
+/// 操作者身份（审计用）。复用 grant 审计的 `Actor`：service 入口来自
+/// service-jwt 的 `sub`，web 入口来自 user-jwt 的 `user_id`。
+pub use crate::models::service_jwt_grant::Actor;
+
+/// Bootstrap Token 审计动作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditAction {
+    Create,
+    Rotate,
+    /// 仅用于权限拒绝（denied）场景：尝试状态变更但被 403 / 400 挡下，
+    /// 实际目标（enable/disable）未知或非法。
+    Update,
+    Enable,
+    Disable,
+    Delete,
+}
+
+impl AuditAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AuditAction::Create => "create",
+            AuditAction::Rotate => "rotate",
+            AuditAction::Update => "update",
+            AuditAction::Enable => "enable",
+            AuditAction::Disable => "disable",
+            AuditAction::Delete => "delete",
+        }
+    }
+}
+
+/// `token_bootstrap_token_audit` 行结构。
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct BootstrapTokenAuditRow {
+    pub id: i64,
+    pub actor_id: String,
+    pub actor_type: String,
+    pub owner: String,
+    pub action: String,
+    pub before_status: Option<String>,
+    pub after_status: Option<String>,
+    pub request_id: String,
+    pub result: String,
+    pub detail: String,
+    pub occurred_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// 写一行审计（append-only，池级——供 best-effort denied 路径使用）。
 ///
-/// `owner` 已存在时返回 `Ok(None)`（调用方应改用 rotate）。
-pub async fn create(
+/// `before`/`after` 为变更前后状态（`None` = 不适用）；`result` 取
+/// `success` / `denied`；`detail` 为简短机器可读原因，**不得**包含
+/// token / JWT / 凭据 / SQL。
+#[allow(clippy::too_many_arguments)]
+pub async fn record_audit(
     pool: &DbPool,
+    actor: &Actor,
+    owner: &str,
+    action: AuditAction,
+    before: Option<&str>,
+    after: Option<&str>,
+    request_id: &str,
+    result: &str,
+    detail: &str,
+) -> Result<(), sqlx::Error> {
+    db_execute!(
+        pool,
+        "INSERT INTO token_bootstrap_token_audit \
+         (actor_id, actor_type, owner, action, before_status, after_status, \
+          request_id, result, detail) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        actor.actor_id(),
+        actor.actor_type(),
+        owner,
+        action.as_str(),
+        before,
+        after,
+        request_id,
+        result,
+        detail
+    )?;
+    Ok(())
+}
+
+/// 事务内写一行审计（append-only）。与业务变更同事务：审计失败 →
+/// 调用方回滚业务变更（同事务原子性契约）。
+#[allow(clippy::too_many_arguments)]
+pub async fn record_audit_tx(
+    tx: &mut Transaction<'_>,
+    actor: &Actor,
+    owner: &str,
+    action: AuditAction,
+    before: Option<&str>,
+    after: Option<&str>,
+    request_id: &str,
+    result: &str,
+    detail: &str,
+) -> Result<(), sqlx::Error> {
+    db_tx_execute!(
+        tx,
+        "INSERT INTO token_bootstrap_token_audit \
+         (actor_id, actor_type, owner, action, before_status, after_status, \
+          request_id, result, detail) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        actor.actor_id(),
+        actor.actor_type(),
+        owner,
+        action.as_str(),
+        before,
+        after,
+        request_id,
+        result,
+        detail
+    )?;
+    Ok(())
+}
+
+/// 按时间倒序读审计（测试 / 诊断用；数量由调用方限制）。
+pub async fn list_audit(
+    pool: &DbPool,
+    owner: Option<&str>,
+    limit: u32,
+) -> Result<Vec<BootstrapTokenAuditRow>, sqlx::Error> {
+    let owner = owner.map(str::to_string);
+    let rows: Vec<BootstrapTokenAuditRow> = db_qb_fetch_all!(pool, BootstrapTokenAuditRow, |qb| {
+        qb.push(
+            "SELECT id, actor_id, actor_type, owner, action, before_status, \
+                 after_status, request_id, result, detail, occurred_at \
+                 FROM token_bootstrap_token_audit WHERE 1=1",
+        );
+        if let Some(o) = owner.as_ref() {
+            qb.push(" AND owner = ").push_bind(o);
+        }
+        qb.push(" ORDER BY id DESC LIMIT ").push_bind(limit as i64);
+    })?;
+    Ok(rows)
+}
+
+/// 事务内按 owner 取单行，`FOR UPDATE` 行锁至事务结束。
+/// 供 rotate / set_status / delete 在变更前锁定目标行并读取 before 状态。
+pub async fn find_by_owner_for_update(
+    tx: &mut Transaction<'_>,
+    owner: &str,
+) -> Result<Option<BootstrapTokenRow>, sqlx::Error> {
+    let row: Option<BootstrapTokenRow> = db_tx_fetch_optional!(
+        tx,
+        BootstrapTokenRow,
+        "SELECT owner, token_hash, status, expires_at, last_used_at, created_at, updated_at \
+         FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
+        owner
+    )?;
+    Ok(row)
+}
+
+/// 事务内新建（`active`）。owner 主键兜底并发：两个事务并发 INSERT 相同
+/// owner 时，后者阻塞至前者提交 / 回滚——前者提交则后者报唯一键冲突，
+/// 调用方（ops 层）立即回滚并映射 409；前者回滚则后者正常插入。
+/// 事务内**不预查**（预查在 READ COMMITTED / REPEATABLE READ 下都有竞态
+/// 窗口，且 PG 事务内报错即 aborted、吞掉再继续只会 25P02——冲突即真相）。
+/// 返回 `Ok(false)` 表示 owner 已存在（调用方回滚 → 409）。
+pub async fn create_tx(
+    tx: &mut Transaction<'_>,
     owner: &str,
     plain: &str,
     expires_at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<bool, sqlx::Error> {
-    if find_by_owner(pool, owner).await?.is_some() {
-        return Ok(false);
-    }
-    db_execute!(
-        pool,
+    let res = db_tx_execute!(
+        tx,
         "INSERT INTO token_bootstrap_tokens (owner, token_hash, status, expires_at) \
          VALUES (?, ?, 'active', ?)",
         owner,
         plain,
         &expires_at
-    )?;
-    Ok(true)
+    );
+    match res {
+        Ok(_) => Ok(true),
+        Err(ref e) if crate::db::is_duplicate_key(e) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
-/// rotate：给 owner 换一个新 token，返回 `(新明文 token, 旧 token 失效时间)`。
-///
-/// `grace_period_sec > 0` → 旧 token 保留到 `now + grace`（滚动发布用：
-/// 新旧 token 并存，服务可逐个重启切换）；`= 0` → 旧 token **立即失效**。
-///
-/// 实现说明：宽限期需要旧 token 与新 token **同时**能被校验，因此旧 token
-/// 另起一行（owner 加 `#old` 后缀）存放，`status='active'` + `expires_at`
-/// 到期后自然失效。owner 是主键，故用后缀避免冲突。
-pub async fn rotate(
-    pool: &DbPool,
+/// 事务内 rotate：旧 token（带 grace）移到 `#old` 行、正式行换新 token。
+/// 调用方已在 `FOR UPDATE` 锁下确认行存在。返回 `(新明文, 旧 token 失效时间)`。
+pub async fn rotate_tx(
+    tx: &mut Transaction<'_>,
     owner: &str,
     grace_period_sec: i64,
-) -> Result<Option<(String, Option<chrono::DateTime<chrono::Utc>>)>, sqlx::Error> {
-    let Some(existing) = find_by_owner(pool, owner).await? else {
-        return Ok(None);
-    };
+) -> Result<(String, Option<chrono::DateTime<chrono::Utc>>), sqlx::Error> {
+    let existing = find_by_owner_for_update(tx, owner)
+        .await?
+        .expect("caller must verify row exists under FOR UPDATE before rotate_tx");
 
     let new_plain = generate_token();
     let now = chrono::Utc::now();
@@ -336,13 +523,13 @@ pub async fn rotate(
         // 旧 token 移到 `#old` 行，带 expires_at（到期后校验 SQL 自动拒绝）。
         let grace_owner = format!("{owner}#old");
         // 若上一轮 rotate 已留下 `#old` 行，先清掉（避免主键冲突）。
-        db_execute!(
-            pool,
+        db_tx_execute!(
+            tx,
             "DELETE FROM token_bootstrap_tokens WHERE owner = ?",
             &grace_owner
         )?;
-        db_execute!(
-            pool,
+        db_tx_execute!(
+            tx,
             "INSERT INTO token_bootstrap_tokens (owner, token_hash, status, expires_at) \
              VALUES (?, ?, 'active', ?)",
             &grace_owner,
@@ -352,8 +539,8 @@ pub async fn rotate(
     }
 
     // 正式行换成新 token，清掉 expires_at（永久有效）。
-    db_execute!(
-        pool,
+    db_tx_execute!(
+        tx,
         "UPDATE token_bootstrap_tokens \
          SET token_hash = ?, expires_at = NULL, status = 'active', updated_at = ? \
          WHERE owner = ?",
@@ -362,40 +549,38 @@ pub async fn rotate(
         owner
     )?;
 
-    Ok(Some((new_plain, old_expiry)))
+    Ok((new_plain, old_expiry))
 }
 
-/// 禁用 / 启用某个 owner 的 token。
-pub async fn set_status(pool: &DbPool, owner: &str, status: &str) -> Result<bool, sqlx::Error> {
-    let affected = db_execute!(
-        pool,
-        "UPDATE token_bootstrap_tokens SET status = ?, updated_at = ? WHERE owner = ?",
+/// 事务内启用 / 禁用。调用方已在 `FOR UPDATE` 锁下判定行存在且状态≠目标，
+/// 条件 UPDATE（`AND status <> ?`）仍原子兜底。返回受影响行数（0 = 未命中，
+/// 调用方按内部一致性异常 fail-closed 回滚）。
+pub async fn set_status_tx(
+    tx: &mut Transaction<'_>,
+    owner: &str,
+    status: &str,
+) -> Result<u64, sqlx::Error> {
+    let affected = db_tx_execute!(
+        tx,
+        "UPDATE token_bootstrap_tokens SET status = ?, updated_at = ? \
+         WHERE owner = ? AND status <> ?",
         status,
         chrono::Utc::now(),
-        owner
+        owner,
+        status
     )?;
-    Ok(affected > 0)
+    Ok(affected)
 }
 
-/// 删除某个 owner 的行（含宽限期遗留的 `#old` 行）。
-pub async fn delete(pool: &DbPool, owner: &str) -> Result<bool, sqlx::Error> {
-    let affected = db_execute!(
-        pool,
+/// 事务内删除（含宽限期遗留的 `#old` 行）。返回受影响行数。
+pub async fn delete_tx(tx: &mut Transaction<'_>, owner: &str) -> Result<u64, sqlx::Error> {
+    let affected = db_tx_execute!(
+        tx,
         "DELETE FROM token_bootstrap_tokens WHERE owner = ? OR owner = ?",
         owner,
         format!("{owner}#old")
     )?;
-    Ok(affected > 0)
-}
-
-/// 清理已过期的宽限期遗留行（`#old` 后缀且 expires_at 已到）。
-pub async fn purge_expired_grace_rows(pool: &DbPool) -> Result<u64, sqlx::Error> {
-    let affected = db_execute!(
-        pool,
-        "DELETE FROM token_bootstrap_tokens \
-         WHERE owner LIKE '%#old' AND expires_at IS NOT NULL AND expires_at <= NOW()"
-    )?;
-    Ok(affected as u64)
+    Ok(affected)
 }
 
 #[cfg(test)]
@@ -489,5 +674,25 @@ mod tests {
                 "owner {owner} missing"
             );
         }
+    }
+
+    #[test]
+    fn audit_actions_are_stable_strings() {
+        assert_eq!(AuditAction::Create.as_str(), "create");
+        assert_eq!(AuditAction::Rotate.as_str(), "rotate");
+        assert_eq!(AuditAction::Update.as_str(), "update");
+        assert_eq!(AuditAction::Enable.as_str(), "enable");
+        assert_eq!(AuditAction::Disable.as_str(), "disable");
+        assert_eq!(AuditAction::Delete.as_str(), "delete");
+    }
+
+    /// 审计 actor 复用 grant 的 Actor：service / user 两种形态可往返。
+    #[test]
+    fn audit_actor_roundtrip() {
+        let s = Actor::Service {
+            subject: "ops-service".into(),
+        };
+        assert_eq!(s.actor_type(), "service");
+        assert_eq!(s.actor_id(), "ops-service");
     }
 }
