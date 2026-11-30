@@ -91,6 +91,20 @@ class NotificationServiceClientTest {
     }
 
     @Test
+    void createAnnouncement_rejects_success_response_without_id() {
+        server.enqueue(new MockResponse().setResponseCode(201).setBody("{}"));
+        AnnouncementRequest req = AnnouncementRequest.builder()
+                .title("x")
+                .body("y")
+                .publishAt(Instant.parse("2026-12-01T08:00:00Z"))
+                .recipients(Arrays.asList(new ScopeInput(ScopeInput.ScopeType.USER, "u-1")))
+                .build();
+        NotificationException error = assertThrows(NotificationException.class,
+                () -> client.createAnnouncement(req));
+        assertEquals(0, error.getStatusCode());
+    }
+
+    @Test
     void listMyAnnouncements_parses_server_shaped_announcements() throws Exception {
         server.enqueue(new MockResponse()
                 .setResponseCode(200)
@@ -145,6 +159,13 @@ class NotificationServiceClientTest {
                 .addHeader("Content-Type", "application/json"));
         long count = client.unreadCount();
         assertEquals(7L, count);
+    }
+
+    @Test
+    void unreadCount_rejects_success_response_without_count() {
+        server.enqueue(new MockResponse().setResponseCode(200).setBody("{}"));
+        NotificationException error = assertThrows(NotificationException.class, () -> client.unreadCount());
+        assertEquals(0, error.getStatusCode());
     }
 
     @Test
