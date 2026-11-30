@@ -44,6 +44,9 @@ digua_authz = { path = "../../libs/authz" }
 uuid = { version = "1", features = ["v7", "serde"] }
 futures = "0.3"
 serde_yaml = "0.9"
+# URL parsing for credential redaction at startup config logging
+# (already in the dependency tree via reqwest; same 2.x line).
+url = "2"
 prometheus = "0.13"
 utoipa = { version = "5", features = ["axum_extras", "chrono", "yaml"] }
 utoipa-swagger-ui = { version = "9", features = ["axum"] }
