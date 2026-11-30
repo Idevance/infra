@@ -172,6 +172,8 @@ pub async fn publish(
     ),
     tag = "announcements"
 )]
+// check-tenant-scope: delegated — UPDATE 的 id+tenant 双条件过滤在
+// `db.revoke_in_tenant` 内经 QueryBuilder::and_tenant 完成。
 pub async fn revoke(
     State(s): State<RestState>,
     me: Identity,
