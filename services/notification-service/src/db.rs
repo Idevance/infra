@@ -447,7 +447,7 @@ impl Db {
                 pq.push(FROM_JOINS);
                 push_user_filters(&mut pq, user_id, tenant_id, pinned, active);
                 pq.push(" ORDER BY a.pinned DESC, a.publish_at DESC, a.id DESC LIMIT ")
-                    .push_bind(size)
+                    .push_bind(i64::from(size))
                     .push(" OFFSET ")
                     .push_bind(offset);
                 let items: Vec<Announcement> = pq.build_query_as().fetch_all(p).await?;
@@ -464,7 +464,7 @@ impl Db {
                 pq.push(FROM_JOINS);
                 push_user_filters(&mut pq, user_id, tenant_id, pinned, active);
                 pq.push(" ORDER BY a.pinned DESC, a.publish_at DESC, a.id DESC LIMIT ")
-                    .push_bind(size)
+                    .push_bind(i64::from(size))
                     .push(" OFFSET ")
                     .push_bind(offset);
                 let items: Vec<Announcement> = pq.build_query_as().fetch_all(p).await?;

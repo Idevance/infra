@@ -90,6 +90,7 @@ fn welcome_vars(
 /// 原子生效，因此是**一个事务**。基座层没有跨方言事务抽象
 /// （`sqlx::Transaction<DB>` 的 `DB` 是具体类型），沿用 prue_backend 的
 /// 显式双臂样板：每臂各自 `begin()` / `commit()`，臂内用原生 `sqlx::query`。
+#[allow(clippy::too_many_arguments)] // Consumer entry: event fields are passed one by one; coalescing into a struct would obscure the call site.
 pub async fn ensure_welcome_for_user(
     pool: &DbPool,
     redis: &RedisCli,
