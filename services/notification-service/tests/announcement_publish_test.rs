@@ -138,7 +138,7 @@ async fn published_announcement_visible_on_reload_without_ws() {
     db.publish_announcement(id, &TenantScope::Single(1))
         .await
         .unwrap();
-    let list = db.list_for_user("u1".to_string()).await.unwrap();
+    let (list, _total) = db.list_for_user("u1", 1, None, true, 1, 100).await.unwrap();
     assert!(
         list.iter().any(|a| a.id == id),
         "announcement must be visible on reload via deliveries"

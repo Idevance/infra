@@ -82,6 +82,14 @@ pub mod perms {
     pub const NTF_TEMPLATE_DELETE: &str = "NTF_TEMPLATE_DELETE";
     /// 查看站内信
     pub const NTF_MESSAGE_READ: &str = "NTF_MESSAGE_READ";
+    /// 创建公告
+    pub const NTF_ANNOUNCEMENT_CREATE: &str = "NTF_ANNOUNCEMENT_CREATE";
+    /// 发布公告
+    pub const NTF_ANNOUNCEMENT_PUBLISH: &str = "NTF_ANNOUNCEMENT_PUBLISH";
+    /// 撤销公告
+    pub const NTF_ANNOUNCEMENT_REVOKE: &str = "NTF_ANNOUNCEMENT_REVOKE";
+    /// 查询本租户全部公告（管理视图）
+    pub const NTF_ANNOUNCEMENT_MANAGE_READ: &str = "NTF_ANNOUNCEMENT_MANAGE_READ";
     /// 上传文件
     pub const FILE_UPLOAD: &str = "FILE_UPLOAD";
     /// 下载文件
@@ -181,6 +189,10 @@ pub fn is_valid(perm: &str) -> bool {
             | "NTF_TEMPLATE_UPDATE"
             | "NTF_TEMPLATE_DELETE"
             | "NTF_MESSAGE_READ"
+            | "NTF_ANNOUNCEMENT_CREATE"
+            | "NTF_ANNOUNCEMENT_PUBLISH"
+            | "NTF_ANNOUNCEMENT_REVOKE"
+            | "NTF_ANNOUNCEMENT_MANAGE_READ"
             | "FILE_UPLOAD"
             | "FILE_DOWNLOAD"
             | "FILE_DELETE"

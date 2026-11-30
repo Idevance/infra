@@ -1,5 +1,4 @@
 use crate::consumer::placeholder::render_template;
-use crate::redis_cli::RedisCli;
 use chrono::{DateTime, Utc};
 use digua_common_db::db_fetch_optional;
 use digua_common_db::DbPool;
@@ -83,15 +82,19 @@ fn welcome_vars(
 
 /// iam.user.created → 欢迎公告（幂等：ntf_event_idempotency 吸收重复投递）。
 ///
+/// `tenant_id` 来自事件 envelope（IAM 发出时 `with_tenant_id` 写入，可信来源），
+/// INSERT 显式落列，不依赖 DB DEFAULT 1。
+///
 /// 整个写入链（幂等标记 + 公告 + recipient + delivery + outbox enqueue）必须
 /// 原子生效，因此是**一个事务**。基座层没有跨方言事务抽象
 /// （`sqlx::Transaction<DB>` 的 `DB` 是具体类型），沿用 prue_backend 的
 /// 显式双臂样板：每臂各自 `begin()` / `commit()`，臂内用原生 `sqlx::query`。
+#[allow(clippy::too_many_arguments)] // Consumer entry: event fields are passed one by one; coalescing into a struct would obscure the call site.
 pub async fn ensure_welcome_for_user(
     pool: &DbPool,
-    redis: &RedisCli,
     outbox_repo: &MySqlOutboxRepo,
     event_id: Uuid,
+    tenant_id: i64,
     user_id: &str,
     payload: &IamUserCreated,
     occurred_at: DateTime<Utc>,
@@ -122,9 +125,10 @@ pub async fn ensure_welcome_for_user(
             } else {
                 let res = sqlx::query(
                 "INSERT INTO ntf_announcements \
-                 (title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at) \
-                 VALUES (?, ?, NOW(), NULL, 0, 0, 'published', 'system', NOW())",
+                 (tenant_id, title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at) \
+                 VALUES (?, ?, ?, NOW(), NULL, 0, 0, 'published', 'system', NOW())",
             )
+            .bind(tenant_id)
             .bind(&title)
             .bind(&body)
             .execute(&mut *tx)
@@ -191,9 +195,10 @@ pub async fn ensure_welcome_for_user(
                 // 布尔列直接写 FALSE 字面量（PG 的 BOOLEAN 不接受 0/1）。
                 let (ann_id,): (i64,) = sqlx::query_as(
                 "INSERT INTO ntf_announcements \
-                 (title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at) \
-                 VALUES (?, ?, NOW(), NULL, FALSE, FALSE, 'published', 'system', NOW()) RETURNING id",
+                 (tenant_id, title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at) \
+                 VALUES (?, ?, ?, NOW(), NULL, FALSE, FALSE, 'published', 'system', NOW()) RETURNING id",
             )
+            .bind(tenant_id)
             .bind(&title)
             .bind(&body)
             .fetch_one(&mut *tx)
@@ -246,10 +251,7 @@ pub async fn ensure_welcome_for_user(
     match created {
         None => Ok(false),
         Some(ann_id) => {
-            if let Err(e) = redis.incr_unread(user_id.to_string(), 1).await {
-                warn!(error = %e, user_id = %user_id, "incr_unread failed (non-fatal)");
-            }
-
+            // 未读数没有缓存可递增（unread_count 以 DB 为权威来源）。
             info!(event_id = %event_id, user_id = %user_id, ann_id, "welcome announcement created");
             Ok(true)
         }

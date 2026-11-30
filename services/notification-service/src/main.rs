@@ -115,7 +115,6 @@ async fn main() -> anyhow::Result<()> {
 
     let rest_state = rest::RestState {
         db: db.clone(),
-        redis: redis.clone(),
         rate_limiter: digua_common_ratelimit::RateLimiter::new(
             redis.conn.clone(),
             rest::default_limits(),
@@ -175,13 +174,11 @@ async fn main() -> anyhow::Result<()> {
     });
 
     let db_for_consumer = db.clone();
-    let redis_for_consumer = redis.clone();
     let outbox_repo_for_consumer = db.outbox_repo.clone();
     let event_bus_url = cfg.event_bus.url.clone();
     tokio::spawn(async move {
         if let Err(e) = consumer::run(
             db_for_consumer.pool.clone(),
-            redis_for_consumer,
             outbox_repo_for_consumer,
             event_bus_url,
         )

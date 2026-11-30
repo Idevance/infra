@@ -24,6 +24,7 @@ use crate::{migration_state_route, models, rest};
     components(
         schemas(
             models::Announcement,
+            models::PagedAnnouncements,
             models::CreateAnnouncement,
             models::ScopeInput,
             models::Status,

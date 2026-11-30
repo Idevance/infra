@@ -115,6 +115,10 @@ jobs:
           export TEST_MYSQL_PORT=3306
           cargo test --package audit_service --features mysql
           cargo test --package file_service --features mysql
+          # FIX2-01：notification_service 此前只在 PG job 跑（其夹具不设
+          # TEST_PG_URL，handler/租户安全用例在 CI 上从未验证过 MySQL 方言）。
+          # 不设 TEST_PG_URL，rest_handler_test 经 common::spawn_db_env 走 MySQL。
+          cargo test --package notification_service --features mysql
 
   # 核心服务集成测试（PostgreSQL 侧）—— 服务级 pg_roundtrip（S4，2026-11-03）
   # 同时挂一个 MySQL service container：部分测试（file 的 tenant_isolation、

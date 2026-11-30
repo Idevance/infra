@@ -13,7 +13,6 @@ use digua_common_event::{
 use std::sync::Arc;
 use tracing::{info, warn, Instrument};
 
-use crate::redis_cli::RedisCli;
 use crate::ws_hub::WsHub;
 
 const QUEUE_NAME: &str = "notification.iam-events";
@@ -22,20 +21,12 @@ const ANN_BINDING: &str = "notification.announcement.published";
 
 pub async fn run(
     pool: DbPool,
-    redis: RedisCli,
     outbox_repo: Arc<MySqlOutboxRepo>,
     event_bus_url: String,
 ) -> anyhow::Result<()> {
     let backoff = Duration::from_secs(5);
     loop {
-        match try_subscribe(
-            pool.clone(),
-            redis.clone(),
-            outbox_repo.clone(),
-            &event_bus_url,
-        )
-        .await
-        {
+        match try_subscribe(pool.clone(), outbox_repo.clone(), &event_bus_url).await {
             Ok(consumer) => {
                 // Hold the consumer (and thus its durable queue + connection)
                 // alive, polling connection health. Re-subscribe ONLY on an
@@ -58,7 +49,6 @@ pub async fn run(
 
 async fn try_subscribe(
     pool: DbPool,
-    redis: RedisCli,
     outbox_repo: Arc<MySqlOutboxRepo>,
     event_bus_url: &str,
 ) -> anyhow::Result<RabbitMqConsumer> {
@@ -69,12 +59,10 @@ async fn try_subscribe(
             &[BINDING],
             move |env: Envelope<IamUserCreated>| {
                 let pool = pool.clone();
-                let redis = redis.clone();
                 let outbox_repo = outbox_repo.clone();
                 let span = span_from_envelope_trace_id(&env, "notification.iam-events");
                 async move {
-                    iam_events::handle_iam_user_created(&pool, &redis, outbox_repo.as_ref(), &env)
-                        .await
+                    iam_events::handle_iam_user_created(&pool, outbox_repo.as_ref(), &env).await
                 }
                 .instrument(span)
             },

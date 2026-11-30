@@ -1,28 +1,58 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+/// 公告接收范围类型（与服务端 OpenAPI `ScopeType` 对应，小写序列化）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScopeType {
+    User,
+    Role,
+    Dept,
+}
+
+/// 公告接收范围（与服务端 OpenAPI `ScopeInput` 对应）。
+#[derive(Debug, Clone, Serialize)]
+pub struct ScopeInput {
+    pub scope_type: ScopeType,
+    pub scope_id: String,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CreateAnnouncement {
     pub title: String,
     pub body: String,
     pub publish_at: DateTime<Utc>,
+    pub expire_at: Option<DateTime<Utc>>,
     pub pinned: bool,
     pub popover: bool,
-    pub recipients: Value,
+    pub recipients: Vec<ScopeInput>,
 }
 
+/// 服务端公告详情（`GET /notification/announcements/{id}` 与列表项同构）。
+/// `expire_at` / `read` 为服务端真实响应字段，缺省容错旧服务端。
 #[derive(Debug, Clone, Deserialize)]
 pub struct Announcement {
     pub id: i64,
     pub title: String,
     pub body: String,
     pub publish_at: DateTime<Utc>,
+    #[serde(default)]
+    pub expire_at: Option<DateTime<Utc>>,
     pub pinned: bool,
     pub popover: bool,
     pub status: String,
     pub created_by: String,
     pub created_at: DateTime<Utc>,
+    /// 当前用户是否已读（服务端 list/detail 均返回）。
+    #[serde(default)]
+    pub read: bool,
+}
+
+/// `POST /notification/announcements` 的真实响应：服务端仅返回新公告 id
+/// （201 + `{"id": <i64>}`），不是完整 Announcement。
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateAnnouncementResponse {
+    pub id: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -31,8 +61,10 @@ pub struct ListAnnouncementsQuery {
     pub active: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
+    /// 页码，1 起（与平台分页语义一致）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<u32>,
+    /// 每页条数，服务端默认 20、上限 100。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u32>,
 }
@@ -75,6 +107,8 @@ impl ListAnnouncementsQuery {
     }
 }
 
+/// `GET /notification/announcements` 的分页信封（页码 1 起，
+/// `total` 为过滤条件命中的总记录数）。
 #[derive(Debug, Clone, Deserialize)]
 pub struct PagedAnnouncements {
     pub items: Vec<Announcement>,

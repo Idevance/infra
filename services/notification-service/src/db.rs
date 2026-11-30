@@ -21,7 +21,9 @@ use crate::models::*;
 use chrono::{DateTime, Utc};
 use digua_common_db::dialect::DialectKind;
 use digua_common_db::WithTenantScope;
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_optional, migration_state, DbPool};
+use digua_common_db::{
+    db_execute, db_fetch_all, db_fetch_optional, db_fetch_scalar, migration_state, DbPool,
+};
 use digua_common_event::events::NotificationAnnouncementPublished;
 use digua_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
 use digua_jwt_ctx::TenantScope;
@@ -106,6 +108,24 @@ pub const MIGRATIONS: &[Migration] = &[
         sql_postgres: V004_SQL_POSTGRES,
     },
 ];
+
+/// `mark_delivered_read` 的写入与判定两条语句**共用**的"对当前用户可访问"条件
+/// 片段：已投递给本人 + 本租户 + published + **未过期**（与 `get_delivered` /
+/// `list_for_user(active=true)` / `unread_count_db` 同一组口径）。别名固定为
+/// `d`（deliveries）与 `a`（announcements），占位符顺序：`d.user_id`、`a.tenant_id`。
+const DELIVERED_ACCESSIBLE: &str = "d.user_id = ? AND a.tenant_id = ? AND a.status = 'published' \
+     AND (a.expire_at IS NULL OR a.expire_at > NOW())";
+
+/// `mark_delivered_read` 的三态结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadOutcome {
+    /// 本次新增了已读记录。
+    NewlyRead,
+    /// 公告对当前用户可访问，且此前已标记过（幂等重复）。
+    AlreadyRead,
+    /// 公告不存在 / 未投递给本人 / 跨租户 / 未发布（含已撤销）/ 已过期。
+    Inaccessible,
+}
 
 #[derive(Clone)]
 pub struct Db {
@@ -208,6 +228,7 @@ impl Db {
     pub async fn create_announcement(
         &self,
         a: &CreateAnnouncement,
+        tenant_id: i64,
         created_by: String,
     ) -> AppResult<i64> {
         let status = if a.publish_at <= Utc::now() {
@@ -221,9 +242,10 @@ impl Db {
                 let mut tx = p.begin().await?;
                 let res = sqlx::query(
                     "INSERT INTO ntf_announcements \
-                     (title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at) \
-                     VALUES (?,?,?,?,?,?,?,?,NOW())",
+                     (tenant_id, title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at) \
+                     VALUES (?,?,?,?,?,?,?,?,?,NOW())",
                 )
+                .bind(tenant_id)
                 .bind(&a.title)
                 .bind(&a.body)
                 .bind(a.publish_at)
@@ -254,9 +276,10 @@ impl Db {
                 // 事务内不走 db_*! 宏（宏只吃 DbPool），PG 臂直接写 $N 占位符（prue 样板）。
                 let (id,): (i64,) = sqlx::query_as(
                     "INSERT INTO ntf_announcements \
-                     (title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at) \
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW()) RETURNING id",
+                     (tenant_id, title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at) \
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW()) RETURNING id",
                 )
+                .bind(tenant_id)
                 .bind(&a.title)
                 .bind(&a.body)
                 .bind(a.publish_at)
@@ -286,23 +309,98 @@ impl Db {
         }
     }
 
-    pub async fn set_status(&self, id: i64, status: Status) -> AppResult<()> {
-        db_execute!(
-            &self.pool,
-            "UPDATE ntf_announcements SET status=? WHERE id=?",
-            status,
-            id
-        )?;
-        Ok(())
+    /// 撤销公告（租户限定）：UPDATE 同时按 id + TenantScope 过滤，
+    /// 返回受影响行数（0 = 不存在或不属于该租户 → 调用方回 404）。
+    /// CrossTenant 为平台运维通道（and_tenant no-op），与 publish 同语义。
+    pub async fn revoke_in_tenant(&self, id: i64, scope: &TenantScope) -> AppResult<u64> {
+        match &self.pool {
+            #[cfg(feature = "mysql")]
+            DbPool::Mysql(p) => {
+                let mut qb = QueryBuilder::<sqlx::MySql>::new(
+                    "UPDATE ntf_announcements SET status='revoked'",
+                );
+                qb.where_id(id);
+                qb.and_tenant(scope);
+                let res = qb.build().execute(p).await?;
+                Ok(res.rows_affected())
+            }
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let mut qb = QueryBuilder::<sqlx::Postgres>::new(
+                    "UPDATE ntf_announcements SET status='revoked'",
+                );
+                qb.where_id(id);
+                qb.and_tenant(scope);
+                let res = qb.build().execute(p).await?;
+                Ok(res.rows_affected())
+            }
+            other => Err(AppError::from(anyhow::anyhow!(
+                "notification-service: dialect {other:?} is not enabled for revoke_in_tenant"
+            ))),
+        }
     }
 
-    pub async fn get(&self, id: i64) -> AppResult<Option<Announcement>> {
+    /// 管理员点查（租户限定）：按 id + TenantScope 过滤，本租户任意状态可见。
+    /// CrossTenant 为平台运维通道（and_tenant no-op）。
+    pub async fn get_in_tenant(
+        &self,
+        id: i64,
+        scope: &TenantScope,
+    ) -> AppResult<Option<Announcement>> {
+        match &self.pool {
+            #[cfg(feature = "mysql")]
+            DbPool::Mysql(p) => {
+                let mut qb = QueryBuilder::<sqlx::MySql>::new(
+                    "SELECT id, title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at \
+                     FROM ntf_announcements",
+                );
+                qb.where_id(id);
+                qb.and_tenant(scope);
+                Ok(qb
+                    .build_query_as::<Announcement>()
+                    .fetch_optional(p)
+                    .await?)
+            }
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let mut qb = QueryBuilder::<sqlx::Postgres>::new(
+                    "SELECT id, title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at \
+                     FROM ntf_announcements",
+                );
+                qb.where_id(id);
+                qb.and_tenant(scope);
+                Ok(qb
+                    .build_query_as::<Announcement>()
+                    .fetch_optional(p)
+                    .await?)
+            }
+            other => Err(AppError::from(anyhow::anyhow!(
+                "notification-service: dialect {other:?} is not enabled for get_in_tenant"
+            ))),
+        }
+    }
+
+    /// 普通用户点查：公告必须已发布、未过期、属于该租户，且**已投递给该用户**。
+    /// 未投递 / 跨租户 / 未发布 → `None`（调用方统一回 404，不泄露存在性）。
+    pub async fn get_delivered(
+        &self,
+        id: i64,
+        tenant_id: i64,
+        user_id: &str,
+    ) -> AppResult<Option<Announcement>> {
         Ok(db_fetch_optional!(
             &self.pool,
             Announcement,
-            "SELECT id, title, body, publish_at, expire_at, pinned, popover, status, created_by, created_at \
-             FROM ntf_announcements WHERE id = ?",
-            id
+            "SELECT a.id, a.title, a.body, a.publish_at, a.expire_at, a.pinned, a.popover, \
+                    a.status, a.created_by, a.created_at \
+             FROM ntf_announcements a \
+             JOIN ntf_announcement_deliveries d ON d.announcement_id = a.id \
+             WHERE a.id = ? AND a.tenant_id = ? AND d.user_id = ? \
+               AND a.status = 'published' \
+               AND (a.expire_at IS NULL OR a.expire_at > NOW())",
+            id,
+            tenant_id,
+            user_id
         )?)
     }
 
@@ -334,47 +432,98 @@ impl Db {
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
-    pub async fn list_for_user(&self, user_id: String) -> AppResult<Vec<Announcement>> {
-        let mut items: Vec<Announcement> = db_fetch_all!(
-            &self.pool,
-            Announcement,
-            "SELECT a.id, a.title, a.body, a.publish_at, a.expire_at, a.pinned, a.popover, \
-                    a.status, a.created_by, a.created_at \
-             FROM ntf_announcements a \
-             JOIN ntf_announcement_deliveries d ON d.announcement_id = a.id \
-             WHERE d.user_id=? AND a.status='published' \
-               AND (a.expire_at IS NULL OR a.expire_at > NOW()) \
-             ORDER BY a.pinned DESC, a.publish_at DESC",
-            &user_id
-        )?;
+    /// 用户公告列表（分页，页码 1 起，返回 `{items, total}`）。
+    ///
+    /// 恒定条件：已投递给该用户 + published + 本租户 —— 普通用户永远看不到
+    /// scheduled/draft/revoked 或其他租户的公告。
+    /// `pinned = Some(v)` 精确过滤；`active = true` 追加"未过期"条件，
+    /// `active = false` 含已过期历史（仍只限 published）。
+    /// 排序固定 `pinned DESC, publish_at DESC, id DESC`（稳定）。
+    /// `size` 上限 100 由调用方 clamp；`offset = (page-1)*size`。
+    pub async fn list_for_user(
+        &self,
+        user_id: &str,
+        tenant_id: i64,
+        pinned: Option<bool>,
+        active: bool,
+        page: u32,
+        size: u32,
+    ) -> AppResult<(Vec<Announcement>, i64)> {
+        const SELECT_COLS: &str = "SELECT a.id, a.title, a.body, a.publish_at, a.expire_at, \
+               a.pinned, a.popover, a.status, a.created_by, a.created_at ";
+        const FROM_JOINS: &str = "FROM ntf_announcements a \
+             JOIN ntf_announcement_deliveries d ON d.announcement_id = a.id";
 
+        let offset = ((page - 1) * size) as i64;
+        let (mut items, total) = match &self.pool {
+            #[cfg(feature = "mysql")]
+            DbPool::Mysql(p) => {
+                let mut cq = QueryBuilder::<sqlx::MySql>::new("SELECT COUNT(*) ");
+                cq.push(FROM_JOINS);
+                push_user_filters(&mut cq, user_id, tenant_id, pinned, active);
+                let (total,): (i64,) = cq.build_query_as().fetch_one(p).await?;
+
+                let mut pq = QueryBuilder::<sqlx::MySql>::new(SELECT_COLS);
+                pq.push(FROM_JOINS);
+                push_user_filters(&mut pq, user_id, tenant_id, pinned, active);
+                pq.push(" ORDER BY a.pinned DESC, a.publish_at DESC, a.id DESC LIMIT ")
+                    .push_bind(i64::from(size))
+                    .push(" OFFSET ")
+                    .push_bind(offset);
+                let items: Vec<Announcement> = pq.build_query_as().fetch_all(p).await?;
+                (items, total)
+            }
+            #[cfg(feature = "postgres")]
+            DbPool::Postgres(p) => {
+                let mut cq = QueryBuilder::<sqlx::Postgres>::new("SELECT COUNT(*) ");
+                cq.push(FROM_JOINS);
+                push_user_filters(&mut cq, user_id, tenant_id, pinned, active);
+                let (total,): (i64,) = cq.build_query_as().fetch_one(p).await?;
+
+                let mut pq = QueryBuilder::<sqlx::Postgres>::new(SELECT_COLS);
+                pq.push(FROM_JOINS);
+                push_user_filters(&mut pq, user_id, tenant_id, pinned, active);
+                pq.push(" ORDER BY a.pinned DESC, a.publish_at DESC, a.id DESC LIMIT ")
+                    .push_bind(i64::from(size))
+                    .push(" OFFSET ")
+                    .push_bind(offset);
+                let items: Vec<Announcement> = pq.build_query_as().fetch_all(p).await?;
+                (items, total)
+            }
+            other => {
+                return Err(AppError::from(anyhow::anyhow!(
+                    "notification-service: dialect {other:?} is not enabled for list_for_user"
+                )))
+            }
+        };
+        // `read` 非存储列：批量填已读标记（用户 read 记录量级有限，HashSet 足够）。
         let read_ids: Vec<(i64,)> = db_fetch_all!(
             &self.pool,
             (i64,),
             "SELECT announcement_id FROM ntf_announcement_reads WHERE user_id = ?",
-            &user_id
+            user_id
         )?;
         let read_ids: HashSet<i64> = read_ids.into_iter().map(|(id,)| id).collect();
         for item in &mut items {
             item.read = read_ids.contains(&item.id);
         }
-
-        Ok(items)
+        Ok((items, total))
     }
 
-    /// Marks every currently-delivered, unexpired announcement as read.
-    pub async fn mark_all_read(&self, user_id: String) -> AppResult<u64> {
+    /// Marks every currently-delivered, unexpired announcement **in the user's
+    /// tenant** as read.
+    pub async fn mark_all_read(&self, user_id: &str, tenant_id: i64) -> AppResult<u64> {
         const SQL_MYSQL: &str = "INSERT IGNORE INTO ntf_announcement_reads \
              (announcement_id, user_id, read_at) \
              SELECT a.id, ?, NOW() FROM ntf_announcements a \
              JOIN ntf_announcement_deliveries d ON d.announcement_id = a.id \
-             WHERE d.user_id = ? AND a.status='published' \
+             WHERE d.user_id = ? AND a.tenant_id = ? AND a.status='published' \
                AND (a.expire_at IS NULL OR a.expire_at > NOW())";
         const SQL_PG: &str = "INSERT INTO ntf_announcement_reads \
              (announcement_id, user_id, read_at) \
              SELECT a.id, ?, NOW() FROM ntf_announcements a \
              JOIN ntf_announcement_deliveries d ON d.announcement_id = a.id \
-             WHERE d.user_id = ? AND a.status='published' \
+             WHERE d.user_id = ? AND a.tenant_id = ? AND a.status='published' \
                AND (a.expire_at IS NULL OR a.expire_at > NOW()) \
              ON CONFLICT (announcement_id, user_id) DO NOTHING";
 
@@ -382,7 +531,90 @@ impl Db {
             DialectKind::Postgres => SQL_PG,
             _ => SQL_MYSQL,
         };
-        Ok(db_execute!(&self.pool, sql, &user_id, &user_id)?)
+        Ok(db_execute!(&self.pool, sql, user_id, user_id, tenant_id)?)
+    }
+
+    /// 标记单条公告已读，区分三态（见 [`ReadOutcome`]）。
+    ///
+    /// 两步、无事务、无锁，但不存在"先查后写"的 TOCTOU：
+    /// 1. **先写** —— `INSERT .. SELECT` 把全部访问条件（`DELIVERED_ACCESSIBLE`）
+    ///    内嵌在写入语句里，条件不满足时根本不会产生 read 行；受影响 1 行即首次已读。
+    /// 2. **后判** —— 0 行时才执行判定查询，且与写入共用同一条件片段：只有
+    ///    "read 行已存在 **且** 公告当前仍可访问"才算重复已读，其余一律不可访问。
+    ///
+    /// 两步之间状态若变化（如恰好过期 / 被撤销），最坏结果是重复已读被判为不可
+    /// 访问而返回 404 —— 正是"过期 / 撤销后统一不可访问"的期望行为，既无错误写入，
+    /// 也不泄露存在性。
+    pub async fn mark_delivered_read(
+        &self,
+        ann_id: i64,
+        user_id: &str,
+        tenant_id: i64,
+    ) -> AppResult<ReadOutcome> {
+        // 归属表 #8：INSERT IGNORE 仅 MySQL 有；PG 用 ON CONFLICT DO NOTHING。
+        let insert_sql = match self.pool.dialect() {
+            DialectKind::Postgres => format!(
+                "INSERT INTO ntf_announcement_reads \
+                 (announcement_id, user_id, read_at) \
+                 SELECT d.announcement_id, ?, NOW() \
+                 FROM ntf_announcement_deliveries d \
+                 JOIN ntf_announcements a ON a.id = d.announcement_id \
+                 WHERE d.announcement_id = ? AND {DELIVERED_ACCESSIBLE} \
+                 ON CONFLICT (announcement_id, user_id) DO NOTHING"
+            ),
+            _ => format!(
+                "INSERT IGNORE INTO ntf_announcement_reads \
+                 (announcement_id, user_id, read_at) \
+                 SELECT d.announcement_id, ?, NOW() \
+                 FROM ntf_announcement_deliveries d \
+                 JOIN ntf_announcements a ON a.id = d.announcement_id \
+                 WHERE d.announcement_id = ? AND {DELIVERED_ACCESSIBLE}"
+            ),
+        };
+        let affected = db_execute!(&self.pool, insert_sql, user_id, ann_id, user_id, tenant_id)?;
+        if affected > 0 {
+            return Ok(ReadOutcome::NewlyRead);
+        }
+        let already_read: i64 = db_fetch_scalar!(
+            &self.pool,
+            i64,
+            format!(
+                "SELECT COUNT(*) FROM ntf_announcement_reads r \
+                 JOIN ntf_announcement_deliveries d \
+                   ON d.announcement_id = r.announcement_id AND d.user_id = r.user_id \
+                 JOIN ntf_announcements a ON a.id = r.announcement_id \
+                 WHERE r.announcement_id = ? AND {DELIVERED_ACCESSIBLE}"
+            ),
+            ann_id,
+            user_id,
+            tenant_id
+        )?;
+        Ok(if already_read > 0 {
+            ReadOutcome::AlreadyRead
+        } else {
+            ReadOutcome::Inaccessible
+        })
+    }
+
+    /// 未读数数据库事实查询（Redis 缓存不可用时的回退）：
+    /// 已投递 + published + 未过期 − 已读，全部限定本租户。
+    /// 与 `mark_all_read` / `list_for_user(active=true)` 使用同一组条件，
+    /// 保证缓存重建后与列表页语义一致。
+    pub async fn unread_count_db(&self, user_id: &str, tenant_id: i64) -> AppResult<i64> {
+        let rows: Vec<(i64,)> = db_fetch_all!(
+            &self.pool,
+            (i64,),
+            "SELECT COUNT(*) FROM ntf_announcement_deliveries d \
+             JOIN ntf_announcements a ON a.id = d.announcement_id \
+             LEFT JOIN ntf_announcement_reads r \
+               ON r.announcement_id = d.announcement_id AND r.user_id = d.user_id \
+             WHERE d.user_id = ? AND a.tenant_id = ? AND a.status = 'published' \
+               AND (a.expire_at IS NULL OR a.expire_at > NOW()) \
+               AND r.announcement_id IS NULL",
+            user_id,
+            tenant_id
+        )?;
+        Ok(rows.into_iter().next().map(|(c,)| c).unwrap_or(0))
     }
 
     /// Admin view: every announcement in the tenant, including drafts,
@@ -425,24 +657,6 @@ impl Db {
         Ok(())
     }
 
-    /// 标记已读（幂等：重复标记不算"新读"）。
-    pub async fn mark_read(&self, ann_id: i64, user_id: String) -> AppResult<bool> {
-        // 归属表 #8：INSERT IGNORE 仅 MySQL 有；PG 用 ON CONFLICT DO NOTHING。
-        // 两条 SQL 只有这一处关键词不同，其余完全一致 → 两条 const 显式分支。
-        const SQL_MYSQL: &str = "INSERT IGNORE INTO ntf_announcement_reads \
-             (announcement_id, user_id, read_at) VALUES (?,?,NOW())";
-        const SQL_PG: &str = "INSERT INTO ntf_announcement_reads \
-             (announcement_id, user_id, read_at) VALUES (?,?,NOW()) \
-             ON CONFLICT (announcement_id, user_id) DO NOTHING";
-
-        let sql = match self.pool.dialect() {
-            DialectKind::Postgres => SQL_PG,
-            _ => SQL_MYSQL,
-        };
-        let res = db_execute!(&self.pool, sql, ann_id, user_id)?;
-        Ok(res == 1) // db_execute! 直接返回 rows_affected: u64
-    }
-
     /// 公告发布事务（spec §4.3）：tx1 锁行 → tx-out 本地投影 resolve scopes → tx2 幂等再锁 + deliveries + enqueue。
     ///
     /// ```text
@@ -467,7 +681,8 @@ impl Db {
         ann_id: i64,
         scope: &TenantScope,
     ) -> AppResult<Vec<String>> {
-        let Some((title, pinned, popover)) = self.lock_announcement_header(ann_id, scope).await?
+        let Some((ann_tenant, title, pinned, popover)) =
+            self.lock_announcement_header(ann_id, scope).await?
         else {
             return Ok(vec![]);
         };
@@ -476,7 +691,8 @@ impl Db {
         let user_ids: HashSet<String> = if scopes.is_empty() {
             HashSet::new()
         } else {
-            self.resolve_users_by_scopes(&scopes, scope).await?
+            // 以公告自身的租户解析接收人（不再信任调用方 scope 的 unwrap_or）。
+            self.resolve_users_by_scopes(&scopes, ann_tenant).await?
         };
 
         let user_ids_vec: Vec<String> = user_ids.iter().cloned().collect();
@@ -566,32 +782,33 @@ impl Db {
         Ok(user_ids_vec)
     }
 
-    /// tx1：`SELECT ... FOR UPDATE` 锁行并读 header；行不存在或已 published/revoked
-    /// 时返回 `None`（调用方短路）。每臂各自 begin/commit（prue 双臂样板）。
+    /// tx1：`SELECT ... FOR UPDATE` 锁行并读 header（含公告自身 tenant_id）；
+    /// 行不存在或已 published/revoked 时返回 `None`（调用方短路）。
+    /// 每臂各自 begin/commit（prue 双臂样板）。
     async fn lock_announcement_header(
         &self,
         ann_id: i64,
         scope: &TenantScope,
-    ) -> AppResult<Option<(String, bool, bool)>> {
+    ) -> AppResult<Option<(i64, String, bool, bool)>> {
         match &self.pool {
             #[cfg(feature = "mysql")]
             DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::MySql>::new(
-                    "SELECT title, status, pinned, popover FROM ntf_announcements",
+                    "SELECT tenant_id, title, status, pinned, popover FROM ntf_announcements",
                 );
                 qb.where_id(ann_id);
                 qb.and_tenant(scope);
                 qb.push(" FOR UPDATE");
                 // MySQL TINYINT(1) 列按 bool 解码（D-5 实测可行）。
-                let row: Option<(String, String, bool, bool)> =
+                let row: Option<(i64, String, String, bool, bool)> =
                     qb.build_query_as().fetch_optional(&mut *tx).await?;
                 tx.commit().await?;
-                Ok(row.and_then(|(title, status, pinned, popover)| {
+                Ok(row.and_then(|(tenant_id, title, status, pinned, popover)| {
                     if status == "published" || status == "revoked" {
                         None
                     } else {
-                        Some((title, pinned, popover))
+                        Some((tenant_id, title, pinned, popover))
                     }
                 }))
             }
@@ -599,19 +816,19 @@ impl Db {
             DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::Postgres>::new(
-                    "SELECT title, status, pinned, popover FROM ntf_announcements",
+                    "SELECT tenant_id, title, status, pinned, popover FROM ntf_announcements",
                 );
                 qb.where_id(ann_id);
                 qb.and_tenant(scope);
                 qb.push(" FOR UPDATE");
-                let row: Option<(String, String, bool, bool)> =
+                let row: Option<(i64, String, String, bool, bool)> =
                     qb.build_query_as().fetch_optional(&mut *tx).await?;
                 tx.commit().await?;
-                Ok(row.and_then(|(title, status, pinned, popover)| {
+                Ok(row.and_then(|(tenant_id, title, status, pinned, popover)| {
                     if status == "published" || status == "revoked" {
                         None
                     } else {
-                        Some((title, pinned, popover))
+                        Some((tenant_id, title, pinned, popover))
                     }
                 }))
             }
@@ -965,15 +1182,13 @@ impl Db {
     }
 
     /// Resolve user_ids from a set of scopes (user/role/dept) by querying the
-    /// local projection. TenantScope::Single(n) → queries tenant n.
-    /// TenantScope::CrossTenant → falls back to caller-provided mapping (kept
-    /// for platform admin path; current callers always Single).
+    /// local projection of the **announcement's own tenant**（调用方从已锁定的
+    /// 公告行取 tenant_id 传入 —— 不再默认租户 1，消掉 `unwrap_or(1)` 隐患）。
     pub async fn resolve_users_by_scopes(
         &self,
         scopes: &[(crate::models::ScopeType, String)],
-        scope: &TenantScope,
+        tenant_id: i64,
     ) -> AppResult<HashSet<String>> {
-        let tenant_id = scope.tenant_id().unwrap_or(1);
         let mut out = HashSet::new();
         for (t, id) in scopes {
             match t {
@@ -1013,6 +1228,32 @@ impl Db {
             }
         }
         Ok(out)
+    }
+}
+
+/// `list_for_user` 的动态 WHERE 条件（双方言同构片段，占位符由 QueryBuilder
+/// 按各自后端产出 `?` / `$N`）。恒定：投递 + published + 本租户。
+fn push_user_filters<'a, DB>(
+    qb: &mut QueryBuilder<'a, DB>,
+    user_id: &'a str,
+    tenant_id: i64,
+    pinned: Option<bool>,
+    active: bool,
+) where
+    DB: sqlx::Database,
+    DB::Arguments<'a>: sqlx::IntoArguments<'a, DB>,
+    &'a str: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
+    i64: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
+    bool: sqlx::Encode<'a, DB> + sqlx::Type<DB>,
+{
+    qb.push(" WHERE d.user_id = ").push_bind(user_id);
+    qb.push(" AND a.tenant_id = ").push_bind(tenant_id);
+    qb.push(" AND a.status = 'published'");
+    if let Some(p) = pinned {
+        qb.push(" AND a.pinned = ").push_bind(p);
+    }
+    if active {
+        qb.push(" AND (a.expire_at IS NULL OR a.expire_at > NOW())");
     }
 }
 
