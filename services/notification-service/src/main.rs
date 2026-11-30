@@ -39,12 +39,10 @@ async fn main() -> anyhow::Result<()> {
     std::env::set_var("SERVICE_NAME", "notification-service");
 
     let cfg = AppConfig::load()?;
-    println!("==== notification-service config ====");
-    match serde_json::to_string_pretty(&cfg) {
-        Ok(s) => println!("{}", s),
-        Err(e) => tracing::warn!("failed to serialize config: {}", e),
-    }
-    println!("======================================");
+    // Startup config log must go through the redacting helper below — never
+    // Debug/Display/serialize the whole AppConfig (it carries db/redis/event-bus
+    // credentials).
+    tracing::info!("{}", log_config(&cfg));
 
     let db = Db::connect(&cfg.mysql.url, cfg.mysql.max_connections).await?;
     db.ensure_schema().await?;
@@ -224,35 +222,259 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn mask_url(url: &str) -> String {
-    let Some(scheme_end) = url.find("://") else {
-        return url.to_string();
-    };
-    let after = &url[scheme_end + 3..];
-    let Some(at) = after.find('@') else {
-        return url.to_string();
-    };
-    let creds = &after[..at];
-    let host_part = &after[at..];
-    let Some(colon) = creds.find(':') else {
-        return url.to_string();
-    };
-    let user = &creds[..colon];
-    format!("{}://{}:***{}", &url[..scheme_end], user, host_part)
+/// Schemes we know how to redact and are allowed to echo back (host/port/db
+/// name kept, userinfo and sensitive query values masked). Any other scheme —
+/// including one that merely *parses* as an opaque `scheme:rest` URL like
+/// `localhost:3306/db` — fails closed: the whole string is replaced by a
+/// placeholder instead of being logged verbatim.
+const REDACT_ALLOWED_SCHEMES: [&str; 8] = [
+    "mysql",
+    "postgres",
+    "postgresql",
+    "redis",
+    "rediss",
+    "amqp",
+    "http",
+    "https",
+];
+
+/// Query-parameter keys (matched case-insensitively by substring) whose values
+/// must never appear in logs. Covers the well-known credential spellings
+/// across drivers (password / pwd / token / secret / api_key / credential...).
+/// Note: intentionally no bare "auth" — it would also match "author".
+fn is_sensitive_query_key(key: &str) -> bool {
+    const NEEDLES: [&str; 10] = [
+        "password",
+        "passwd",
+        "pwd",
+        "secret",
+        "token",
+        "api_key",
+        "apikey",
+        "access_key",
+        "accesskey",
+        "credential",
+    ];
+    let key = key.to_ascii_lowercase();
+    NEEDLES.iter().any(|n| key.contains(n))
 }
 
-fn log_config(cfg: &AppConfig) {
-    let mysql_url = mask_url(&cfg.mysql.url);
-    let redis_url = mask_url(&cfg.redis.url);
-    println!("========== notification-service config ==========");
-    println!("server.http_addr          : {}", cfg.server.http_addr);
-    println!("mysql.url                 : {}", mysql_url);
-    println!("mysql.max_connections     : {}", cfg.mysql.max_connections);
-    println!("redis.url                 : {}", redis_url);
-    println!("scheduler.tick_secs       : {}", cfg.scheduler.tick_secs);
-    println!("log.level                 : {}", cfg.log.level);
-    println!("consul.addr               : {}", cfg.consul.addr);
-    println!("consul.service_name       : {}", cfg.consul.service_name);
-    println!("consul.service_id_file    : {}", cfg.consul.service_id_file);
-    println!("================================================");
+/// Redact credentials from a connection URL for logging.
+///
+/// - userinfo (username AND password) is replaced with `***`;
+/// - sensitive query-parameter values are replaced with `***`;
+/// - protocol / host / port / path / db name are preserved (non-sensitive);
+/// - unparseable input or a scheme outside [`REDACT_ALLOWED_SCHEMES`] is
+///   hidden wholesale (fail-closed), never echoed back.
+fn redact_url(raw: &str) -> String {
+    let Ok(mut u) = url::Url::parse(raw) else {
+        return "<redacted: unparseable connection string>".to_string();
+    };
+    if !REDACT_ALLOWED_SCHEMES.contains(&u.scheme()) {
+        return "<redacted: unsupported connection string>".to_string();
+    }
+    // A parseable URL is not necessarily a hierarchical connection URL.
+    // Opaque forms such as "mysql:user:secret@host/db" have no authority,
+    // so userinfo accessors cannot see the embedded credentials. Never echo
+    // these values; require a host for every scheme we allow to log.
+    if u.host().is_none() {
+        return "<redacted: connection URL has no host>".to_string();
+    }
+    if !u.username().is_empty() {
+        let _ = u.set_username("***");
+    }
+    if u.password().is_some() {
+        let _ = u.set_password(Some("***"));
+    }
+    if u.query().is_some() {
+        let pairs: Vec<(String, String)> = u.query_pairs().into_owned().collect();
+        let redacted = pairs.iter().map(|(k, v)| {
+            if is_sensitive_query_key(k) {
+                (k.as_str(), "***")
+            } else {
+                (k.as_str(), v.as_str())
+            }
+        });
+        let q = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(redacted)
+            .finish();
+        u.set_query(Some(&q));
+    }
+    u.to_string()
+}
+
+/// Build the startup config log line. Returns the full text (pure function so
+/// tests can assert on exactly what would be logged); `main` feeds it to
+/// `tracing::info!`. Every connection URL goes through `redact_url` — this is
+/// the only permitted path for config logging at startup.
+fn log_config(cfg: &AppConfig) -> String {
+    format!(
+        "notification-service config:\n\
+         \x20 server.http_addr      : {}\n\
+         \x20 mysql.url             : {} (max_connections={})\n\
+         \x20 redis.url             : {}\n\
+         \x20 event_bus.url         : {}\n\
+         \x20 iam_base_url          : {}\n\
+         \x20 consul.addr           : {} (service_name={})\n\
+         \x20 scheduler.tick_secs   : {}\n\
+         \x20 log.level             : {}",
+        cfg.server.http_addr,
+        redact_url(&cfg.mysql.url),
+        cfg.mysql.max_connections,
+        redact_url(&cfg.redis.url),
+        redact_url(&cfg.event_bus.url),
+        redact_url(&cfg.iam_base_url),
+        redact_url(&cfg.consul.addr),
+        cfg.consul.service_name,
+        cfg.scheduler.tick_secs,
+        cfg.log.level,
+    )
+}
+
+#[cfg(test)]
+mod config_logging_tests {
+    use super::*;
+
+    // (1) MySQL URL userinfo
+    #[test]
+    fn redacts_mysql_username_and_password() {
+        let out = redact_url("mysql://app_user:s3cret@db-primary:3306/lmms");
+        assert!(!out.contains("app_user"), "out: {out}");
+        assert!(!out.contains("s3cret"), "out: {out}");
+        assert!(
+            out.starts_with("mysql://***:***@db-primary:3306/lmms"),
+            "out: {out}"
+        );
+    }
+
+    // (2) PostgreSQL URL userinfo
+    #[test]
+    fn redacts_postgres_username_and_password() {
+        let out = redact_url("postgres://pgadmin:PgPass@pg-host:5432/lmms?sslmode=disable");
+        assert!(!out.contains("pgadmin"), "out: {out}");
+        assert!(!out.contains("PgPass"), "out: {out}");
+        assert!(out.contains("pg-host:5432/lmms"), "out: {out}");
+        assert!(out.contains("sslmode=disable"), "out: {out}");
+    }
+
+    // (3) Redis auth (empty username + password, and default:password forms)
+    #[test]
+    fn redacts_redis_password() {
+        for raw in [
+            "redis://:redis-pass@cache:6379",
+            "redis://default:redis-pass@cache:6379",
+            "rediss://:redis-pass@cache:6379",
+        ] {
+            let out = redact_url(raw);
+            assert!(!out.contains("redis-pass"), "raw {raw} -> {out}");
+            assert!(out.contains("cache:6379"), "raw {raw} -> {out}");
+        }
+    }
+
+    // (4) Event bus (amqp) credentials
+    #[test]
+    fn redacts_amqp_credentials() {
+        let out = redact_url("amqp://guest:guest@rabbitmq:5672/%2f");
+        assert!(!out.contains("guest"), "out: {out}");
+        assert!(out.contains("rabbitmq:5672"), "out: {out}");
+    }
+
+    // (5)(6)(7) sensitive query params: password / token / secret / api_key / credential
+    #[test]
+    fn redacts_sensitive_query_param_values() {
+        let cases = [
+            ("mysql://db-host/lmms?password=top-secret", "top-secret"),
+            (
+                "mysql://db-host/lmms?connectTimeout=1000&token=jwt-raw",
+                "jwt-raw",
+            ),
+            ("mysql://db-host/lmms?secret=k-123&pool=1", "k-123"),
+            ("mysql://db-host/lmms?api_key=ak-99", "ak-99"),
+            ("mysql://db-host/lmms?credential=cred-7", "cred-7"),
+        ];
+        for (raw, needle) in cases {
+            let out = redact_url(raw);
+            assert!(!out.contains(needle), "raw {raw} -> {out}");
+            assert!(out.contains("***"), "raw {raw} -> {out}");
+            assert!(out.contains("db-host"), "raw {raw} -> {out}");
+        }
+    }
+
+    // (8) URL without credentials keeps non-sensitive connection info intact
+    #[test]
+    fn keeps_non_sensitive_url_intact() {
+        assert_eq!(
+            redact_url("mysql://db-host:3306/lmms?useSSL=false"),
+            "mysql://db-host:3306/lmms?useSSL=false"
+        );
+        // WHATWG normalization appends "/" to special-scheme empty paths.
+        assert_eq!(redact_url("http://consul:8500"), "http://consul:8500/");
+    }
+
+    // (9) unparseable / unsupported strings fail closed, never echoed back
+    #[test]
+    fn unparseable_or_unsupported_url_redacted_wholesale() {
+        for raw in [
+            "",
+            "not a url",
+            "db-host:3306/lmms",              // parses as opaque scheme "db-host"
+            "localhost:3306/lmms?password=p", // opaque scheme, would leak via query
+            "ftp://user:pass@host/file",
+            "://broken",
+        ] {
+            let out = redact_url(raw);
+            assert_ne!(out, raw, "echoed back verbatim: {raw}");
+            assert!(!out.contains("password=p"), "raw {raw} -> {out}");
+            assert!(!out.contains("db-host"), "raw {raw} -> {out}");
+            assert!(!out.contains("user:pass"), "raw {raw} -> {out}");
+        }
+    }
+
+    #[test]
+    fn opaque_urls_with_allowed_schemes_are_redacted_wholesale() {
+        for raw in [
+            "mysql:user:secret@host/db",
+            "postgres:pgadmin:PgPass@host/db",
+            "redis:default:redis-pass@cache:6379",
+            "amqp:guest:guest@rabbitmq:5672/%2f",
+        ] {
+            let out = redact_url(raw);
+            assert_ne!(out, raw, "echoed back verbatim: {raw}");
+            assert!(!out.contains("secret"), "raw {raw} -> {out}");
+            assert!(!out.contains("PgPass"), "raw {raw} -> {out}");
+            assert!(!out.contains("redis-pass"), "raw {raw} -> {out}");
+            assert!(!out.contains("guest"), "raw {raw} -> {out}");
+            assert!(!out.contains("pgadmin"), "raw {raw} -> {out}");
+        }
+    }
+
+    // (10) the actual startup path: log_config() output carries no credentials
+    // and keeps the non-sensitive fields. main() logs exactly this text.
+    #[test]
+    fn startup_log_config_output_has_no_credentials() {
+        let mut cfg: AppConfig = serde_yaml::from_str(config::DEFAULT_YAML).unwrap();
+        cfg.mysql.url = "mysql://app_user:s3cret@db-primary:3306/lmms".into();
+        cfg.redis.url = "redis://:redis-pass@cache:6379".into();
+        cfg.event_bus.url = "amqp://guest:guest@rabbitmq:5672/%2f".into();
+        let out = log_config(&cfg);
+
+        for secret in ["app_user", "s3cret", "redis-pass", "guest"] {
+            assert!(!out.contains(secret), "leaked {secret} in:\n{out}");
+        }
+        // non-sensitive connection info survives
+        assert!(out.contains("db-primary:3306/lmms"), "out:\n{out}");
+        assert!(out.contains("cache:6379"), "out:\n{out}");
+        assert!(out.contains("rabbitmq:5672"), "out:\n{out}");
+        assert!(out.contains("0.0.0.0:8083"), "out:\n{out}");
+        assert!(out.contains("notification-service config:"), "out:\n{out}");
+    }
+
+    #[test]
+    fn startup_log_config_handles_blank_urls_from_default_yaml() {
+        // DEFAULT_YAML ships empty mysql/redis urls; logging must not panic and
+        // must not echo empty strings as if they were urls.
+        let cfg: AppConfig = serde_yaml::from_str(config::DEFAULT_YAML).unwrap();
+        let out = log_config(&cfg);
+        assert!(out.contains("notification-service config:"), "out:\n{out}");
+    }
 }
