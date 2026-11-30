@@ -157,6 +157,21 @@ class NotificationServiceClientTest {
     }
 
     @Test
+    void createAnnouncement_rejects_missing_required_fields_before_http_call() {
+        AnnouncementRequest missingRecipients = AnnouncementRequest.builder()
+                .title("maintenance")
+                .body("details")
+                .publishAt(Instant.parse("2026-12-01T08:00:00Z"))
+                .build();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> client.createAnnouncement(missingRecipients));
+        assertThrows(IllegalArgumentException.class,
+                () -> client.createAnnouncement(null));
+        assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
     void createAnnouncement_throws_RateLimitException_on_429() {
         server.enqueue(new MockResponse().setResponseCode(429).setBody("rate limit"));
         AnnouncementRequest req = AnnouncementRequest.builder().title("x").body("y").build();
