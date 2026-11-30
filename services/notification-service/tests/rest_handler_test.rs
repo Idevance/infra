@@ -2,9 +2,14 @@
 //! 覆盖 FIX-01（发布权限码）、FIX-02 / FIX-03（已读三态与过期 → 404）、
 //! FIX-04（Redis 故障时 unread_count 回退 DB）。
 //!
-//! 库由 `common::spawn_db_env()` 选方言：设了 `TEST_PG_URL` 走 PG，否则走 MySQL
-//! —— MySQL job 与 PG job 各用本方言把同一批用例跑一遍。造数全程走生产 API，
-//! 文件内没有方言 SQL。
+//! 库由 `common::spawn_db_env()` 选方言：设了 `TEST_PG_URL` 走 PG，否则走 MySQL。
+//! 造数全程走生产 API，文件内没有方言 SQL。
+//!
+//! CI 覆盖现状（2026-11-30）：`dialect-matrix.yml` 的 MySQL job（`test-services`）
+//! 包列表里没有 notification_service，本包只在 `test-services-postgres (rest)`
+//! job 里跑，而该 job 设了 `TEST_PG_URL` —— 所以 **CI 上本文件走的是 PG**；
+//! MySQL 侧需在不设 `TEST_PG_URL` 的环境下执行（本地，或
+//! `scripts/run-tests-docker.js`），两边都跑过才算双方言验证。
 //!
 //! Redis 用本地 **RESP2 假服务器**注入故障（[`FakeRedis`]）：只对 `GET` / `SET`
 //! 按模式回包，其余命令（`DECR`、限流的 `EVALSHA` 等）一律回错误 —— 上层对
