@@ -4,10 +4,10 @@ use digua_http_client::client::KudiWebClient;
 use digua_http_client::{transport::HttpResponse, SdkError};
 
 use crate::model::{
-    ChangePasswordRequest, CreateRoleRequest, CreateUserRequest, ListRolesQuery, ListUsersQuery,
-    LoginRequest, LoginResponse, PermissionListResponse, RefreshRequest, RefreshResponse,
-    RoleListResponse, RoleResponse, UpdateRoleRequest, UpdateUserRequest, UserListResponse,
-    UserResponse,
+    ChangePasswordRequest, CreateRoleRequest, CreateUserRequest, ListPermissionsQuery,
+    ListRolesQuery, ListUsersQuery, LoginRequest, LoginResponse, PermissionListResponse,
+    RefreshRequest, RefreshResponse, RoleListResponse, RoleResponse, UpdateRoleRequest,
+    UpdateUserRequest, UserListResponse, UserResponse,
 };
 
 type BearerSupplier = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -33,7 +33,7 @@ impl IamClient {
             password: password.into(),
             tenant_slug: None,
         };
-        let url = format!("{}/iam/auth/login", base_url);
+        let url = format!("{}/v1/iam/auth/login", base_url);
         let resp = http
             .post(&url, &serde_json::to_string(&req).unwrap(), None)
             .await?;
@@ -69,7 +69,7 @@ impl IamClient {
     }
 
     pub async fn logout(&self) -> Result<(), SdkError> {
-        let url = format!("{}/iam/auth/logout", self.base_url);
+        let url = format!("{}/v1/iam/auth/logout", self.base_url);
         let resp = self
             .http
             .post(&url, "{}", (self.bearer)().as_deref())
@@ -82,7 +82,7 @@ impl IamClient {
     }
 
     pub async fn refresh(&self, refresh_token: &str) -> Result<RefreshResponse, SdkError> {
-        let url = format!("{}/iam/auth/refresh", self.base_url);
+        let url = format!("{}/v1/iam/auth/refresh", self.base_url);
         let req = RefreshRequest {
             refresh_token: refresh_token.to_string(),
         };
@@ -102,7 +102,7 @@ impl IamClient {
         old_password: &str,
         new_password: &str,
     ) -> Result<(), SdkError> {
-        let url = format!("{}/iam/auth/password", self.base_url);
+        let url = format!("{}/v1/iam/auth/password", self.base_url);
         let req = ChangePasswordRequest {
             old_password: old_password.to_string(),
             new_password: new_password.to_string(),
@@ -118,7 +118,7 @@ impl IamClient {
     }
 
     pub async fn list_users(&self, q: &ListUsersQuery) -> Result<UserListResponse, SdkError> {
-        let url = format!("{}/iam/users?{}", self.base_url, q.to_query_string());
+        let url = format!("{}/v1/iam/users?{}", self.base_url, q.to_query_string());
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "iam list_users")?;
         serde_json::from_str(&resp.body)
@@ -126,7 +126,11 @@ impl IamClient {
     }
 
     pub async fn get_user(&self, user_id: &str) -> Result<UserResponse, SdkError> {
-        let url = format!("{}/iam/users/{}", self.base_url, url_encode_path(user_id));
+        let url = format!(
+            "{}/v1/iam/users/{}",
+            self.base_url,
+            url_encode_path(user_id)
+        );
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "iam get_user")?;
         serde_json::from_str(&resp.body)
@@ -134,7 +138,7 @@ impl IamClient {
     }
 
     pub async fn create_user(&self, req: &CreateUserRequest) -> Result<UserResponse, SdkError> {
-        let url = format!("{}/iam/users", self.base_url);
+        let url = format!("{}/v1/iam/users", self.base_url);
         let body = serde_json::to_string(req)
             .map_err(|e| SdkError::Network(format!("serialize CreateUserRequest: {}", e)))?;
         let resp = self
@@ -146,17 +150,22 @@ impl IamClient {
             .map_err(|e| SdkError::Network(format!("decode UserResponse: {}", e)))
     }
 
+    /// 服务端只挂 `PUT /v1/iam/users/{user_id}`（routes/users.rs，无 POST 分支）。
     pub async fn update_user(
         &self,
         user_id: &str,
         req: &UpdateUserRequest,
     ) -> Result<UserResponse, SdkError> {
-        let url = format!("{}/iam/users/{}", self.base_url, url_encode_path(user_id));
+        let url = format!(
+            "{}/v1/iam/users/{}",
+            self.base_url,
+            url_encode_path(user_id)
+        );
         let body = serde_json::to_string(req)
             .map_err(|e| SdkError::Network(format!("serialize UpdateUserRequest: {}", e)))?;
         let resp = self
             .http
-            .post(&url, &body, (self.bearer)().as_deref())
+            .put(&url, &body, (self.bearer)().as_deref())
             .await?;
         ensure_success(&resp, "iam update_user")?;
         serde_json::from_str(&resp.body)
@@ -164,7 +173,7 @@ impl IamClient {
     }
 
     pub async fn list_roles(&self, q: &ListRolesQuery) -> Result<RoleListResponse, SdkError> {
-        let url = format!("{}/iam/roles?{}", self.base_url, q.to_query_string());
+        let url = format!("{}/v1/iam/roles?{}", self.base_url, q.to_query_string());
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "iam list_roles")?;
         serde_json::from_str(&resp.body)
@@ -172,7 +181,11 @@ impl IamClient {
     }
 
     pub async fn get_role(&self, role_id: &str) -> Result<RoleResponse, SdkError> {
-        let url = format!("{}/iam/roles/{}", self.base_url, url_encode_path(role_id));
+        let url = format!(
+            "{}/v1/iam/roles/{}",
+            self.base_url,
+            url_encode_path(role_id)
+        );
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "iam get_role")?;
         serde_json::from_str(&resp.body)
@@ -180,7 +193,7 @@ impl IamClient {
     }
 
     pub async fn create_role(&self, req: &CreateRoleRequest) -> Result<RoleResponse, SdkError> {
-        let url = format!("{}/iam/roles", self.base_url);
+        let url = format!("{}/v1/iam/roles", self.base_url);
         let body = serde_json::to_string(req)
             .map_err(|e| SdkError::Network(format!("serialize CreateRoleRequest: {}", e)))?;
         let resp = self
@@ -192,25 +205,39 @@ impl IamClient {
             .map_err(|e| SdkError::Network(format!("decode RoleResponse: {}", e)))
     }
 
+    /// 服务端只挂 `PUT /v1/iam/roles/{role_id}`（routes/roles.rs，无 POST 分支）。
     pub async fn update_role(
         &self,
         role_id: &str,
         req: &UpdateRoleRequest,
     ) -> Result<RoleResponse, SdkError> {
-        let url = format!("{}/iam/roles/{}", self.base_url, url_encode_path(role_id));
+        let url = format!(
+            "{}/v1/iam/roles/{}",
+            self.base_url,
+            url_encode_path(role_id)
+        );
         let body = serde_json::to_string(req)
             .map_err(|e| SdkError::Network(format!("serialize UpdateRoleRequest: {}", e)))?;
         let resp = self
             .http
-            .post(&url, &body, (self.bearer)().as_deref())
+            .put(&url, &body, (self.bearer)().as_deref())
             .await?;
         ensure_success(&resp, "iam update_role")?;
         serde_json::from_str(&resp.body)
             .map_err(|e| SdkError::Network(format!("decode RoleResponse: {}", e)))
     }
 
-    pub async fn list_permissions(&self) -> Result<PermissionListResponse, SdkError> {
-        let url = format!("{}/iam/permissions", self.base_url);
+    /// 服务端 `PermissionQuery.page/size` 为必填参数（无 default），缺省会被
+    /// axum 拒为 400 —— 必须通过 `q` 显式传分页。
+    pub async fn list_permissions(
+        &self,
+        q: &ListPermissionsQuery,
+    ) -> Result<PermissionListResponse, SdkError> {
+        let url = format!(
+            "{}/v1/iam/permissions?{}",
+            self.base_url,
+            q.to_query_string()
+        );
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "iam list_permissions")?;
         serde_json::from_str(&resp.body)
@@ -232,7 +259,7 @@ impl IamClient {
         size: u32,
     ) -> Result<UserListResponse, SdkError> {
         let url = format!(
-            "{}/iam/roles/{}/users?page={}&size={}",
+            "{}/v1/iam/roles/{}/users?page={}&size={}",
             self.base_url,
             url_encode_path(role_id),
             page,
@@ -255,6 +282,14 @@ fn ensure_success(resp: &HttpResponse, op: &str) -> Result<(), SdkError> {
     Err(match status {
         401 | 403 => SdkError::Auth {
             status,
+            message: msg,
+            details: Some(body),
+        },
+        404 => SdkError::NotFound {
+            message: msg,
+            details: Some(body),
+        },
+        409 => SdkError::Conflict {
             message: msg,
             details: Some(body),
         },

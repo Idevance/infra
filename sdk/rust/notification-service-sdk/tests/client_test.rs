@@ -19,7 +19,7 @@ fn bearer_client(server: &MockServer, token: &str) -> NotificationClient {
 async fn list_announcements_builds_query_and_parses_paged_response() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/notification/announcements"))
+        .and(path("/v1/notification/announcements"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "items": [{
@@ -58,7 +58,7 @@ async fn list_announcements_builds_query_and_parses_paged_response() {
 async fn get_announcement_returns_single_announcement() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/notification/announcements/1"))
+        .and(path("/v1/notification/announcements/1"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": 1,
@@ -88,7 +88,7 @@ async fn create_announcement_posts_typed_recipients_and_parses_id_only_response(
     let server = MockServer::start().await;
     // 校验请求体里的强类型 recipients 序列化。
     Mock::given(method("POST"))
-        .and(path("/notification/announcements"))
+        .and(path("/v1/notification/announcements"))
         .and(header("authorization", "Bearer test.jwt"))
         .and(body_partial_json(json!({
             "recipients": [{ "scope_type": "user", "scope_id": "u1" }]
@@ -114,10 +114,11 @@ async fn create_announcement_posts_typed_recipients_and_parses_id_only_response(
 }
 
 #[tokio::test]
-async fn publish_posts_to_publish_endpoint() {
+async fn publish_parses_id_status_user_count_result() {
     let server = MockServer::start().await;
+    // 服务端 200 返回 {id,status,user_count}（rest.rs），不是完整 Announcement。
     Mock::given(method("POST"))
-        .and(path("/notification/announcements/1/publish"))
+        .and(path("/v1/notification/announcements/1/publish"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(
             ResponseTemplate::new(200)
@@ -126,14 +127,17 @@ async fn publish_posts_to_publish_endpoint() {
         .mount(&server)
         .await;
     let client = bearer_client(&server, "test.jwt");
-    client.publish(1).await.unwrap();
+    let result = client.publish(1).await.unwrap();
+    assert_eq!(result.id, 1);
+    assert_eq!(result.status, "published");
+    assert_eq!(result.user_count, 3, "投递人数必须解析");
 }
 
 #[tokio::test]
-async fn revoke_posts_to_revoke_endpoint() {
+async fn revoke_parses_id_status_result_and_404_maps_to_not_found() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/notification/announcements/7/revoke"))
+        .and(path("/v1/notification/announcements/7/revoke"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({ "id": 7, "status": "revoked" })),
@@ -141,28 +145,41 @@ async fn revoke_posts_to_revoke_endpoint() {
         .mount(&server)
         .await;
     let client = bearer_client(&server, "test.jwt");
-    client.revoke(7).await.unwrap();
+    let result = client.revoke(7).await.unwrap();
+    assert_eq!(result.id, 7);
+    assert_eq!(result.status, "revoked");
+
+    // 服务端 revoke 受影响 0 行（未投递/跨租户）时 404。
+    Mock::given(method("POST"))
+        .and(path("/v1/notification/announcements/99/revoke"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({ "error": "not_found" })))
+        .mount(&server)
+        .await;
+    match client.revoke(99).await {
+        Err(digua_notification_sdk::SdkError::NotFound { .. }) => {}
+        other => panic!("expected SdkError::NotFound, got {:?}", other.map(|_| ())),
+    }
 }
 
 #[tokio::test]
-async fn unread_count_returns_object() {
+async fn unread_count_parses_count_field() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/notification/unread-count"))
+        .and(path("/v1/notification/unread-count"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "count": 5 })))
         .mount(&server)
         .await;
     let client = bearer_client(&server, "test.jwt");
     let resp = client.unread_count().await.unwrap();
-    assert_eq!(resp["count"], 5);
+    assert_eq!(resp.count, 5);
 }
 
 #[tokio::test]
 async fn create_rejects_403_as_auth_error() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/notification/announcements"))
+        .and(path("/v1/notification/announcements"))
         .respond_with(ResponseTemplate::new(403).set_body_json(json!({ "error": "forbidden" })))
         .mount(&server)
         .await;

@@ -28,7 +28,7 @@ pub struct CreateAnnouncement {
     pub recipients: Vec<ScopeInput>,
 }
 
-/// 服务端公告详情（`GET /notification/announcements/{id}` 与列表项同构）。
+/// 服务端公告详情（`GET /v1/notification/announcements/{id}` 与列表项同构）。
 /// `expire_at` / `read` 为服务端真实响应字段，缺省容错旧服务端。
 #[derive(Debug, Clone, Deserialize)]
 pub struct Announcement {
@@ -48,11 +48,34 @@ pub struct Announcement {
     pub read: bool,
 }
 
-/// `POST /notification/announcements` 的真实响应：服务端仅返回新公告 id
+/// `POST /v1/notification/announcements` 的真实响应：服务端仅返回新公告 id
 /// （201 + `{"id": <i64>}`），不是完整 Announcement。
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateAnnouncementResponse {
     pub id: i64,
+}
+
+/// `POST /v1/notification/announcements/{id}/publish` 的真实响应
+/// （rest.rs：`{"id","status","user_count"}`，不是完整 Announcement）。
+#[derive(Debug, Clone, Deserialize)]
+pub struct PublishResult {
+    pub id: i64,
+    pub status: String,
+    pub user_count: u64,
+}
+
+/// `POST /v1/notification/announcements/{id}/revoke` 的真实响应
+/// （`{"id","status"}`；受影响 0 行时服务端 404）。
+#[derive(Debug, Clone, Deserialize)]
+pub struct RevokeResult {
+    pub id: i64,
+    pub status: String,
+}
+
+/// `GET /v1/notification/unread-count` 的真实响应：`{"count": <i64>}`。
+#[derive(Debug, Clone, Deserialize)]
+pub struct UnreadCountResponse {
+    pub count: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -107,7 +130,7 @@ impl ListAnnouncementsQuery {
     }
 }
 
-/// `GET /notification/announcements` 的分页信封（页码 1 起，
+/// `GET /v1/notification/announcements` 的分页信封（页码 1 起，
 /// `total` 为过滤条件命中的总记录数）。
 #[derive(Debug, Clone, Deserialize)]
 pub struct PagedAnnouncements {

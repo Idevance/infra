@@ -1,6 +1,8 @@
 //! `iam-service-sdk` — typed Rust client for the KudiCoder `iam-service`.
 //!
-//! Endpoints taken from `services/iam-service/openapi.yaml`. Three
+//! Endpoints follow the api-gateway public entry (`/v1/iam/...` prefix per
+//! the gateway route table) and `services/iam-service/openapi.yaml` shapes.
+//! Three
 //! construction modes:
 //!
 //! - `IamClient::login(base_url, user, pwd)` — one-shot password login;
@@ -29,9 +31,9 @@ pub mod model;
 
 pub use crate::client::IamClient;
 pub use crate::model::{
-    ChangePasswordRequest, CreateRoleRequest, CreateUserRequest, ListRolesQuery, ListUsersQuery,
-    LoginRequest, LoginResponse, PermissionListResponse, RefreshRequest, RefreshResponse,
-    RoleListResponse, RoleResponse, UpdateRoleRequest, UpdateUserRequest, UserInfo,
-    UserListResponse, UserResponse,
+    ChangePasswordRequest, CreateRoleRequest, CreateUserRequest, ListPermissionsQuery,
+    ListRolesQuery, ListUsersQuery, LoginRequest, LoginResponse, PermissionListResponse,
+    PermissionResponse, RefreshRequest, RefreshResponse, RoleListResponse, RoleResponse,
+    UpdateRoleRequest, UpdateUserRequest, UserInfo, UserListResponse, UserResponse,
 };
 pub use digua_http_client::SdkError;

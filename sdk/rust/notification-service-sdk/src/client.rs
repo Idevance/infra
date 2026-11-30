@@ -5,7 +5,7 @@ use digua_http_client::{transport::HttpResponse, SdkError};
 
 use crate::model::{
     Announcement, CreateAnnouncement, CreateAnnouncementResponse, ListAnnouncementsQuery,
-    PagedAnnouncements,
+    PagedAnnouncements, PublishResult, RevokeResult, UnreadCountResponse,
 };
 
 type BearerSupplier = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -41,7 +41,7 @@ impl NotificationClient {
         q: &ListAnnouncementsQuery,
     ) -> Result<PagedAnnouncements, SdkError> {
         let url = format!(
-            "{}/notification/announcements?{}",
+            "{}/v1/notification/announcements?{}",
             self.base_url,
             q.to_query_string()
         );
@@ -52,7 +52,7 @@ impl NotificationClient {
     }
 
     pub async fn get_announcement(&self, id: i64) -> Result<Announcement, SdkError> {
-        let url = format!("{}/notification/announcements/{}", self.base_url, id);
+        let url = format!("{}/v1/notification/announcements/{}", self.base_url, id);
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "notification get_announcement")?;
         serde_json::from_str(&resp.body)
@@ -64,7 +64,7 @@ impl NotificationClient {
         &self,
         req: &CreateAnnouncement,
     ) -> Result<CreateAnnouncementResponse, SdkError> {
-        let url = format!("{}/notification/announcements", self.base_url);
+        let url = format!("{}/v1/notification/announcements", self.base_url);
         let body = serde_json::to_string(req)
             .map_err(|e| SdkError::Network(format!("serialize CreateAnnouncement: {}", e)))?;
         let resp = self
@@ -76,9 +76,11 @@ impl NotificationClient {
             .map_err(|e| SdkError::Network(format!("decode CreateAnnouncementResponse: {}", e)))
     }
 
-    pub async fn publish(&self, id: i64) -> Result<(), SdkError> {
+    /// 发布公告。服务端 200 返回 `{"id","status","user_count"}`（rest.rs，
+    /// 不是完整 Announcement）。
+    pub async fn publish(&self, id: i64) -> Result<PublishResult, SdkError> {
         let url = format!(
-            "{}/notification/announcements/{}/publish",
+            "{}/v1/notification/announcements/{}/publish",
             self.base_url, id
         );
         let resp = self
@@ -86,28 +88,32 @@ impl NotificationClient {
             .post(&url, "{}", (self.bearer)().as_deref())
             .await?;
         ensure_success(&resp, "notification publish")?;
-        Ok(())
+        serde_json::from_str(&resp.body)
+            .map_err(|e| SdkError::Network(format!("decode PublishResult: {}", e)))
     }
 
-    pub async fn revoke(&self, id: i64) -> Result<(), SdkError> {
-        let url = format!("{}/notification/announcements/{}/revoke", self.base_url, id);
+    /// 撤销公告。服务端 200 返回 `{"id","status"}`；受影响 0 行时 404。
+    pub async fn revoke(&self, id: i64) -> Result<RevokeResult, SdkError> {
+        let url = format!(
+            "{}/v1/notification/announcements/{}/revoke",
+            self.base_url, id
+        );
         let resp = self
             .http
             .post(&url, "{}", (self.bearer)().as_deref())
             .await?;
         ensure_success(&resp, "notification revoke")?;
-        Ok(())
+        serde_json::from_str(&resp.body)
+            .map_err(|e| SdkError::Network(format!("decode RevokeResult: {}", e)))
     }
 
-    pub async fn unread_count(&self) -> Result<serde_json::Value, SdkError> {
-        let url = format!("{}/notification/unread-count", self.base_url);
+    /// 未读数。服务端 200 返回 `{"count": <i64>}`。
+    pub async fn unread_count(&self) -> Result<UnreadCountResponse, SdkError> {
+        let url = format!("{}/v1/notification/unread-count", self.base_url);
         let resp = self.http.get(&url, (self.bearer)().as_deref()).await?;
         ensure_success(&resp, "notification unread_count")?;
-        if resp.body.is_empty() {
-            return Ok(serde_json::json!({}));
-        }
         serde_json::from_str(&resp.body)
-            .map_err(|e| SdkError::Network(format!("decode unread_count: {}", e)))
+            .map_err(|e| SdkError::Network(format!("decode UnreadCountResponse: {}", e)))
     }
 }
 
@@ -121,6 +127,14 @@ fn ensure_success(resp: &HttpResponse, op: &str) -> Result<(), SdkError> {
     Err(match status {
         401 | 403 => SdkError::Auth {
             status,
+            message: msg,
+            details: Some(body),
+        },
+        404 => SdkError::NotFound {
+            message: msg,
+            details: Some(body),
+        },
+        409 => SdkError::Conflict {
             message: msg,
             details: Some(body),
         },

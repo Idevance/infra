@@ -6,6 +6,8 @@ import io.digua.exception.NotificationRateLimitException;
 import io.digua.model.Announcement;
 import io.digua.model.AnnouncementRequest;
 import io.digua.model.PageResult;
+import io.digua.model.PublishAnnouncementResult;
+import io.digua.model.ScopeInput;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -13,10 +15,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -39,63 +44,91 @@ class NotificationServiceClientTest {
         server.shutdown();
     }
 
+    /** 服务端真实响应体（services/notification-service/src/rest.rs + models.rs）。 */
+    private static final String ANNOUNCEMENT_JSON = "{"
+            + "\"id\":1,\"title\":\"Maintenance window\",\"body\":\"02:00 UTC\","
+            + "\"publish_at\":\"2026-07-18T00:00:00Z\",\"expire_at\":null,"
+            + "\"pinned\":true,\"popover\":false,\"status\":\"published\","
+            + "\"created_by\":\"admin\",\"created_at\":\"2026-07-15T00:00:00Z\","
+            + "\"read\":false}";
+
     @Test
-    void createAnnouncement_returns_announcement_on_200() throws Exception {
+    void createAnnouncement_returns_server_id_and_posts_server_shaped_body() throws Exception {
+        // 服务端创建只返回 201 + {"id": n}，不是完整 Announcement。
         server.enqueue(new MockResponse()
-                .setResponseCode(200)
-                .setBody("{\"id\":1,\"title\":\"pm-release\",\"status\":\"draft\",\"level\":\"info\",\"pinned\":false}")
+                .setResponseCode(201)
+                .setBody("{\"id\":42}")
                 .addHeader("Content-Type", "application/json"));
 
-        Announcement created = client.createAnnouncement(
-                AnnouncementRequest.builder()
-                        .title("pm-release")
-                        .content("PM 0.1.0")
-                        .audience("all")
-                        .level("info")
-                        .pinned(false)
-                        .channels(Arrays.asList("web", "ws"))
-                        .build());
+        AnnouncementRequest req = AnnouncementRequest.builder()
+                .title("pm-release")
+                .body("PM 0.1.0 released")
+                .publishAt(Instant.parse("2026-12-01T08:00:00Z"))
+                .pinned(false)
+                .popover(true)
+                .recipients(Arrays.asList(
+                        new ScopeInput(ScopeInput.ScopeType.USER, "u-1"),
+                        new ScopeInput(ScopeInput.ScopeType.ROLE, "r-2")))
+                .build();
 
-        assertEquals(1L, created.getId());
-        assertEquals("pm-release", created.getTitle());
-        assertEquals("draft", created.getStatus());
+        long id = client.createAnnouncement(req);
+        assertEquals(42L, id);
 
-        RecordedRequest req = server.takeRequest();
-        assertEquals("POST", req.getMethod());
-        assertEquals("/v1/notification/announcements", req.getPath());
-        assertEquals("Bearer test-token", req.getHeader("Authorization"));
-        assertTrue(req.getBody().readUtf8().contains("\"title\":\"pm-release\""));
+        RecordedRequest http = server.takeRequest();
+        assertEquals("POST", http.getMethod());
+        assertEquals("/v1/notification/announcements", http.getPath());
+        assertEquals("Bearer test-token", http.getHeader("Authorization"));
+        String sent = http.getBody().readUtf8();
+        // 请求体必须是对齐服务端 CreateAnnouncement 的 snake_case 形状。
+        assertTrue(sent.contains("\"title\":\"pm-release\""), sent);
+        assertTrue(sent.contains("\"body\":\"PM 0.1.0 released\""), sent);
+        assertTrue(sent.contains("\"publish_at\":\"2026-12-01T08:00:00Z\""), sent);
+        assertTrue(sent.contains("\"popover\":true"), sent);
+        assertTrue(sent.contains("\"scope_type\":\"user\""), sent);
+        assertTrue(sent.contains("\"scope_id\":\"u-1\""), sent);
+        assertTrue(sent.contains("\"scope_type\":\"role\""), sent);
+        assertTrue(sent.contains("\"scope_id\":\"r-2\""), sent);
     }
 
     @Test
-    void listMyAnnouncements_parses_pagination_with_pinned_filter() throws Exception {
+    void listMyAnnouncements_parses_server_shaped_announcements() throws Exception {
         server.enqueue(new MockResponse()
                 .setResponseCode(200)
-                .setBody("{\"items\":[{\"id\":1,\"title\":\"a\"}],\"total\":1,\"page\":1,\"size\":20}")
+                .setBody("{\"items\":[" + ANNOUNCEMENT_JSON + "],\"total\":1,\"page\":1,\"size\":20}")
                 .addHeader("Content-Type", "application/json"));
 
         PageResult<Announcement> page = client.listMyAnnouncements(true, 1, 20);
         assertEquals(1L, page.getTotal());
-        assertEquals("a", page.getItems().get(0).getTitle());
+        Announcement a = page.getItems().get(0);
+        assertEquals("Maintenance window", a.getTitle());
+        assertEquals("02:00 UTC", a.getBody());
+        assertEquals("published", a.getStatus());
+        assertEquals("admin", a.getCreatedBy());
+        assertEquals(Instant.parse("2026-07-18T00:00:00Z"), a.getPublishAt());
+        assertNull(a.getExpireAt());
+        assertTrue(a.isPinned());
+        assertFalse(a.isRead());
 
-        RecordedRequest req = server.takeRequest();
-        assertEquals("/v1/notification/announcements?pinned=true&page=1&size=20", req.getPath());
+        RecordedRequest http = server.takeRequest();
+        assertEquals("/v1/notification/announcements?pinned=true&page=1&size=20", http.getPath());
     }
 
     @Test
-    void publishAnnouncement_sends_post_with_id() throws Exception {
+    void publishAnnouncement_parses_id_status_user_count() throws Exception {
+        // 服务端发布返回 {id,status,user_count}，不是完整 Announcement。
         server.enqueue(new MockResponse()
                 .setResponseCode(200)
-                .setBody("{\"id\":42,\"status\":\"published\"}")
+                .setBody("{\"id\":42,\"status\":\"published\",\"user_count\":3}")
                 .addHeader("Content-Type", "application/json"));
 
-        Announcement result = client.publishAnnouncement(42L);
+        PublishAnnouncementResult result = client.publishAnnouncement(42L);
         assertEquals(42L, result.getId());
         assertEquals("published", result.getStatus());
+        assertEquals(3L, result.getUserCount());
 
-        RecordedRequest req = server.takeRequest();
-        assertEquals("POST", req.getMethod());
-        assertEquals("/v1/notification/announcements/42/publish", req.getPath());
+        RecordedRequest http = server.takeRequest();
+        assertEquals("POST", http.getMethod());
+        assertEquals("/v1/notification/announcements/42/publish", http.getPath());
     }
 
     @Test
@@ -116,24 +149,24 @@ class NotificationServiceClientTest {
 
     @Test
     void markAsRead_sends_post_id_read() throws Exception {
-        server.enqueue(new MockResponse().setResponseCode(200).setBody(""));
+        server.enqueue(new MockResponse().setResponseCode(200).setBody("{\"ok\":true,\"changed\":true}"));
         client.markAsRead(99L);
-        RecordedRequest req = server.takeRequest();
-        assertEquals("POST", req.getMethod());
-        assertEquals("/v1/notification/announcements/99/read", req.getPath());
+        RecordedRequest http = server.takeRequest();
+        assertEquals("POST", http.getMethod());
+        assertEquals("/v1/notification/announcements/99/read", http.getPath());
     }
 
     @Test
     void createAnnouncement_throws_RateLimitException_on_429() {
         server.enqueue(new MockResponse().setResponseCode(429).setBody("rate limit"));
-        AnnouncementRequest req = AnnouncementRequest.builder().title("x").content("y").build();
+        AnnouncementRequest req = AnnouncementRequest.builder().title("x").body("y").build();
         assertThrows(NotificationRateLimitException.class, () -> client.createAnnouncement(req));
     }
 
     @Test
     void createAnnouncement_throws_NotificationException_on_500() {
         server.enqueue(new MockResponse().setResponseCode(500).setBody("server err"));
-        AnnouncementRequest req = AnnouncementRequest.builder().title("x").content("y").build();
+        AnnouncementRequest req = AnnouncementRequest.builder().title("x").body("y").build();
         assertThrows(NotificationException.class, () -> client.createAnnouncement(req));
     }
 }
