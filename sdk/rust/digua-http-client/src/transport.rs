@@ -141,6 +141,13 @@ impl ReqwestTransport {
         bearer: Option<&str>,
         body: Option<(&'static str, String)>,
     ) -> Result<HttpResponse, KudiHttpError> {
+        // F-02: automatic retry is only safe for idempotent requests. GET is
+        // retried by default; POST/PUT/DELETE are only retried after the
+        // caller explicitly opted in via `retry_non_idempotent`, because a
+        // blind retry can duplicate side effects (double token issuance,
+        // double submissions) when the first request actually reached the
+        // server but the response was lost.
+        let retryable = method == "GET" || self.options.retry_non_idempotent;
         let mut attempt = 0u32;
         loop {
             let mut headers = HeaderMap::new();
@@ -163,21 +170,48 @@ impl ReqwestTransport {
             match req.send().await {
                 Ok(resp) => {
                     let status = resp.status();
-                    let text = resp.text().await.unwrap_or_default();
+                    // F-03: a body read failure is a transport failure and
+                    // must surface as Network with operation context —
+                    // silently substituting an empty string would make the
+                    // caller misread a truncated response as an empty body
+                    // (e.g. a broken 5xx detail becomes indistinguishable
+                    // from an empty error payload).
+                    let text = match resp.text().await {
+                        Ok(t) => t,
+                        Err(e) => {
+                            return Err(KudiHttpError::Network(format!(
+                                "{} {}: read response body (HTTP {}): {}",
+                                method,
+                                url,
+                                status.as_u16(),
+                                e
+                            )));
+                        }
+                    };
                     return Ok(HttpResponse {
                         status: status.as_u16(),
                         body: text,
                     });
                 }
-                Err(e) if attempt < self.options.retry_count => {
+                Err(e) if retryable && attempt < self.options.retry_count => {
                     attempt += 1;
+                    // reqwest::Error's Display carries only the error kind,
+                    // URL and source — never request headers or body, so the
+                    // bearer token / credentials are not logged here.
                     tracing::warn!(
                         "request retry {}/{}: {}",
                         attempt,
                         self.options.retry_count,
                         e
                     );
-                    tokio::time::sleep(Duration::from_millis(100 * (1 << attempt))).await;
+                    // Exponential backoff with overflow-safe math: the
+                    // shift is clamped to 16 and u64 saturating multiply
+                    // bounds the delay at 100ms * 2^16 = ~1.8h, so any
+                    // `retry_count` value is safe (previously
+                    // `100 * (1 << attempt)` on u32 could panic in debug
+                    // builds for retry_count >= 26).
+                    let backoff_ms = 100u64.saturating_mul(1u64 << attempt.min(16));
+                    tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
                     continue;
                 }
                 Err(e) => return Err(KudiHttpError::Network(e.to_string())),

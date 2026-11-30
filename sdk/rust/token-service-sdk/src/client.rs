@@ -209,34 +209,17 @@ impl TokenClient {
 }
 
 fn ensure_success(resp: &HttpResponse, op: &str) -> Result<(), SdkError> {
-    let status = resp.status;
-    if (200..300).contains(&status) {
+    if (200..300).contains(&resp.status) {
         return Ok(());
     }
-    let body = resp.body.clone();
-    let msg = format!("{}: HTTP {}", op, status);
-    Err(match status {
-        401 | 403 => SdkError::Auth {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        429 => SdkError::RateLimit {
-            message: msg,
-            details: Some(body),
-        },
-        // 404（不存在）/ 409（重复创建、system_managed 保护）也是确定性客户端类
-        // 错误——归 Validation，status 字段可供调用方区分具体情形。
-        400 | 404 | 409 | 422 => SdkError::Validation {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        500..=599 => SdkError::Server {
-            status,
-            message: msg,
-            details: Some(body),
-        },
-        _ => SdkError::Network(format!("{}: unexpected status {}", op, status)),
-    })
+    // Single shared classifier from digua_http_client — the status-to-variant
+    // mapping must not be duplicated (or drifted) per service SDK. 404/409
+    // now surface as NotFound/Conflict (platform-wide mapping), not
+    // Validation; the original status stays available via message/details
+    // for callers that need to distinguish the exact cause.
+    Err(digua_http_client::classify_status_error(
+        resp.status,
+        &resp.body,
+        op,
+    ))
 }

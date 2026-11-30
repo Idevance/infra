@@ -23,6 +23,7 @@ pub mod models;
 pub mod options;
 pub mod transport;
 
+pub use crate::error::classify_status_error;
 /// Re-export of [`error::KudiHttpError`] under the canonical SDK name.
 ///
 /// Service SDKs (iam/token/audit/...) should `use digua_http_client::SdkError`

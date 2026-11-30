@@ -503,3 +503,61 @@ async fn login_401_maps_to_auth_error() {
         other => panic!("expected SdkError::Auth, got {:?}", other),
     }
 }
+
+// ── logout 401/403 幂等语义（F-01 保留项）──────────────────────────────
+// logout 是唯一允许偏离共享状态分类器的调用：401/403 表示"目标会话已不存在
+// 或从未有效"——这正是 logout 想要的终态，按幂等成功处理而不是 Auth 错误。
+// 见 src/client.rs `logout` 中的注释。以下两个测试锁定该契约。
+
+#[tokio::test]
+async fn logout_treats_401_as_idempotent_success() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/v1/iam/auth/logout"))
+        .respond_with(ResponseTemplate::new(401).set_body_string("token expired"))
+        .mount(&server)
+        .await;
+
+    let client = bearer_client(&server, "stale-token");
+    client
+        .logout()
+        .await
+        .expect("logout 401 must be idempotent success");
+}
+
+#[tokio::test]
+async fn logout_treats_403_as_idempotent_success() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/v1/iam/auth/logout"))
+        .respond_with(ResponseTemplate::new(403).set_body_string("forbidden"))
+        .mount(&server)
+        .await;
+
+    let client = bearer_client(&server, "insufficient-token");
+    client
+        .logout()
+        .await
+        .expect("logout 403 must be idempotent success");
+}
+
+#[tokio::test]
+async fn logout_other_statuses_still_classify_normally() {
+    // Guard the deviation boundary: only 401/403 are idempotent; e.g. a 500
+    // still surfaces as SdkError::Server through the shared classifier.
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/v1/iam/auth/logout"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("boom"))
+        .mount(&server)
+        .await;
+
+    let client = bearer_client(&server, "at-1");
+    match client.logout().await {
+        Err(SdkError::Server { status, .. }) => assert_eq!(status, 500),
+        other => panic!("expected SdkError::Server, got {:?}", other.map(|_| ())),
+    }
+}

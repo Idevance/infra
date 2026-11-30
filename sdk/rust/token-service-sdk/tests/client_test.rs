@@ -214,7 +214,7 @@ async fn create_service_jwt_grant_posts_body_and_returns_row() {
 }
 
 #[tokio::test]
-async fn create_service_jwt_grant_maps_409_to_validation_error() {
+async fn create_service_jwt_grant_maps_409_to_conflict_error() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/admin/service-jwt-grants"))
@@ -227,12 +227,11 @@ async fn create_service_jwt_grant_maps_409_to_validation_error() {
         audience: "iam-service".into(),
     };
     let err = client.create_service_jwt_grant(&req).await.unwrap_err();
+    // F-01: 409 now surfaces as Conflict (shared platform-wide classifier),
+    // not Validation as this SDK previously mapped it.
     assert!(
-        matches!(
-            err,
-            digua_http_client::SdkError::Validation { status: 409, .. }
-        ),
-        "409 must surface as Validation: {err}"
+        matches!(err, digua_http_client::SdkError::Conflict { .. }),
+        "409 must surface as Conflict: {err}"
     );
 }
 

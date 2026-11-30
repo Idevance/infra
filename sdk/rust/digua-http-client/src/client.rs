@@ -50,6 +50,14 @@ impl Builder {
         self.options.retry_count = n;
         self
     }
+    /// Explicit opt-in for retrying non-idempotent methods (POST/PUT/DELETE)
+    /// on transport errors. Only enable when every endpoint this client will
+    /// hit tolerates duplicate submissions — see
+    /// [`KudiHttpOptions::retry_non_idempotent`].
+    pub fn retry_non_idempotent(mut self, yes: bool) -> Self {
+        self.options.retry_non_idempotent = yes;
+        self
+    }
     pub fn base_url(mut self, url: impl Into<String>) -> Self {
         self.base_url = Some(url.into());
         self

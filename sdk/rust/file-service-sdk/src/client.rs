@@ -200,53 +200,20 @@ fn format_error_body(body: &[u8]) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// Single HTTP status classifier for every request path in this SDK:
-/// JSON calls via KudiWebClient (through [`ensure_success`]), multipart
-/// upload and binary download via the dedicated bytes client. Transport
-/// errors never reach this function — they already surface as
-/// `SdkError::Network` from the transport layer — so a status-derived
-/// error is always distinguishable from a network failure, and the
-/// response body is preserved in `details` for diagnostics.
+/// Status gate for every request path in this SDK: JSON calls via
+/// KudiWebClient (through [`ensure_success`]), multipart upload and binary
+/// download via the dedicated bytes client. Transport errors never reach
+/// this function — they already surface as `SdkError::Network` from the
+/// transport layer — so a status-derived error is always distinguishable
+/// from a network failure. Classification itself is delegated to the single
+/// shared `digua_http_client::classify_status_error` (FIX1 kept the exact
+/// same mapping: 404→NotFound, 409→Conflict, unknown→HttpStatus), with the
+/// response body preserved in `details` for diagnostics.
 fn ensure_status(status: u16, body: &str, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&status) {
         return Ok(());
     }
-    let details = Some(body.to_string());
-    let msg = format!("{}: HTTP {}", op, status);
-    Err(match status {
-        401 | 403 => SdkError::Auth {
-            status,
-            message: msg,
-            details,
-        },
-        404 => SdkError::NotFound {
-            message: msg,
-            details,
-        },
-        409 => SdkError::Conflict {
-            message: msg,
-            details,
-        },
-        429 => SdkError::RateLimit {
-            message: msg,
-            details,
-        },
-        400 | 422 => SdkError::Validation {
-            status,
-            message: msg,
-            details,
-        },
-        500..=599 => SdkError::Server {
-            status,
-            message: msg,
-            details,
-        },
-        _ => SdkError::HttpStatus {
-            status,
-            message: msg,
-            details,
-        },
-    })
+    Err(digua_http_client::classify_status_error(status, body, op))
 }
 
 /// Parse `filename="..."` / `filename*=UTF-8''...` from a Content-Disposition
