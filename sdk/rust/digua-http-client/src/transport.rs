@@ -141,13 +141,15 @@ impl ReqwestTransport {
         bearer: Option<&str>,
         body: Option<(&'static str, String)>,
     ) -> Result<HttpResponse, KudiHttpError> {
-        // F-02: automatic retry is only safe for idempotent requests. GET is
-        // retried by default; POST/PUT/DELETE are only retried after the
-        // caller explicitly opted in via `retry_non_idempotent`, because a
-        // blind retry can duplicate side effects (double token issuance,
-        // double submissions) when the first request actually reached the
-        // server but the response was lost.
-        let retryable = method == "GET" || self.options.retry_non_idempotent;
+        // F-02: automatic retry is GET-only by default. Every non-GET
+        // method (POST / PUT / DELETE / …) is retried only after the caller
+        // explicitly opted in via `retry_non_get` — a transport-wide
+        // statement that re-sending any request on this transport is safe —
+        // because a blind retry can duplicate side effects (double token
+        // issuance, double submissions) when the first request actually
+        // reached the server but the response was lost. The switch is named
+        // after the actual behavior (non-GET), not HTTP idempotency.
+        let retryable = method == "GET" || self.options.retry_non_get;
         let mut attempt = 0u32;
         loop {
             let mut headers = HeaderMap::new();
