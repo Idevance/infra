@@ -11,6 +11,7 @@
 //! - B：rotate(grace>0) 后跑 V008：新旧 token 均认证、全表无明文。
 //! - C：重复迁移：全表快照逐字节一致、认证结果一致。
 //! - D：多 owner：各行映射到自身明文的摘要，无交叉覆盖。
+//! - FIX4：真实 ops::rotate 先排队等待 parent，再启动 V008，观测两个数据库锁等待后释放 parent。
 
 mod common;
 
@@ -248,7 +249,6 @@ async fn v008_full_run_concurrent_with_rotate_keeps_both_credentials() {
         );
     }
 }
-
 
 // ── FIX4：真实 ops::rotate 与迁移的确定性交错 ────────────────────────────────
 
