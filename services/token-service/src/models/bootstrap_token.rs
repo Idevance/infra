@@ -186,7 +186,7 @@ pub struct BootstrapTokenRow {
 /// 根据明文 token 查出 owner（用于 service_jwt handler 校验）。
 ///
 /// 查询条件：
-///   1. token_hash 精确匹配（V008 起列值 = SHA-256(明文)，先按摘要查）；
+///   1. token_hash 精确匹配（V008 起列值 = `sha256:` + SHA-256(明文)，先按摘要查）；
 ///   2. status = 'active'；
 ///   3. expires_at IS NULL 或 expires_at > NOW()。
 ///
@@ -1006,6 +1006,9 @@ mod tests {
         let hex_token = "a".repeat(64);
         let text = format!(r#"{{"services":[{{"owner":"ai-pm","token":"{hex_token}"}}]}}"#);
         assert!(parse_seed_file(&text).is_ok(), "64-hex plaintext is valid");
+
+        let six = r#"{"services":[{"owner":"ai-pm","token":"123456"}]}"#;
+        assert!(parse_seed_file(six).is_ok(), "six-character token is valid");
 
         let short = r#"{"services":[{"owner":"ai-pm","token":"12345"}]}"#;
         let err = parse_seed_file(short).expect_err("five-byte token must be rejected");
