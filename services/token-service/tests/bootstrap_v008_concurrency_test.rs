@@ -79,7 +79,7 @@ async fn wait_for_db_lock_wait<T>(
             WHERE requested.OBJECT_SCHEMA = DATABASE()
               AND requested.OBJECT_NAME = 'token_bootstrap_tokens'
               AND requested.LOCK_STATUS = 'WAITING'
-            "#
+            "#,
         )
         .fetch_one(mysql)
         .await
