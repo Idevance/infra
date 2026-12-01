@@ -8,7 +8,7 @@
 
 1. No historical production deployment exists. This change does not preserve compatibility with previously deployed raw-hex digest values.
 2. Seed tokens accept 6..=256 Unicode characters. Whitespace and control characters remain forbidden; placeholder detection and duplicate-token rejection remain unchanged.
-3. The parser accepts 64-character hexadecimal plaintext. It is not a digest merely because its shape resembles a SHA-256 output.
+3. The parser accepts 64-character hexadecimal plaintext. It is not a digest merely because its shape resembles a SHA-256 output. The exact reserved `sha256:<64 hex>` namespace is rejected as user plaintext.
 4. Stored digests use an explicit `sha256:<64 lowercase hex>` representation. The prefix is the version discriminator, so plaintext/digest classification is unambiguous and V008 reruns remain idempotent.
 5. Randomly generated credentials remain 40-character alphanumeric secrets. Six characters is a compatibility floor, not a security recommendation; production seed values should remain independently generated high-entropy secrets.
 
@@ -16,7 +16,7 @@
 
 - `digest_token` now returns `sha256:<hex>`.
 - `is_sha256_digest` recognizes only the explicit versioned representation.
-- Seed validation accepts 6..=256 characters and no longer rejects 64-hex values.
+- Seed validation accepts 6..=256 characters, no longer rejects 64-hex values, and reserves the `sha256:<64 hex>` namespace for stored digests.
 - Unit tests cover six-character acceptance, five-character rejection, 64-hex acceptance, versioned digest detection, and the updated known SHA-256 vector.
 - MySQL and PostgreSQL integration coverage verifies that a 64-hex plaintext row is migrated, stored in versioned form, and still authenticates.
 - V008 documentation now describes the explicit version prefix rather than shape-based inference.
