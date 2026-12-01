@@ -32,11 +32,11 @@ CI is expected to run on this branch. No local test execution is claimed in this
 
 The prior fixed-duration `JoinHandle::is_finished()` checks were insufficient evidence: scheduler delay can leave a task unfinished without the database having accepted a lock-waiting statement. FIX4 replaces those checks with backend-native observation while the test transaction deliberately holds the row lock:
 
-- MySQL polls `information_schema.innodb_trx` for a transaction in `LOCK WAIT` whose current statement references `token_bootstrap_tokens`.
+- MySQL polls `information_schema.innodb_trx` for a transaction in `LOCK WAIT` whose current statement references `token_bootstrap_tokens`, scoped to the test database.
 - PostgreSQL polls `pg_stat_activity` for a peer backend with `wait_event_type = 'Lock'` and a statement referencing `token_bootstrap_tokens`.
-- The test only releases the held transaction after the database itself reports the wait; it fails if the migration finishes first or the observation deadline expires.
+- The test only releases the held transaction after the database itself reports the required waiter count; it fails if the operation finishes first or the observation deadline expires. The real-rotate case requires two concurrent waiters.
 
-This is direct evidence that the migration's production SQL reached a real database lock wait. The parent-first deadlock regression still uses a transaction that reproduces the rotate critical section (parent lock held before grace-row replacement); it does not pause the actual `ops::rotate` implementation at an internal hook.
+This is direct evidence that the migration's production SQL reached a real database lock wait. FIX4 also adds a deterministic integration case that exercises the actual `admin::ops::rotate` path in both dialects: a test transaction holds the parent row; rotate is started first and the database reports its parent-row lock wait; V008 is then started and the database must report two concurrent waiters before the parent lock is released. The test asserts the final main digest, grace digest, and authentication outcomes. The separate parent-first deadlock regression retains a synthetic rotate transaction to isolate the critical state where the main row is already a digest and `#old` remains plaintext.
 
 ### Mandatory rollout precondition
 
