@@ -297,7 +297,7 @@ async fn pg_v008_parent_first_order_with_real_rotate_path() {
             "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
             "real-rotate-svc"
         )
-    .expect("hold parent row");
+        .expect("hold parent row");
 
         let rotate_pool = pool.clone();
         let rotate = tokio::spawn(async move {
