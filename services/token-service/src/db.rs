@@ -139,7 +139,7 @@ pub const MIGRATIONS: &[Migration] = &[
         rust_step: None,
     },
     // V008（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：`token_bootstrap_tokens.token_hash`
-    // 从明文切换为 SHA-256 hex 摘要。数据转换需要逐行摘要计算（纯 SQL 无法
+    // 从明文切换为带 `sha256:` 前缀的版本化 SHA-256 摘要。数据转换需要逐行摘要计算（纯 SQL 无法
     // 双方言一致地表达，且要求"已是摘要的行跳过"的状态感知），在 rust_step
     // 实现；SQL 文件只建 marker 哨兵表。
     Migration {
@@ -173,11 +173,11 @@ pub async fn run_rust_step(pool: &DbPool, step: RustMigrationStep) -> Result<()>
 }
 
 /// V008（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：把 `token_bootstrap_tokens`
-/// 的存量明文 `token_hash` 就地转换为 SHA-256 hex 摘要。
+/// 的存量明文 `token_hash` 就地转换为带 `sha256:` 前缀的版本化 SHA-256 摘要。
 ///
-/// 判别：64 位纯 hex → 视为已摘要（重试安全）；否则视为明文 →
-/// `sha256_hex(原值)` 覆盖。系统内 token 一律 40 位字母数字，判别可靠
-/// （64-hex 明文在 seed 解析层已被拒绝，不会流入表）。
+/// 判别：`sha256:<64 hex>` → 已摘要（重试安全）；其他所有值均视为明文，
+/// 包括恰好 64 位 hex 的 token，转换为 `sha256:<hex(sha256(原值))>`。
+/// 版本前缀消除了明文与摘要仅靠长度/字符集判别造成的歧义。
 ///
 /// **并发语义（FIX2/FIX3）**：转换在**单事务 + 行级锁**内完成（见
 /// [`v008_convert_owners_locked`]）——迁移与 `rotate_tx` 使用相同的
