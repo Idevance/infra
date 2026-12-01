@@ -8,7 +8,7 @@
 | # | 瓶颈 | 证据 | 量级〔测/估〕 |
 |---:|---|---|---|
 | 1 | **每用例全新建库 + 全量迁移**（V001-V008/12） | token 全部 MySQL 文件、iam 13/16、file/ntf 同构；单次 1.5-4s〔测〕 | ≈500 次/轮 ≈ **15-25 min 当量**〔估〕，是全部改造成本的最大单项 |
-| 2 | **L2 缺席**：6/8 服务的业务逻辑断言压在真实 MySQL | 分类 §3 | 与 #1 同源；可消除的用例 ≈ 114〔测，见 §3〕 |
+| 2 | **L2 缺席**：6/8 服务的业务逻辑断言压在真实 MySQL | 分类 §3 | 与 #1 同源；可消除的候选用例约 88〔静态清单计数，见 §3；须逐用例复核〕 |
 | 3 | L4 首跑加载噪声（Defender 扫描嫌疑） | 5 个 lib/bin pass1 22-45s vs pass2 <0.6s〔测〕 | 单轮差值 ≈ **130 s**〔测，pass1-pass2 之差的零用例 target 部分〕 |
 | 4 | testcontainers 每测全新容器（libs common-event 4 文件） | 分类 §6.2；OnceCell 共享已有正面样板 | 本机不可跑；CI 内每容器 30-60s〔估〕 |
 | 5 | 固定 sleep（TTL 2s×3 文件、resilience 0.4s、login_risk 2s+10s 轮询） | 代码 grep 实证 | ≈ **8-10 s/轮**〔测级〕 |
@@ -28,7 +28,7 @@
 
 ## 3. B. Mock / In-memory 候选清单（哪些测试可彻底离开 DB/磁盘）
 
-**可 Mock 化〔代码实证 + 单价推演〕**——业务语义型断言，共约 **114 用例**：
+**可 Mock 化候选〔代码实证 + 单价推演〕**——业务语义型断言，当前表内逐项合计 **88 用例**；原“114”缺少另外 26 个用例的文件级映射，不得作为已确认数量：
 
 | 文件 | 用例 | 断言本质 | 预计收益/轮〔估〕 |
 |---|---:|---|---:|
@@ -38,7 +38,7 @@
 | iam permission_create / tenant_register | 6 | 业务事务语义 | ~20 s |
 | ntf announcement_publish/recipient/membership/tenant_security/welcome | 32 | 投递/投影/隔离/幂等语义 | ~90 s |
 | iam internal_users / internal_membership（seed 断言部分） | 13 | 查询投影语义 | ~45 s |
-| 合计 | ≈114 | | **≈ 4-5 min/轮〔估〕** |
+| 合计 | 88（按表内条目相加） | | **≈ 4-5 min/轮〔估，需分阶段复测〕** |
 
 **必须保留真实数据库**（SQL 语义即被测对象）〔代码实证〕：
 - 全部 pg_roundtrip / pg_correctness / pg_grant_unique / mysql_grant_unique（方言与约束矩阵）
@@ -89,7 +89,7 @@
 
 | 改造 | 归属 WP | 预计收益〔估〕 | 风险 |
 |---|---|---:|---|
-| L2 In-memory 化 114 用例 | WP-1 主体 | -4~5 min/轮 + CI 免 MySQL | trait 抽取回归面 |
+| L2 In-memory 化候选（当前映射 88 例） | WP-1 主体 | -4~5 min/轮 + CI 免 MySQL | trait 抽取回归面 |
 | PG TEMPLATE 建库 | WP-1 | PG 臂 -2~3 min〔估〕 | 低 |
 | MySQL 共享库+清理 | WP-1 后半 | -6~10 min/轮〔估〕 | 中（隔离语义需逐 target 裁决） |
 | 容器 OnceCell 复用（common-event） | WP-1 顺手 | CI 内 -1~2 min〔估〕 | 低 |
