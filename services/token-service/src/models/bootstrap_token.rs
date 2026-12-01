@@ -83,7 +83,7 @@ impl SeedConfig {
     }
 }
 
-/// 明文 bootstrap token → 存储摘要（SHA-256 hex，64 字符）。
+/// 明文 bootstrap token → 带版本标识的 SHA-256 摘要（`sha256:<hex>`）。
 ///
 /// WP-LMMS-CONSUMER-BOOTSTRAP-FIX1：`token_hash` 列自 V008 起只存该摘要，
 /// 明文仅在 create / rotate / seed 的瞬间存在于内存（响应里返回一次）。
@@ -93,16 +93,15 @@ impl SeedConfig {
 pub fn digest_token(plain: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(plain.as_bytes());
-    hex::encode(hasher.finalize())
+    format!("sha256:{}", hex::encode(hasher.finalize()))
 }
 
-/// 判断列值是否已是 SHA-256 hex 摘要（V008 数据迁移的判别依据）。
-///
-/// 系统内生成的 token 一律为 40 位字母数字（[`generate_token`]），永不可能
-/// 是 64 位纯 hex，故判别可靠；seed 文件里的 64 位 hex 明文由
-/// [`parse_seed_file`] 的格式校验直接拒绝（FIX2 P1-01），不会流入表里。
+/// 判断列值是否为带版本标识的 SHA-256 摘要。明文 token 即使恰好是 64 位 hex，
+/// 也不会与摘要格式冲突。
 pub fn is_sha256_digest(value: &str) -> bool {
-    value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit())
+    value.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())
+    })
 }
 
 /// seed token 的**未替换占位值**检测（WP-LMMS-CONSUMER-BOOTSTRAP-FIX2 P1-01）。
@@ -125,22 +124,15 @@ pub fn is_placeholder_token(token: &str) -> bool {
 
 /// seed token 的格式要求（FIX2 P1-01；错误原因供上层拼 owner 前缀）。
 ///
-/// - 禁止空白 / 控制字符：随机 secret 不会包含，出现即配置错误；
-/// - 长度 ≤ 256：防误粘贴整段文档；
-/// - 禁止 64 位纯 hex：V008 起列值即 SHA-256 hex 摘要，这样的"明文"会被
-///   [`is_sha256_digest`] 永久判为已摘要——存进去就无法通过认证。
+/// - 禁止空白 / 控制字符；
+/// - 长度 6..=256 字节；
+/// - 允许任意非空白字符串外观，包括 64 位 hex，因为摘要使用独立前缀。
 fn validate_seed_token_format(token: &str) -> Result<(), &'static str> {
     if token.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("token contains whitespace or control characters");
     }
-    if token.len() > 256 {
-        return Err("token exceeds 256 characters");
-    }
-    if is_sha256_digest(token) {
-        return Err(
-            "token is 64 hex chars, which collides with the stored SHA-256 digest \
-             format and could never authenticate — generate a different random value",
-        );
+    if !(6..=256).contains(&token.len()) {
+        return Err("token length must be between 6 and 256 bytes");
     }
     Ok(())
 }
