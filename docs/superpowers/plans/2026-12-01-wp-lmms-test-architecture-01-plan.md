@@ -1,6 +1,6 @@
 # WP-LMMS-TEST-ARCHITECTURE-01 — 分阶段实施任务书
 
-- 依据：`WP-LMMS-TEST-ARCHITECTURE-01-AUDIT.md`
+- 依据：`docs/superpowers/reports/2026-12-01-wp-lmms-test-architecture-01-audit.md`
 - 审计基线：`main @ 17b8924e4d848a7bb7cbdbac32e36c766160fbd3`
 - 当前阶段：规划完成，等待独立评审
 - 范围边界：不降低测试覆盖率、不删除有价值测试、不改变生产行为；所有业务 Store 改造均独立验收
