@@ -55,7 +55,7 @@ src/ 内嵌：仅 iam-service-sdk/src/model.rs 3（L1）。无 doc-test 代码�
 
 ## 非 Rust 测试盘点
 
-### JS/TS（23 文件，约 235 用例）
+### JS/TS（23 个测试源文件；inventory 实测 227 个可执行用例，另有 7 个因 fixture 缺失不可执行）
 - packages/cli/test/*.test.js（9，node:test，87 用例：assets 6/cli 5/context 3/contract 8/docker-build 15/release 28/spawn 3/spec 12/tool-codes 7；纯解析/计划/tmpdir）
 - packages/http/src/client.test.ts（1，vitest，15）
 - scripts/check-db-naming.test.js（27）/ check-pg-migrations.test.js（7）/ update-image-env.test.js（12）——node:test，共 46
