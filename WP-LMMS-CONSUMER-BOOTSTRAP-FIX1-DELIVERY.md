@@ -3,10 +3,9 @@
 修复外部消费者（ai-pm / artifact-service）服务身份初始化链路：配置与代码断裂、Bootstrap Token 明文存储、生产静默回退 dev 凭证。
 
 - 分支：`fix/consumer-bootstrap-initialization`（基线 github/main `54ef3420`）
-- commits：`1ca4fd27`（修复主体）+ `97ca47f0`（test-logic 白名单分类）= HEAD `97ca47f0`
+- commits：`1ca4fd27`（修复主体）→ `97ca47f0`（test-logic 白名单）→ `0dc9582c`（交付报告）→ `c95b6aae`（CI 证据更新）→ **`681cc276`（HEAD，authz bad-signature 测试确定性修复）**
 - PR：Draft https://github.com/luqizheng/lmms/pull/38（未合并、未发布）
-- CI：已触发，5 个 workflow 全部运行于 `97ca47f0`（与本地 HEAD 逐字一致），
-  结果见 §8 CI 段
+- CI：**HEAD `681cc276` 轮 11/11 job 全绿**（test-logic 3m55s；见 §8）
 - 设计 spec：`docs/superpowers/specs/2026-12-01-consumer-bootstrap-init-fix1-design.md`
 
 ## 1. 修复前的配置链路
@@ -183,23 +182,27 @@ testcontainers 本机不可用；test:logic 白名单明确不执行它们）；
 CI（`test-services` / `test-services-postgres`）全部通过。本 PR 未触碰
 audit-service 与 libs/common-event。
 
-CI（GitHub Actions；PR #38 checks 2026-12-01 实测。**最终 HEAD `0dc9582c` 轮：
-13/13 job pass + 5 workflow success**（最长 test-logic 4m31s / validate 2m52s，
-docs-only commit）；前一轮代码 tip `97ca47f0` 同样 13/13 pass（最长 5m43s）：
+CI（GitHub Actions；PR #38 checks 2026-12-01 实测。**最终 HEAD `681cc276` 轮：
+11/11 job 全绿**（test-logic 3m55s / validate 2m29s）。过程中的 CI 轮次：
+`97ca47f0` 与 `0dc9582c` 同为 13/13 pass；`c95b6aae` 轮 test-logic 红一次——
+根因是 `libs/authz::verify_aud_test::bad_signature_returns_401` 的既有
+flaky（把签名首字符替换为 'A'，原首字符恰为 'A' 时概率 1/64 签名未变、
+token 仍合法），与本次修复代码无关（同代码前两轮绿）；已按 jwt-ctx
+`af37ba4b`（PR #31）同款手法修复为确定性翻转并随 `681cc276` 入库。
 
-| Workflow / job（0dc9582c 轮实测） | 结果 |
+| Workflow / job（681cc276 轮实测） | 结果 |
 |---|---|
-| Core Rust Crate Tests（test-common-error / test-mysql / test-postgres / test-sqlite） | ✅ pass（23s / 1m0s / 1m8s / 29s） |
-| test-services | ✅ pass（2m38s） |
-| test-services-postgres (iam / rest / token) | ✅ pass（2m56s / 3m25s / 2m59s） |
-| Logic Tests (no infra)（test-logic / generate-and-check） | ✅ pass（4m31s / 57s） |
+| Core Rust Crate Tests（test-common-error / test-mysql / test-postgres / test-sqlite） | ✅ pass（20s / 51s / 48s / 47s） |
+| test-services | ✅ pass（2m47s） |
+| test-services-postgres (iam / rest / token) | ✅ pass（2m58s / 3m12s / 3m5s） |
+| Logic Tests (no infra)（test-logic / generate-and-check） | ✅ pass（3m55s / 57s） |
 | OpenAPI Generation Validation | ✅ pass（含于 generate-and-check） |
 | Database Dialect Matrix | ✅ pass（含于 test-mysql / test-postgres / test-sqlite） |
-| Validate release candidate (no publishing) | ✅ pass（2m52s；publish 类 job skipping = 无 tag 不发布，符合 Draft 预期） |
+| Validate release candidate (no publishing) | ✅ pass（2m29s；publish 类 job skipping = 无 tag 不发布，符合 Draft 预期） |
 
 SHA 匹配证据：`gh api .../actions/runs?branch=fix/consumer-bootstrap-initialization`
-两个 tip（`97ca47f0` / `0dc9582c`）的 5 workflow run `head_sha` 与本地
-`git log -1 --format=%H` 逐字一致。
+各 tip（`97ca47f0` / `0dc9582c` / `681cc276`）的 workflow run `head_sha`
+与本地 `git log -1 --format=%H` 逐字一致。
 
 ## 9. 剩余风险
 
