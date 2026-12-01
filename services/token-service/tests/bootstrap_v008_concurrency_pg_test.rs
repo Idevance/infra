@@ -4,7 +4,8 @@
 //!
 //! 确定性验证（无 sleep 制造竞态——所有"阻塞"断言由行锁保证）：
 //! A（锁内读看到 rotate 后权威值）/ A-block（迁移函数真实申请行锁）/
-//! A'（run_rust_step ⊗ rotate 并发终态不变式）/ B（grace `#old` 行处理）/
+//! A'（run_rust_step ⊗ rotate 并发终态不变式）/ FIX4（真实 ops::rotate 与 V008 的双等待交错）/
+//! B（grace `#old` 行处理）/
 //! C（重复迁移不变）/ D（多 owner 独立映射）。
 //!
 //! 走 **`TEST_PG_URL` 外部容器模式**（本环境 testcontainers 不可用）。
@@ -280,7 +281,6 @@ async fn pg_v008_full_run_concurrent_with_rotate_keeps_both_credentials() {
         }
     });
 }
-
 
 // ── FIX4：真实 ops::rotate 与迁移的确定性交错 ────────────────────────────────
 
