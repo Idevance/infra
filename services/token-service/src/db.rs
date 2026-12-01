@@ -16,7 +16,9 @@
 
 use anyhow::{Context, Result};
 use digua_common_db::dialect::DialectKind;
-use digua_common_db::{db_execute, db_fetch_all, migration_state};
+use digua_common_db::{
+    db_execute, db_fetch_all, db_tx_execute, db_tx_fetch_optional, migration_state,
+};
 
 /// 重导出基座层的方言无关连接池。
 ///
@@ -137,7 +139,7 @@ pub const MIGRATIONS: &[Migration] = &[
         rust_step: None,
     },
     // V008（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：`token_bootstrap_tokens.token_hash`
-    // 从明文切换为 SHA-256 hex 摘要。数据转换需要逐行摘要计算（纯 SQL 无法
+    // 从明文切换为带 `sha256:` 前缀的版本化 SHA-256 摘要。数据转换需要逐行摘要计算（纯 SQL 无法
     // 双方言一致地表达，且要求"已是摘要的行跳过"的状态感知），在 rust_step
     // 实现；SQL 文件只建 marker 哨兵表。
     Migration {
@@ -171,48 +173,144 @@ pub async fn run_rust_step(pool: &DbPool, step: RustMigrationStep) -> Result<()>
 }
 
 /// V008（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：把 `token_bootstrap_tokens`
-/// 的存量明文 `token_hash` 就地转换为 SHA-256 hex 摘要。
+/// 的存量明文 `token_hash` 就地转换为带 `sha256:` 前缀的版本化 SHA-256 摘要。
 ///
-/// 判别：64 位纯 hex → 视为已摘要（重试安全：逐行 UPDATE 自动提交，中断后
-/// 重跑时已转换行自然跳过）；否则视为明文 → `sha256_hex(原值)` 覆盖。
-/// 系统内 token 一律 40 位字母数字，判别可靠。
+/// 判别：`sha256:<64 hex>` → 已摘要（重试安全）；其他所有值均视为明文，
+/// 包括恰好 64 位 hex 的 token，转换为 `sha256:<hex(sha256(原值))>`。
+/// 版本前缀消除了明文与摘要仅靠长度/字符集判别造成的歧义。
+///
+/// **并发语义（FIX2/FIX3）**：转换在**单事务 + 行级锁**内完成（见
+/// [`v008_convert_owners_locked`]）——迁移与 `rotate_tx` 使用相同的
+/// parent-first、grace-second 锁序，避免死锁环及丢失更新。
+///
+/// **首次部署说明**：本仓库尚无历史生产部署，因此首次生产迁移不存在旧版本
+/// token-service writer，旧 writer 排空条件在首次部署时天然满足，无需额外停机步骤。
+/// 若在开发/测试环境人为并行运行旧二进制，则仍应先停止该旧 writer。三轮重扫
+/// 只能发现有限轮次内重新出现的明文，不能替代混合版本运行时的写入隔离。
 ///
 /// 不打印任何 token / 摘要值；只统计行数。迁移前库里的明文是唯一副本，
 /// 覆盖后无法从摘要回推——认证侧保留 pre-V008 明文行的兜底读
 ///（`find_active_owner_by_token`），迁移失败/跳过的库仍可认证。
-/// 正确性由集成测试全链路验证（seed 明文 → 跑本步 → 原明文认证命中）。
+/// 正确性由集成测试全链路验证（seed 明文 → 跑本步 → 原明文认证命中；
+/// 迁移 ⊗ rotate 竞争双方言确定性用例见
+/// `bootstrap_v008_concurrency_test.rs` / `..._pg_test.rs`）。
 pub async fn v008_digest_bootstrap_tokens(pool: &DbPool) -> Result<()> {
-    let rows: Vec<(String, String)> = db_fetch_all!(
-        pool,
-        (String, String),
-        "SELECT owner, token_hash FROM token_bootstrap_tokens"
-    )?;
+    // 有界重扫仅作为额外 fail-closed 检查，不构成旧 writer 的隔离。
+    // 首次生产部署没有旧版本 writer；若本函数用于混合版本环境，调用方必须先
+    // 排空旧 writer，否则最后一次空扫描与 SQL marker 建立之间仍存在写入窗口。
+    let mut converted_total = 0usize;
+    for pass in 1..=3u32 {
+        let rows: Vec<(String, String)> = db_fetch_all!(
+            pool,
+            (String, String),
+            "SELECT owner, token_hash FROM token_bootstrap_tokens"
+        )?;
+        let pending: Vec<String> = rows
+            .iter()
+            .filter(|(_, hash)| !crate::models::bootstrap_token::is_sha256_digest(hash))
+            .map(|(owner, _)| owner.clone())
+            .collect();
+        if pending.is_empty() {
+            tracing::info!(
+                pass,
+                converted_total,
+                "V008: token_bootstrap_tokens.token_hash converted/verified under row locks (values never logged)"
+            );
+            return Ok(());
+        }
+        if pass > 1 {
+            warn!(
+                pass,
+                pending = pending.len(),
+                "V008: plaintext rows re-appeared after a locked conversion pass; converting again"
+            );
+        }
+        converted_total += v008_convert_owners_locked(pool, &pending).await?;
+    }
+    Err(anyhow::anyhow!(
+        "V008: plaintext token_hash rows kept re-appearing after 3 locked passes — refusing to create the migration marker; stop and drain every legacy writer, then retry"
+    ))
+}
+
+/// V008 在单事务中转换指定明文行。若待转换行是 `owner#old`，必须先锁
+/// 对应主行 `owner`，即使主行本身已经是 digest。否则迁移可能先持有
+/// `#old`，而 rotate 持有主行并等待 `#old`；迁移后续再锁全表时就会
+/// 与 rotate 构成死锁环。
+///
+/// 锁序：所有主行（字典序）在前，所有 `#old` 行（字典序）在后；锁内重读
+/// 决定是否仍需转换。**不再执行全表 FOR UPDATE 兜底扫描**：所有已有明文
+/// 行均来自初始 pending 清单；对每个 pending `#old` 锁其主行，可阻止
+/// rotate 在迁移期间新建明文宽限行。create/seed 写入的本来就是 digest。
+pub async fn v008_convert_owners_locked(pool: &DbPool, owners: &[String]) -> Result<usize> {
+    let mut parents = std::collections::BTreeSet::<String>::new();
+    let mut grace_rows = std::collections::BTreeSet::<String>::new();
+    for owner in owners {
+        if let Some(parent) = owner.strip_suffix("#old") {
+            parents.insert(parent.to_string());
+            grace_rows.insert(owner.clone());
+        } else {
+            parents.insert(owner.clone());
+        }
+    }
+
+    let mut tx = pool.begin().await?;
     let mut converted = 0usize;
-    let mut already_digest = 0usize;
     let now = chrono::Utc::now();
-    for (owner, token_hash) in rows {
-        if crate::models::bootstrap_token::is_sha256_digest(&token_hash) {
-            already_digest += 1;
+
+    // 先锁全部主行。对于仅有明文 #old、主行已摘要的状态，这一步是关键：
+    // rotate 必须先取得同一主行锁，因此不会出现主行/#old 交叉等待。
+    for owner in &parents {
+        let current: Option<(String,)> = db_tx_fetch_optional!(
+            &mut tx,
+            (String,),
+            "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
+            owner
+        )?;
+        if let Some((hash,)) = current {
+            if owners.iter().any(|candidate| candidate == owner)
+                && !crate::models::bootstrap_token::is_sha256_digest(&hash)
+            {
+                let digest = crate::models::bootstrap_token::digest_token(&hash);
+                db_tx_execute!(
+                    &mut tx,
+                    "UPDATE token_bootstrap_tokens SET token_hash = ?, updated_at = ? WHERE owner = ?",
+                    digest,
+                    now,
+                    owner
+                )?;
+                converted += 1;
+            }
+        }
+    }
+
+    // 再锁并重读待转换的 #old 行。rotate 在持有主行锁后才会操作 #old，
+    // 因此此时它要么已提交（我们读到最新摘要），要么会等待本事务提交。
+    for owner in &grace_rows {
+        let current: Option<(String,)> = db_tx_fetch_optional!(
+            &mut tx,
+            (String,),
+            "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
+            owner
+        )?;
+        let Some((hash,)) = current else {
+            continue;
+        };
+        if crate::models::bootstrap_token::is_sha256_digest(&hash) {
             continue;
         }
-        let digest = crate::models::bootstrap_token::digest_token(&token_hash);
-        db_execute!(
-            pool,
-            "UPDATE token_bootstrap_tokens \
-             SET token_hash = ?, updated_at = ? WHERE owner = ?",
+        let digest = crate::models::bootstrap_token::digest_token(&hash);
+        db_tx_execute!(
+            &mut tx,
+            "UPDATE token_bootstrap_tokens SET token_hash = ?, updated_at = ? WHERE owner = ?",
             digest,
             now,
             owner
         )?;
         converted += 1;
     }
-    tracing::info!(
-        converted,
-        already_digest,
-        "V008: token_bootstrap_tokens.token_hash converted to SHA-256 digests \
-         (values never logged)"
-    );
-    Ok(())
+
+    tx.commit().await?;
+    Ok(converted)
 }
 
 /// WP-02-R2：V005 状态感知迁移逻辑（双方言）。

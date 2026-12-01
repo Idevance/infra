@@ -101,9 +101,36 @@ if [[ ! -f "$SEED_FILE" ]]; then
   die "service bootstrap seed file missing: $SEED_FILE
   -> cp config/token-service/service-bootstrap.json.example config/token-service/service-bootstrap.json
      then replace each token with a strong random value (iam/notification values
-     must equal IAM_DEV_BT / NOTIFICATION_DEV_BT in .env)"
+     must equal IAM_DEV_BT / NOTIFICATION_DEV_BT in .env)
+     rules: see config/token-service/README.md"
 fi
+
+# ── seed 内容预检（FIX2，fail-fast 早失败）───────────────────────────────────
+# 权威校验在 token-service 启动时（is_placeholder_token / parse_seed_file，
+# 不合法即拒绝启动）；这里用同一清单做部署前置拦截，让错误在 docker up
+# 之前可见。**消息绝不回显 token 值。**
+if grep -qiE '"token"[[:space:]]*:[[:space:]]*"[^"]*change_me' "$SEED_FILE"; then
+  die "service bootstrap seed file still contains a CHANGE_ME placeholder token
+  -> replace every token with an independently generated strong random value
+     (see config/token-service/README.md)"
+fi
+if grep -qi '"token"[[:space:]]*:[[:space:]]*"__SET_BY_OPS__"' "$SEED_FILE"; then
+  die "service bootstrap seed file still contains a __SET_BY_OPS__ placeholder token
+  -> replace every token with an independently generated strong random value
+     (see config/token-service/README.md)"
+fi
+# 多个 owner 共用同一 token 值 → 拒绝（与 token-service 判重语义一致：按值）。
+DUP_TOKENS="$(grep -oE '"token"[[:space:]]*:[[:space:]]*"[^"]*"' "$SEED_FILE" \
+  | sed -E 's/^.*"([^"]*)"$/\1/' | sort | uniq -d)"
+if [[ -n "$DUP_TOKENS" ]]; then
+  die "service bootstrap seed file has multiple owners sharing one token
+  -> every owner must use its own independently generated secret
+     (see config/token-service/README.md)"
+fi
+
 for v in SERVICE_BOOTSTRAP_TOKENS SERVICE_BOOTSTRAP_OWNERS; do
+  # 语义（与 PowerShell / token-service SeedConfig 一致）：
+  # 未设置、已设置但空串 → 未配置（放行）；非空 → 已配置（拒绝）。
   if [[ -n "${!v:-}" ]]; then
     die "legacy env $v is set but no longer read (superseded by SERVICE_BOOTSTRAP_FILE since PR #30)
   -> migrate the CSV pairs 1:1 into $SEED_FILE and remove both CSV envs from .env"
