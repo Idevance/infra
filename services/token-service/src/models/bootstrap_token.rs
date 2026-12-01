@@ -871,13 +871,13 @@ mod tests {
     #[test]
     fn parse_seed_file_accepts_valid_services() {
         let text = r#"{"services":[
-            {"owner":"iam-service","token":"tok-a"},
-            {"owner":"ai-pm","token":"tok-b"}
+            {"owner":"iam-service","token":"token-a"},
+            {"owner":"ai-pm","token":"token-b"}
         ]}"#;
         let pairs = parse_seed_file(text).expect("valid file");
         assert_eq!(pairs.len(), 2);
         assert_eq!(pairs[0].0.as_ref(), "iam-service");
-        assert_eq!(pairs[0].1.as_ref(), "tok-a");
+        assert_eq!(pairs[0].1.as_ref(), "token-a");
         assert_eq!(pairs[1].0.as_ref(), "ai-pm");
     }
 
@@ -886,7 +886,7 @@ mod tests {
         let text = r#"{"services":[{"owner":"  ai-pm  ","token":"  tok  "}]}"#;
         let pairs = parse_seed_file(text).expect("valid file");
         assert_eq!(pairs[0].0.as_ref(), "ai-pm");
-        assert_eq!(pairs[0].1.as_ref(), "tok");
+        assert_eq!(pairs[0].1.as_ref(), "token6");
     }
 
     #[test]
@@ -904,8 +904,8 @@ mod tests {
     #[test]
     fn parse_seed_file_rejects_duplicate_owner() {
         let text = r#"{"services":[
-            {"owner":"ai-pm","token":"tok-a"},
-            {"owner":"ai-pm","token":"tok-b"}
+            {"owner":"ai-pm","token":"token-a"},
+            {"owner":"ai-pm","token":"token-b"}
         ]}"#;
         let err = parse_seed_file(text).expect_err("must reject");
         assert!(err.contains("duplicate owner"), "err: {err}");
@@ -913,7 +913,7 @@ mod tests {
 
     #[test]
     fn parse_seed_file_rejects_bad_owner_charset_and_empty_token() {
-        let bad_owner = r#"{"services":[{"owner":"bad owner!","token":"tok"}]}"#;
+        let bad_owner = r#"{"services":[{"owner":"bad owner!","token":"token6"}]}"#;
         let err = parse_seed_file(bad_owner).expect_err("must reject");
         assert!(err.contains("is invalid"), "err: {err}");
 
@@ -948,8 +948,8 @@ mod tests {
     #[test]
     fn parse_seed_file_accepts_distinct_tokens_for_every_owner() {
         let text = r#"{"services":[
-            {"owner":"ai-pm","token":"tok-a"},
-            {"owner":"artifact-service","token":"tok-b"},
+            {"owner":"ai-pm","token":"token-a"},
+            {"owner":"artifact-service","token":"token-b"},
             {"owner":"notification-service","token":"tok-c"}
         ]}"#;
         let pairs = parse_seed_file(text).expect("distinct tokens are valid");
@@ -1078,7 +1078,7 @@ mod tests {
     #[test]
     fn create_seed_file_exclusive_creates_with_content() {
         let path = temp_seed_path("fresh");
-        let text = r#"{"services":[{"owner":"ai-pm","token":"tok"}]}"#;
+        let text = r#"{"services":[{"owner":"ai-pm","token":"token6"}]}"#;
         assert!(create_seed_file_exclusive(&path, text).expect("create fresh"));
         assert_eq!(std::fs::read_to_string(&path).expect("read back"), text);
         let _ = std::fs::remove_file(&path);
@@ -1154,8 +1154,8 @@ mod tests {
             digest_token("abc"),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        assert_eq!(digest_token("tok-a"), digest_token("tok-a"));
-        let d = digest_token("tok-a");
+        assert_eq!(digest_token("token-a"), digest_token("token-a"));
+        let d = digest_token("token-a");
         assert_eq!(d.len(), 71);
         assert!(is_sha256_digest(&d));
         assert_ne!(digest_token("dev-bt-iam-service"), "dev-bt-iam-service");
@@ -1199,7 +1199,7 @@ mod tests {
 
     #[test]
     fn seed_policy_legacy_csv_without_file_refuses_with_migration_hint() {
-        let cfg = SeedConfig::from_lookup(lookup(&[(LEGACY_TOKENS_ENV, "tok-a,tok-b")]));
+        let cfg = SeedConfig::from_lookup(lookup(&[(LEGACY_TOKENS_ENV, "token-a,token-b")]));
         let err = resolve_seed_source(&cfg).expect_err("must refuse startup");
         assert!(err.contains(LEGACY_TOKENS_ENV), "err: {err}");
         assert!(err.contains(BOOTSTRAP_FILE_ENV), "err must guide migration");
@@ -1210,11 +1210,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bt-seed-pol-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let path = dir.join("csv-with-file.json");
-        std::fs::write(&path, r#"{"services":[{"owner":"ai-pm","token":"tok"}]}"#)
+        std::fs::write(&path, r#"{"services":[{"owner":"ai-pm","token":"token6"}]}"#)
             .expect("write seed");
         let path_str = path.to_string_lossy().to_string();
         let cfg = SeedConfig::from_lookup(lookup(&[
-            (LEGACY_TOKENS_ENV, "tok-a"),
+            (LEGACY_TOKENS_ENV, "token-a"),
             (LEGACY_OWNERS_ENV, "old-owner"),
             (BOOTSTRAP_FILE_ENV, &path_str),
         ]));
@@ -1231,7 +1231,7 @@ mod tests {
         let path = dir.join("file-only.json");
         std::fs::write(
             &path,
-            r#"{"services":[{"owner":"artifact-service","token":"tok"}]}"#,
+            r#"{"services":[{"owner":"artifact-service","token":"token6"}]}"#,
         )
         .expect("write seed");
         let path_str = path.to_string_lossy().to_string();
