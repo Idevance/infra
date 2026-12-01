@@ -1,6 +1,6 @@
 # WP-LMMS-CONSUMER-BOOTSTRAP-FIX3 — V008 Lock-Order Repair
 
-**Status:** Implementation pushed for CI / independent review.  
+**Status:** FIX4 hardening in progress; CI and independent review required.  
 **Base:** `426692ff99fbbd991ef3aefae5eb5e2fb3765b3b` (FIX2 tip)  
 **Scope:** V008 migration lock ordering only; FIX2 seed validation, file creation semantics, and deployment-script checks are unchanged.
 
@@ -24,3 +24,20 @@ Added matching MySQL and PostgreSQL integration cases for the critical state: ma
 ## Validation
 
 CI is expected to run on this branch. No local test execution is claimed in this report.
+
+
+## FIX4 follow-up — lock-wait evidence and rollout safety
+
+### Database-observed lock-wait tests
+
+The prior fixed-duration `JoinHandle::is_finished()` checks were insufficient evidence: scheduler delay can leave a task unfinished without the database having accepted a lock-waiting statement. FIX4 replaces those checks with backend-native observation while the test transaction deliberately holds the row lock:
+
+- MySQL polls `information_schema.innodb_trx` for a transaction in `LOCK WAIT` whose current statement references `token_bootstrap_tokens`.
+- PostgreSQL polls `pg_stat_activity` for a peer backend with `wait_event_type = 'Lock'` and a statement referencing `token_bootstrap_tokens`.
+- The test only releases the held transaction after the database itself reports the wait; it fails if the migration finishes first or the observation deadline expires.
+
+This is direct evidence that the migration's production SQL reached a real database lock wait. The parent-first deadlock regression still uses a transaction that reproduces the rotate critical section (parent lock held before grace-row replacement); it does not pause the actual `ops::rotate` implementation at an internal hook.
+
+### Mandatory rollout precondition
+
+V008 must not run while any old token-service instance or background writer can still write plaintext `token_hash` values. Stop and drain all such writers before starting the migration. The three-pass rescan is only a bounded defensive check; it cannot close the race between the final empty scan and creation of the V008 SQL marker. If old writers cannot be stopped, a write-isolation mechanism covering that entire interval must be deployed first. This is a mandatory operational precondition, not an optional recommendation.
