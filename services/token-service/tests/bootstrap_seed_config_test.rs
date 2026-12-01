@@ -185,6 +185,16 @@ async fn missing_file_is_generated_with_random_tokens_and_seeded() {
         assert_ne!(stored, *plain, "DB must not store the plaintext");
         assert_eq!(stored, bt::digest_token(plain), "DB must store the digest");
     }
+    // FIX2 P2-01：Unix 上生成文件必须创建时即 0600（不依赖 umask）。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600, "generated seed file must be 0600");
+    }
     let _ = std::fs::remove_file(&path);
 }
 

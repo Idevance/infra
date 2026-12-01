@@ -333,6 +333,35 @@ fn generate_seed_file_text() -> String {
     serde_json::to_string_pretty(&file).expect("serialize bootstrap seed file")
 }
 
+/// WP-LMMS-CONSUMER-BOOTSTRAP-FIX2 P2-01：**独占**创建 seed 文件。
+///
+/// - 权限于创建时生效（Unix `create_new + mode(0o600)`；umask 只会收紧，
+///   组/other 位从未被请求——不依赖 umask 恰好安全，也不"先宽松创建再
+///   chmod"）；Windows 不编译 mode（ACL 继承目录默认，不引入 Unix 专用
+///   失败路径）。
+/// - **绝不覆盖现有凭证文件**：`create_new` 独占语义；文件已存在返回
+///   `Ok(false)`，调用方必须改读现有文件（并发创建的败者采纳胜者）。
+/// - 返回：`Ok(true)` = 本进程创建成功；`Ok(false)` = 已存在（并发或
+///   TOCTOU 竞态，语义明确）；`Err` = 其他 IO 失败（fail-closed 上抛）。
+fn create_seed_file_exclusive(path: &str, text: &str) -> std::io::Result<bool> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    match opts.open(path) {
+        Ok(mut file) => {
+            use std::io::Write;
+            file.write_all(text.as_bytes())?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// 按 [`SeedConfig`] 解析 seed 来源。
 ///
 /// 策略（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1，fail-closed）：
@@ -390,19 +419,42 @@ fn resolve_seed_source(cfg: &SeedConfig) -> Result<Vec<SeedPair>, String> {
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let generated = generate_seed_file_text();
-            std::fs::write(path, &generated).map_err(|e| {
-                format!(
-                    "{BOOTSTRAP_FILE_ENV} `{path}` does not exist and could not be \
-                     generated: {e}"
-                )
-            })?;
-            tracing::info!(
-                path,
-                "{BOOTSTRAP_FILE_ENV} missing; generated seed file with random tokens \
-                 — distribute each token to its service, restart NOT required \
-                 (already seeded from the generated file)"
-            );
-            generated
+            match create_seed_file_exclusive(path, &generated) {
+                Ok(true) => {
+                    tracing::info!(
+                        path,
+                        "{BOOTSTRAP_FILE_ENV} missing; generated seed file with random \
+                         tokens (mode 0600 on unix, created exclusively — existing files \
+                         are never overwritten) — distribute each token to its service, \
+                         restart NOT required (already seeded from the generated file)"
+                    );
+                    generated
+                }
+                // 并发创建 / 竞态：另一进程已抢先创建同一文件。**采纳现有
+                // 文件**（胜者已按其内容 seed），绝不覆盖——读取失败则明确
+                // 报错（fail-closed），不让任何一方静默跑在对方不知道的
+                // 凭证上。
+                Ok(false) => {
+                    let text = std::fs::read_to_string(path).map_err(|e| {
+                        format!(
+                            "{BOOTSTRAP_FILE_ENV} `{path}` was created concurrently \
+                             but is unreadable: {e}"
+                        )
+                    })?;
+                    tracing::info!(
+                        path,
+                        "{BOOTSTRAP_FILE_ENV} missing but created concurrently by \
+                         another process; adopting the existing file"
+                    );
+                    text
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "{BOOTSTRAP_FILE_ENV} `{path}` does not exist and could not \
+                         be generated: {e}"
+                    ));
+                }
+            }
         }
         Err(e) => {
             return Err(format!("{BOOTSTRAP_FILE_ENV} `{path}` unreadable: {e}"));
@@ -1017,6 +1069,66 @@ mod tests {
                 "owner {owner} missing"
             );
         }
+    }
+
+    // ── FIX2 P2-01：seed 文件独占创建 + 权限 ────────────────────────────────
+
+    fn temp_seed_path(tag: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("bt-seed-perm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        dir.join(format!("{tag}-{}.json", uuid::Uuid::new_v4().simple()))
+            .to_string_lossy()
+            .to_string()
+    }
+
+    #[test]
+    fn create_seed_file_exclusive_creates_with_content() {
+        let path = temp_seed_path("fresh");
+        let text = r#"{"services":[{"owner":"ai-pm","token":"tok"}]}"#;
+        assert!(create_seed_file_exclusive(&path, text).expect("create fresh"));
+        assert_eq!(std::fs::read_to_string(&path).expect("read back"), text);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn create_seed_file_exclusive_never_overwrites_existing_file() {
+        // 已有凭证文件：独占创建必须返回"已存在"，且**原内容一个字节不动**
+        //（并发/竞态下绝不覆盖别人的凭证）。
+        let path = temp_seed_path("existing");
+        std::fs::write(
+            &path,
+            r#"{"services":[{"owner":"keep","token":"keep-token"}]}"#,
+        )
+        .expect("pre-create");
+        let created =
+            create_seed_file_exclusive(&path, r#"{"services":[{"owner":"other","token":"x"}]}"#)
+                .expect("must report exists, not error");
+        assert!(!created, "must return Ok(false) for an existing file");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read back"),
+            r#"{"services":[{"owner":"keep","token":"keep-token"}]}"#,
+            "existing credential file must be untouched"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn created_seed_file_has_0600_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temp_seed_path("mode");
+        let text = generate_seed_file_text();
+        assert!(create_seed_file_exclusive(&path, &text).expect("create"));
+        let mode = std::fs::metadata(&path)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o777,
+            0o600,
+            "seed file must be 0600 at creation time (no umask reliance)"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
