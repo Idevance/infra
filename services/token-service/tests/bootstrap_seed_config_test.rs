@@ -350,3 +350,34 @@ async fn missing_file_writable_dir_seed_flow_end_to_end() {
         .expect("iam-service principal must be present");
     let _ = std::fs::remove_file(&path);
 }
+
+
+#[tokio::test]
+async fn v008_converts_legacy_64_hex_plaintext_without_format_ambiguity() {
+    let pool = common::spawn_mysql().await;
+    let plain = "a".repeat(64);
+    digua_common_db::db_execute!(
+        &pool,
+        "INSERT INTO token_bootstrap_tokens (owner, token_hash, status) VALUES (?, ?, 'active')",
+        "hex-legacy-owner",
+        plain.clone()
+    )
+    .expect("insert 64-hex plaintext fixture");
+
+    run_rust_step(&pool, RustMigrationStep::V008BootstrapTokenDigest)
+        .await
+        .expect("V008 must treat 64-hex as plaintext, not as an existing digest");
+
+    let stored = stored_hash(&pool, "hex-legacy-owner")
+        .await
+        .expect("migrated row exists");
+    assert_eq!(stored, bt::digest_token(&plain));
+    assert!(bt::is_sha256_digest(&stored));
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, &plain)
+            .await
+            .expect("authentication lookup")
+            .as_deref(),
+        Some("hex-legacy-owner")
+    );
+}
