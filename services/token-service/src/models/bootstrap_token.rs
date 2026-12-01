@@ -99,9 +99,9 @@ pub fn digest_token(plain: &str) -> String {
 /// 判断列值是否为带版本标识的 SHA-256 摘要。明文 token 即使恰好是 64 位 hex，
 /// 也不会与摘要格式冲突。
 pub fn is_sha256_digest(value: &str) -> bool {
-    value.strip_prefix("sha256:").is_some_and(|hex| {
-        hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())
-    })
+    value
+        .strip_prefix("sha256:")
+        .is_some_and(|hex| hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// seed token 的**未替换占位值**检测（WP-LMMS-CONSUMER-BOOTSTRAP-FIX2 P1-01）。
@@ -1224,8 +1224,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bt-seed-pol-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let path = dir.join("csv-with-file.json");
-        std::fs::write(&path, r#"{"services":[{"owner":"ai-pm","token":"token6"}]}"#)
-            .expect("write seed");
+        std::fs::write(
+            &path,
+            r#"{"services":[{"owner":"ai-pm","token":"token6"}]}"#,
+        )
+        .expect("write seed");
         let path_str = path.to_string_lossy().to_string();
         let cfg = SeedConfig::from_lookup(lookup(&[
             (LEGACY_TOKENS_ENV, "token-a"),
