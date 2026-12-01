@@ -11,6 +11,9 @@ default = ["mysql"]
 mysql = ["sqlx/mysql", "digua_common_db/mysql"]
 postgres = ["sqlx/postgres", "digua_common_db/postgres"]
 sqlite = ["sqlx/sqlite", "digua_common_db/sqlite"]
+# Explicit test-only feature exposing InMemoryFileMetadataStore to
+# integration tests without polluting production default features.
+test-kit = []
 
 [dependencies]
 digua_common_consul = { path = "../../libs/common-consul" }
@@ -49,10 +52,21 @@ reqwest.workspace = true
 digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
 digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
 anyhow = "1"
+thiserror.workspace = true
 
 [[bin]]
 name = "dump_openapi_file_service"
 path = "src/bin/dump-openapi.rs"
+
+[[test]]
+name = "file_metadata_store_inmemory_test"
+path = "tests/file_metadata_store_inmemory_test.rs"
+required-features = ["test-kit"]
+
+[[test]]
+name = "file_metadata_store_contract_test"
+path = "tests/file_metadata_store_contract_test.rs"
+required-features = ["test-kit"]
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
