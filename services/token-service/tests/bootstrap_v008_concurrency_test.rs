@@ -1,0 +1,373 @@
+//! WP-LMMS-CONSUMER-BOOTSTRAP-FIX2 P1-02：V008 迁移 ⊗ rotate 并发安全。
+//!
+//! 确定性验证（无 sleep 制造竞态——所有"阻塞"断言由行锁保证，轮询只观测）：
+//! - A：迁移的锁内读看到的是**锁释放后的权威值**——rotate 的写入发生在
+//!   迁移读之后、提交之前时，迁移不得覆盖（丢失更新窗口已闭合）。
+//!   实现若回归为「无锁读 + 直接 UPDATE」，本用例确定性失败。
+//! - A-block：迁移函数真实申请行锁——测试事务持锁期间函数无法完成
+//!   （锁语义在 DB 层真实生效，非纸面声明）。
+//! - A'：真实 `run_rust_step(V008)` 与 `ops::rotate(grace>0)` 并发，
+//!   两种交错序的最终态一致（main=digest(new)、#old=digest(old)）。
+//! - B：rotate(grace>0) 后跑 V008：新旧 token 均认证、全表无明文。
+//! - C：重复迁移：全表快照逐字节一致、认证结果一致。
+//! - D：多 owner：各行映射到自身明文的摘要，无交叉覆盖。
+
+mod common;
+
+use digua_common_db::{
+    db_execute, db_fetch_all, db_fetch_optional, db_tx_execute, db_tx_fetch_optional,
+};
+use token_service::db::{run_rust_step, RustMigrationStep};
+use token_service::models::bootstrap_token as bt;
+use token_service::routes::bootstrap_token_admin as admin;
+
+fn service_actor() -> bt::Actor {
+    bt::Actor::Service {
+        subject: "v008-race-test".into(),
+    }
+}
+
+/// 直接插入 pre-V008 形态的**明文**行（绕过 seed 的摘要化）。
+async fn insert_plaintext(pool: &token_service::db::DbPool, owner: &str, plain: &str) {
+    db_execute!(
+        pool,
+        "INSERT INTO token_bootstrap_tokens (owner, token_hash, status) \
+         VALUES (?, ?, 'active')",
+        owner,
+        plain
+    )
+    .expect("insert plaintext row");
+}
+
+async fn stored_hash(pool: &token_service::db::DbPool, owner: &str) -> Option<String> {
+    let row: Option<(String,)> = db_fetch_optional!(
+        pool,
+        (String,),
+        "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ?",
+        owner
+    )
+    .expect("query token_hash");
+    row.map(|(h,)| h)
+}
+
+async fn all_rows_sorted(pool: &token_service::db::DbPool) -> Vec<(String, String)> {
+    db_fetch_all!(
+        pool,
+        (String, String),
+        "SELECT owner, token_hash FROM token_bootstrap_tokens ORDER BY owner"
+    )
+    .expect("fetch all rows")
+}
+
+/// 有界断言：任务在 `ms` 毫秒内**不得**完成（行锁保证的阻塞——不是时序
+/// 竞态：锁由测试事务持有直到测试主动提交，若任务完成即为锁语义缺失）。
+async fn assert_blocked<T>(handle: &tokio::task::JoinHandle<T>, ms: u64) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    while std::time::Instant::now() < deadline {
+        assert!(
+            !handle.is_finished(),
+            "task finished while the row lock was still held — \
+             the production path did NOT block on the row lock"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+// ── 场景 A：迁移读取旧 token → rotate 写入 → 迁移继续 → 不得覆盖 ────────────
+
+#[tokio::test]
+async fn v008_locked_read_sees_rotated_value_not_stale() {
+    let pool = common::spawn_mysql().await;
+    insert_plaintext(&pool, "race-svc", "legacy-plain").await;
+
+    // 模拟「迁移读取阶段」：测试事务以与迁移相同的语句锁内读。
+    let mut mig_tx = pool.begin().await.expect("begin mig tx");
+    let read: Option<(String,)> = db_tx_fetch_optional!(
+        &mut mig_tx,
+        (String,),
+        "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
+        "race-svc"
+    )
+    .expect("locked read");
+    assert_eq!(
+        read.expect("row exists").0,
+        "legacy-plain",
+        "pre-V008 value"
+    );
+
+    // 模拟「rotate 写入」（同一事务内、未提交——对迁移连接不可见）。
+    let rotated_digest = bt::digest_token("sim-rotated-token");
+    db_tx_execute!(
+        &mut mig_tx,
+        "UPDATE token_bootstrap_tokens SET token_hash = ? WHERE owner = ?",
+        rotated_digest.clone(),
+        "race-svc"
+    )
+    .expect("simulate rotate write");
+
+    // 迁移函数（独立连接）此时必然阻塞在行锁上。
+    let pool2 = pool.clone();
+    let mig = tokio::spawn(async move {
+        token_service::db::run_rust_step(&pool2, RustMigrationStep::V008BootstrapTokenDigest)
+            .await
+            .expect("v008 rust step")
+    });
+    assert_blocked(&mig, 1000).await;
+
+    // rotate 写入提交 → 迁移继续执行：锁内重读必须看到**新值**并跳过。
+    mig_tx.commit().await.expect("commit rotate simulation");
+
+    mig.await.expect("migration completes after commit");
+    assert_eq!(
+        stored_hash(&pool, "race-svc").await.as_deref(),
+        Some(rotated_digest.as_str()),
+        "migration must NOT overwrite the rotated credential with a stale digest"
+    );
+
+    // 新 token 仍可认证（grace 语义见场景 B）。
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, "sim-rotated-token")
+            .await
+            .expect("auth")
+            .as_deref(),
+        Some("race-svc")
+    );
+    // 旧明文已不在库中（被 rotate 覆盖 + 迁移未回写）。
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, "legacy-plain")
+            .await
+            .expect("auth old"),
+        None
+    );
+}
+
+// ── 场景 A-block：迁移函数真实申请行锁 ──────────────────────────────────────
+
+#[tokio::test]
+async fn v008_conversion_actually_takes_row_locks() {
+    let pool = common::spawn_mysql().await;
+    insert_plaintext(&pool, "lock-svc", "legacy-plain").await;
+
+    // 测试事务持锁（migration 想转这行必须等它提交）。
+    let mut hold_tx = pool.begin().await.expect("begin hold tx");
+    db_tx_fetch_optional!(
+        &mut hold_tx,
+        (String,),
+        "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
+        "lock-svc"
+    )
+    .expect("lock the row");
+
+    let pool2 = pool.clone();
+    let mig = tokio::spawn(async move {
+        token_service::db::v008_convert_owners_locked(&pool2, &["lock-svc".to_string()])
+            .await
+            .expect("convert under lock")
+    });
+    assert_blocked(&mig, 1000).await;
+
+    hold_tx.commit().await.expect("release lock");
+    let converted = mig.await.expect("convert completes after commit");
+    assert_eq!(converted, 1, "the plaintext row must be converted");
+    assert_eq!(
+        stored_hash(&pool, "lock-svc").await.as_deref(),
+        Some(bt::digest_token("legacy-plain").as_str())
+    );
+}
+
+// ── 场景 A'：真实迁移与 rotate 并发（tokio::join，最终态不变式） ────────────
+
+#[tokio::test]
+async fn v008_full_run_concurrent_with_rotate_keeps_both_credentials() {
+    let pool = common::spawn_mysql().await;
+    insert_plaintext(&pool, "join-svc", "join-old-plain").await;
+
+    let pool2 = pool.clone();
+    let mig = tokio::spawn(async move {
+        run_rust_step(&pool2, RustMigrationStep::V008BootstrapTokenDigest)
+            .await
+            .expect("v008 rust step")
+    });
+    // rotate(grace=3600)：无论它先于 / 后于迁移提交，最终态必须相同。
+    let pool3 = pool.clone();
+    let rot = tokio::spawn(async move {
+        admin::ops::rotate(&pool3, "join-svc", 3600, &service_actor(), "req-join-race")
+            .await
+            .expect("rotate during migration")
+    });
+
+    let (_, rotated) = tokio::join!(mig, rot);
+
+    let rotated = rotated.expect("rotate ok");
+    let main_hash = stored_hash(&pool, "join-svc").await.expect("main row");
+    let old_hash = stored_hash(&pool, "join-svc#old").await.expect("#old row");
+    // 两种交错序收敛到同一终态——这正是"无丢失更新"的确定性不变式。
+    assert_eq!(
+        main_hash,
+        bt::digest_token(&rotated.token),
+        "main row must hold the rotated credential's digest"
+    );
+    assert_eq!(
+        old_hash,
+        bt::digest_token("join-old-plain"),
+        "grace row must hold the original credential's digest"
+    );
+    // 新旧 token 都能认证（旧 token 在宽限期内）。
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, &rotated.token)
+            .await
+            .expect("auth new")
+            .as_deref(),
+        Some("join-svc")
+    );
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, "join-old-plain")
+            .await
+            .expect("auth old-in-grace")
+            .as_deref(),
+        Some("join-svc#old")
+    );
+    // 全表无明文残留。
+    for (owner, hash) in all_rows_sorted(&pool).await {
+        assert!(
+            bt::is_sha256_digest(&hash),
+            "row {owner} must store a digest"
+        );
+    }
+}
+
+// ── 场景 B：rotate(grace>0) → V008 → 新旧凭证均可用、无明文 ─────────────────
+
+#[tokio::test]
+async fn v008_after_rotate_preserves_new_and_grace_credentials() {
+    let pool = common::spawn_mysql().await;
+    insert_plaintext(&pool, "grace-svc", "grace-old-plain").await;
+
+    // pre-V008 形态的 rotate：main=明文 → rotate 后 main=digest(new)、
+    // #old=旧明文（pre-V008 搬运的是原值）。
+    let rotated = admin::ops::rotate(&pool, "grace-svc", 3600, &service_actor(), "req-b")
+        .await
+        .expect("rotate ok");
+    let old_before = stored_hash(&pool, "grace-svc#old").await.expect("#old row");
+    assert_eq!(
+        old_before, "grace-old-plain",
+        "pre-V008 #old holds plaintext"
+    );
+
+    run_rust_step(&pool, RustMigrationStep::V008BootstrapTokenDigest)
+        .await
+        .expect("V008 after rotate");
+
+    // 新 token 与宽限期旧 token 都能正确认证。
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, &rotated.token)
+            .await
+            .expect("auth new")
+            .as_deref(),
+        Some("grace-svc")
+    );
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, "grace-old-plain")
+            .await
+            .expect("auth old within grace")
+            .as_deref(),
+        Some("grace-svc#old")
+    );
+    // DB 存摘要而非明文（含 #old 行）。
+    let main_hash = stored_hash(&pool, "grace-svc").await.expect("main row");
+    let old_hash = stored_hash(&pool, "grace-svc#old").await.expect("#old row");
+    assert_eq!(main_hash, bt::digest_token(&rotated.token));
+    assert_eq!(old_hash, bt::digest_token("grace-old-plain"));
+    for (owner, hash) in all_rows_sorted(&pool).await {
+        assert!(
+            bt::is_sha256_digest(&hash),
+            "row {owner} must store a digest, not plaintext"
+        );
+    }
+}
+
+// ── 场景 C：重复迁移 ────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn v008_repeated_runs_leave_data_unchanged() {
+    let pool = common::spawn_mysql().await;
+    insert_plaintext(&pool, "idem-a", "plain-a").await;
+    insert_plaintext(&pool, "idem-b", "plain-b").await;
+    insert_plaintext(&pool, "idem-a#old", "plain-a-old").await;
+    // 一行已是摘要（混合状态）。
+    insert_plaintext(&pool, "idem-c", &bt::digest_token("plain-c")).await;
+
+    run_rust_step(&pool, RustMigrationStep::V008BootstrapTokenDigest)
+        .await
+        .expect("V008 pass 1");
+    let after_first = all_rows_sorted(&pool).await;
+    // pass 1 已把三行明文转摘要。
+    assert_eq!(after_first.len(), 4);
+    for (owner, hash) in &after_first {
+        assert!(bt::is_sha256_digest(hash), "row {owner} must be digest");
+    }
+
+    run_rust_step(&pool, RustMigrationStep::V008BootstrapTokenDigest)
+        .await
+        .expect("V008 pass 2");
+    let after_second = all_rows_sorted(&pool).await;
+    assert_eq!(
+        after_first, after_second,
+        "re-running V008 must not change any stored value"
+    );
+
+    run_rust_step(&pool, RustMigrationStep::V008BootstrapTokenDigest)
+        .await
+        .expect("V008 pass 3");
+    assert_eq!(
+        all_rows_sorted(&pool).await,
+        after_first,
+        "third run must be a no-op as well"
+    );
+
+    // 认证结果在重复迁移前后一致。
+    for (owner, plain) in [("idem-a", "plain-a"), ("idem-b", "plain-b")] {
+        let resolved = bt::find_active_owner_by_token(&pool, plain)
+            .await
+            .expect("auth");
+        assert_eq!(resolved.as_deref(), Some(owner));
+    }
+}
+
+// ── 场景 D：多 owner 独立映射 ───────────────────────────────────────────────
+
+#[tokio::test]
+async fn v008_multi_owner_rows_map_independently() {
+    let pool = common::spawn_mysql().await;
+    let rows = [
+        ("multi-a", "plain-a"),
+        ("multi-b", "plain-b"),
+        ("multi-c", "plain-c"),
+        ("multi-b#old", "plain-b-old"),
+    ];
+    for (owner, plain) in rows {
+        insert_plaintext(&pool, owner, plain).await;
+    }
+
+    run_rust_step(&pool, RustMigrationStep::V008BootstrapTokenDigest)
+        .await
+        .expect("V008 multi owner");
+
+    // 每行 = 自身明文的摘要，无交叉覆盖 / 错位映射。
+    for (owner, plain) in rows {
+        let hash = stored_hash(&pool, owner).await.expect("row exists");
+        assert_eq!(
+            hash,
+            bt::digest_token(plain),
+            "row {owner} must hold the digest of its own plaintext"
+        );
+    }
+    // 认证面逐 owner 命中各自 owner。
+    for (owner, plain) in rows {
+        let resolved = bt::find_active_owner_by_token(&pool, plain)
+            .await
+            .expect("auth")
+            .expect("must authenticate");
+        assert_eq!(resolved, owner);
+    }
+}
