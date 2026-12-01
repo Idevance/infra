@@ -139,7 +139,7 @@ pub const MIGRATIONS: &[Migration] = &[
         rust_step: None,
     },
     // V008（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：`token_bootstrap_tokens.token_hash`
-    // 从明文切换为 SHA-256 hex 摘要。数据转换需要逐行摘要计算（纯 SQL 无法
+    // 从明文切换为带 `sha256:` 前缀的版本化 SHA-256 摘要。数据转换需要逐行摘要计算（纯 SQL 无法
     // 双方言一致地表达，且要求"已是摘要的行跳过"的状态感知），在 rust_step
     // 实现；SQL 文件只建 marker 哨兵表。
     Migration {
@@ -173,21 +173,20 @@ pub async fn run_rust_step(pool: &DbPool, step: RustMigrationStep) -> Result<()>
 }
 
 /// V008（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：把 `token_bootstrap_tokens`
-/// 的存量明文 `token_hash` 就地转换为 SHA-256 hex 摘要。
+/// 的存量明文 `token_hash` 就地转换为带 `sha256:` 前缀的版本化 SHA-256 摘要。
 ///
-/// 判别：64 位纯 hex → 视为已摘要（重试安全）；否则视为明文 →
-/// `sha256_hex(原值)` 覆盖。系统内 token 一律 40 位字母数字，判别可靠
-/// （64-hex 明文在 seed 解析层已被拒绝，不会流入表）。
+/// 判别：`sha256:<64 hex>` → 已摘要（重试安全）；其他所有值均视为明文，
+/// 包括恰好 64 位 hex 的 token，转换为 `sha256:<hex(sha256(原值))>`。
+/// 版本前缀消除了明文与摘要仅靠长度/字符集判别造成的歧义。
 ///
 /// **并发语义（FIX2/FIX3）**：转换在**单事务 + 行级锁**内完成（见
 /// [`v008_convert_owners_locked`]）——迁移与 `rotate_tx` 使用相同的
 /// parent-first、grace-second 锁序，避免死锁环及丢失更新。
 ///
-/// **部署前置条件（不可由三轮重扫替代）**：执行 V008 前，必须停止并排空
-/// 所有仍可能以旧版本写入明文 `token_hash` 的 token-service 实例/后台任务，
-/// 确认不再有旧 writer 后再启动迁移。三轮重扫只能发现有限轮次内重新出现的
-/// 明文，无法封闭“最后一次空扫描之后、V008 marker 建立之前”的写入窗口。
-/// 若无法停写，必须先部署能覆盖该窗口的写入隔离机制；否则不得执行 V008。
+/// **首次部署说明**：本仓库尚无历史生产部署，因此首次生产迁移不存在旧版本
+/// token-service writer，旧 writer 排空条件在首次部署时天然满足，无需额外停机步骤。
+/// 若在开发/测试环境人为并行运行旧二进制，则仍应先停止该旧 writer。三轮重扫
+/// 只能发现有限轮次内重新出现的明文，不能替代混合版本运行时的写入隔离。
 ///
 /// 不打印任何 token / 摘要值；只统计行数。迁移前库里的明文是唯一副本，
 /// 覆盖后无法从摘要回推——认证侧保留 pre-V008 明文行的兜底读
@@ -197,8 +196,8 @@ pub async fn run_rust_step(pool: &DbPool, step: RustMigrationStep) -> Result<()>
 /// `bootstrap_v008_concurrency_test.rs` / `..._pg_test.rs`）。
 pub async fn v008_digest_bootstrap_tokens(pool: &DbPool) -> Result<()> {
     // 有界重扫仅作为额外 fail-closed 检查，不构成旧 writer 的隔离。
-    // 运维必须先停止并排空旧版本 writer（见函数文档）；否则最后一次空扫描
-    // 与 SQL marker 建立之间仍存在无法由本函数封闭的写入窗口。
+    // 首次生产部署没有旧版本 writer；若本函数用于混合版本环境，调用方必须先
+    // 排空旧 writer，否则最后一次空扫描与 SQL marker 建立之间仍存在写入窗口。
     let mut converted_total = 0usize;
     for pass in 1..=3u32 {
         let rows: Vec<(String, String)> = db_fetch_all!(

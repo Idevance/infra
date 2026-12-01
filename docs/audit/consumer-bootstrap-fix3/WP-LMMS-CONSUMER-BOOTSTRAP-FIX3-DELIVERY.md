@@ -40,7 +40,7 @@ This is direct evidence that the migration's production SQL reached a real datab
 
 ### Mandatory rollout precondition
 
-V008 must not run while any old token-service instance or background writer can still write plaintext `token_hash` values. Stop and drain all such writers before starting the migration. The three-pass rescan is only a bounded defensive check; it cannot close the race between the final empty scan and creation of the V008 SQL marker. If old writers cannot be stopped, a write-isolation mechanism covering that entire interval must be deployed first. This is a mandatory operational precondition, not an optional recommendation.
+No historical production deployment exists for this repository. Therefore the first production rollout has no old token-service instance or background writer, and this condition is satisfied by construction; no separate operator stop/drain step is required for the initial deployment. If V008 is ever run in a deliberately mixed-version development/test environment, stop and drain every old process that can write plaintext `token_hash` before starting the migration. The three-pass rescan remains a bounded defensive check and cannot close the final-empty-scan-to-marker window in such a mixed-version environment.
 
 
 ### FIX4 final CI evidence

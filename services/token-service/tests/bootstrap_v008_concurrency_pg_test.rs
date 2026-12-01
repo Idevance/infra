@@ -537,3 +537,27 @@ async fn pg_v008_multi_owner_rows_map_independently() {
         }
     });
 }
+
+
+#[tokio::test]
+async fn pg_v008_converts_legacy_64_hex_plaintext_without_format_ambiguity() {
+    pg_case!(pool, |pool: token_service::db::DbPool| async move {
+        let plain = "a".repeat(64);
+        insert_plaintext(&pool, "hex-legacy-owner", &plain).await;
+        run_rust_step(&pool, RustMigrationStep::V008BootstrapTokenDigest)
+            .await
+            .expect("V008 must treat 64-hex as plaintext, not as an existing digest");
+        let stored = stored_hash(&pool, "hex-legacy-owner")
+            .await
+            .expect("migrated row exists");
+        assert_eq!(stored, bt::digest_token(&plain));
+        assert!(bt::is_sha256_digest(&stored));
+        assert_eq!(
+            bt::find_active_owner_by_token(&pool, &plain)
+                .await
+                .expect("authentication lookup")
+                .as_deref(),
+            Some("hex-legacy-owner")
+        );
+    });
+}

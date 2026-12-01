@@ -83,7 +83,7 @@ impl SeedConfig {
     }
 }
 
-/// 明文 bootstrap token → 存储摘要（SHA-256 hex，64 字符）。
+/// 明文 bootstrap token → 带版本标识的 SHA-256 摘要（`sha256:<hex>`）。
 ///
 /// WP-LMMS-CONSUMER-BOOTSTRAP-FIX1：`token_hash` 列自 V008 起只存该摘要，
 /// 明文仅在 create / rotate / seed 的瞬间存在于内存（响应里返回一次）。
@@ -93,16 +93,15 @@ impl SeedConfig {
 pub fn digest_token(plain: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(plain.as_bytes());
-    hex::encode(hasher.finalize())
+    format!("sha256:{}", hex::encode(hasher.finalize()))
 }
 
-/// 判断列值是否已是 SHA-256 hex 摘要（V008 数据迁移的判别依据）。
-///
-/// 系统内生成的 token 一律为 40 位字母数字（[`generate_token`]），永不可能
-/// 是 64 位纯 hex，故判别可靠；seed 文件里的 64 位 hex 明文由
-/// [`parse_seed_file`] 的格式校验直接拒绝（FIX2 P1-01），不会流入表里。
+/// 判断列值是否为带版本标识的 SHA-256 摘要。明文 token 即使恰好是 64 位 hex，
+/// 也不会与摘要格式冲突。
 pub fn is_sha256_digest(value: &str) -> bool {
-    value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit())
+    value.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())
+    })
 }
 
 /// seed token 的**未替换占位值**检测（WP-LMMS-CONSUMER-BOOTSTRAP-FIX2 P1-01）。
@@ -125,22 +124,19 @@ pub fn is_placeholder_token(token: &str) -> bool {
 
 /// seed token 的格式要求（FIX2 P1-01；错误原因供上层拼 owner 前缀）。
 ///
-/// - 禁止空白 / 控制字符：随机 secret 不会包含，出现即配置错误；
-/// - 长度 ≤ 256：防误粘贴整段文档；
-/// - 禁止 64 位纯 hex：V008 起列值即 SHA-256 hex 摘要，这样的"明文"会被
-///   [`is_sha256_digest`] 永久判为已摘要——存进去就无法通过认证。
+/// - 禁止空白 / 控制字符；
+/// - 长度 6..=256 个字符；
+/// - 允许任意非空白字符串外观，包括 64 位 hex，因为摘要使用独立前缀。
 fn validate_seed_token_format(token: &str) -> Result<(), &'static str> {
     if token.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("token contains whitespace or control characters");
     }
-    if token.len() > 256 {
-        return Err("token exceeds 256 characters");
+    let length = token.chars().count();
+    if !(6..=256).contains(&length) {
+        return Err("token length must be between 6 and 256 characters");
     }
     if is_sha256_digest(token) {
-        return Err(
-            "token is 64 hex chars, which collides with the stored SHA-256 digest \
-             format and could never authenticate — generate a different random value",
-        );
+        return Err("token uses the reserved sha256: digest prefix");
     }
     Ok(())
 }
@@ -180,7 +176,7 @@ pub const DEFAULT_DEV_BOOTSTRAP: &[(&str, &str)] = &[
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct BootstrapTokenRow {
     pub owner: String,
-    /// SHA-256 hex 摘要（V008 起；历史明文行由 V008 迁移转换，迁移前的
+    /// 带 `sha256:` 版本标识的 SHA-256 摘要（V008 起；历史明文行由 V008 迁移转换，迁移前的
     /// 旧行靠认证路径的明文兜底读保持可用）。
     pub token_hash: String,
     pub status: String,
@@ -193,7 +189,7 @@ pub struct BootstrapTokenRow {
 /// 根据明文 token 查出 owner（用于 service_jwt handler 校验）。
 ///
 /// 查询条件：
-///   1. token_hash 精确匹配（V008 起列值 = SHA-256(明文)，先按摘要查）；
+///   1. token_hash 精确匹配（V008 起列值 = `sha256:` + SHA-256(明文)，先按摘要查）；
 ///   2. status = 'active'；
 ///   3. expires_at IS NULL 或 expires_at > NOW()。
 ///
@@ -879,22 +875,22 @@ mod tests {
     #[test]
     fn parse_seed_file_accepts_valid_services() {
         let text = r#"{"services":[
-            {"owner":"iam-service","token":"tok-a"},
-            {"owner":"ai-pm","token":"tok-b"}
+            {"owner":"iam-service","token":"token-a"},
+            {"owner":"ai-pm","token":"token-b"}
         ]}"#;
         let pairs = parse_seed_file(text).expect("valid file");
         assert_eq!(pairs.len(), 2);
         assert_eq!(pairs[0].0.as_ref(), "iam-service");
-        assert_eq!(pairs[0].1.as_ref(), "tok-a");
+        assert_eq!(pairs[0].1.as_ref(), "token-a");
         assert_eq!(pairs[1].0.as_ref(), "ai-pm");
     }
 
     #[test]
     fn parse_seed_file_trims_whitespace() {
-        let text = r#"{"services":[{"owner":"  ai-pm  ","token":"  tok  "}]}"#;
+        let text = r#"{"services":[{"owner":"  ai-pm  ","token":"  token6  "}]}"#;
         let pairs = parse_seed_file(text).expect("valid file");
         assert_eq!(pairs[0].0.as_ref(), "ai-pm");
-        assert_eq!(pairs[0].1.as_ref(), "tok");
+        assert_eq!(pairs[0].1.as_ref(), "token6");
     }
 
     #[test]
@@ -912,8 +908,8 @@ mod tests {
     #[test]
     fn parse_seed_file_rejects_duplicate_owner() {
         let text = r#"{"services":[
-            {"owner":"ai-pm","token":"tok-a"},
-            {"owner":"ai-pm","token":"tok-b"}
+            {"owner":"ai-pm","token":"token-a"},
+            {"owner":"ai-pm","token":"token-b"}
         ]}"#;
         let err = parse_seed_file(text).expect_err("must reject");
         assert!(err.contains("duplicate owner"), "err: {err}");
@@ -921,7 +917,7 @@ mod tests {
 
     #[test]
     fn parse_seed_file_rejects_bad_owner_charset_and_empty_token() {
-        let bad_owner = r#"{"services":[{"owner":"bad owner!","token":"tok"}]}"#;
+        let bad_owner = r#"{"services":[{"owner":"bad owner!","token":"token6"}]}"#;
         let err = parse_seed_file(bad_owner).expect_err("must reject");
         assert!(err.contains("is invalid"), "err: {err}");
 
@@ -956,9 +952,9 @@ mod tests {
     #[test]
     fn parse_seed_file_accepts_distinct_tokens_for_every_owner() {
         let text = r#"{"services":[
-            {"owner":"ai-pm","token":"tok-a"},
-            {"owner":"artifact-service","token":"tok-b"},
-            {"owner":"notification-service","token":"tok-c"}
+            {"owner":"ai-pm","token":"token-a"},
+            {"owner":"artifact-service","token":"token-b"},
+            {"owner":"notification-service","token":"token-c"}
         ]}"#;
         let pairs = parse_seed_file(text).expect("distinct tokens are valid");
         assert_eq!(pairs.len(), 3);
@@ -1008,13 +1004,25 @@ mod tests {
     }
 
     #[test]
-    fn parse_seed_file_rejects_64hex_and_whitespace_tokens() {
-        // 64 位纯 hex = 与存储摘要格式冲突（is_sha256_digest 判别），存进去
-        // 就永远无法认证 → fail-closed 拒绝。
+    fn parse_seed_file_accepts_64hex_and_rejects_whitespace_or_short_tokens() {
+        // 明文即使恰好是 64 位 hex，也不会与 sha256:<hex> 摘要格式冲突。
         let hex_token = "a".repeat(64);
         let text = format!(r#"{{"services":[{{"owner":"ai-pm","token":"{hex_token}"}}]}}"#);
-        let err = parse_seed_file(&text).expect_err("64-hex token must be rejected");
-        assert!(err.contains("invalid token"), "err: {err}");
+        assert!(parse_seed_file(&text).is_ok(), "64-hex plaintext is valid");
+
+        let reserved = format!(
+            r#"{{"services":[{{"owner":"ai-pm","token":"sha256:{}"}}]}}"#,
+            "a".repeat(64)
+        );
+        let err = parse_seed_file(&reserved).expect_err("digest namespace is reserved");
+        assert!(err.contains("reserved sha256"), "err: {err}");
+
+        let six = r#"{"services":[{"owner":"ai-pm","token":"123456"}]}"#;
+        assert!(parse_seed_file(six).is_ok(), "six-character token is valid");
+
+        let short = r#"{"services":[{"owner":"ai-pm","token":"12345"}]}"#;
+        let err = parse_seed_file(short).expect_err("five-character token must be rejected");
+        assert!(err.contains("6 and 256"), "err: {err}");
 
         // 含空白字符的 token → 拒绝。
         let spaced = r#"{"services":[{"owner":"ai-pm","token":"bad token with spaces"}]}"#;
@@ -1084,7 +1092,7 @@ mod tests {
     #[test]
     fn create_seed_file_exclusive_creates_with_content() {
         let path = temp_seed_path("fresh");
-        let text = r#"{"services":[{"owner":"ai-pm","token":"tok"}]}"#;
+        let text = r#"{"services":[{"owner":"ai-pm","token":"token6"}]}"#;
         assert!(create_seed_file_exclusive(&path, text).expect("create fresh"));
         assert_eq!(std::fs::read_to_string(&path).expect("read back"), text);
         let _ = std::fs::remove_file(&path);
@@ -1158,26 +1166,22 @@ mod tests {
         // 已知向量 sha256("abc") =
         assert_eq!(
             digest_token("abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        // 确定性
-        assert_eq!(digest_token("tok-a"), digest_token("tok-a"));
-        // 64 hex 字符
-        let d = digest_token("tok-a");
-        assert_eq!(d.len(), 64);
-        assert!(d.chars().all(|c| c.is_ascii_hexdigit()));
-        // 摘要永不等于明文
+        assert_eq!(digest_token("token-a"), digest_token("token-a"));
+        let d = digest_token("token-a");
+        assert_eq!(d.len(), 71);
+        assert!(is_sha256_digest(&d));
         assert_ne!(digest_token("dev-bt-iam-service"), "dev-bt-iam-service");
     }
 
     #[test]
-    fn is_sha256_digest_discriminates_plaintext() {
+    fn is_sha256_digest_discriminates_versioned_digest_from_plaintext() {
         assert!(is_sha256_digest(&digest_token("whatever")));
-        assert!(!is_sha256_digest("dev-bt-iam-service")); // 40 位明文 token
-        assert!(!is_sha256_digest("")); // 空
-        assert!(!is_sha256_digest(&"a".repeat(63))); // 63 位
-        assert!(!is_sha256_digest(&"g".repeat(64))); // 非 hex 字符
-        assert!(!is_sha256_digest(&"a".repeat(65))); // 65 位
+        assert!(!is_sha256_digest("dev-bt-iam-service"));
+        assert!(!is_sha256_digest(""));
+        assert!(!is_sha256_digest(&"a".repeat(64))); // valid 64-hex plaintext
+        assert!(!is_sha256_digest("sha256:not-a-digest"));
     }
 
     fn lookup<'a>(
@@ -1209,7 +1213,7 @@ mod tests {
 
     #[test]
     fn seed_policy_legacy_csv_without_file_refuses_with_migration_hint() {
-        let cfg = SeedConfig::from_lookup(lookup(&[(LEGACY_TOKENS_ENV, "tok-a,tok-b")]));
+        let cfg = SeedConfig::from_lookup(lookup(&[(LEGACY_TOKENS_ENV, "token-a,token-b")]));
         let err = resolve_seed_source(&cfg).expect_err("must refuse startup");
         assert!(err.contains(LEGACY_TOKENS_ENV), "err: {err}");
         assert!(err.contains(BOOTSTRAP_FILE_ENV), "err must guide migration");
@@ -1220,11 +1224,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bt-seed-pol-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let path = dir.join("csv-with-file.json");
-        std::fs::write(&path, r#"{"services":[{"owner":"ai-pm","token":"tok"}]}"#)
+        std::fs::write(&path, r#"{"services":[{"owner":"ai-pm","token":"token6"}]}"#)
             .expect("write seed");
         let path_str = path.to_string_lossy().to_string();
         let cfg = SeedConfig::from_lookup(lookup(&[
-            (LEGACY_TOKENS_ENV, "tok-a"),
+            (LEGACY_TOKENS_ENV, "token-a"),
             (LEGACY_OWNERS_ENV, "old-owner"),
             (BOOTSTRAP_FILE_ENV, &path_str),
         ]));
@@ -1241,7 +1245,7 @@ mod tests {
         let path = dir.join("file-only.json");
         std::fs::write(
             &path,
-            r#"{"services":[{"owner":"artifact-service","token":"tok"}]}"#,
+            r#"{"services":[{"owner":"artifact-service","token":"token6"}]}"#,
         )
         .expect("write seed");
         let path_str = path.to_string_lossy().to_string();
