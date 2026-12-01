@@ -59,17 +59,15 @@ async fn all_rows_sorted(pool: &token_service::db::DbPool) -> Vec<(String, Strin
     .expect("fetch all rows")
 }
 
-/// 有界断言：任务在 `ms` 毫秒内**不得**完成（行锁保证的阻塞——不是时序
-/// 竞态：锁由测试事务持有直到测试主动提交，若任务完成即为锁语义缺失）。
 /// 直接观测 InnoDB 当前事务锁等待；不把任务尚未完成误当成数据库锁等待。
-async fn wait_for_db_lock_wait(
+async fn wait_for_db_lock_wait<T>(
     pool: &token_service::db::DbPool,
-    handle: &tokio::task::JoinHandle<impl Sized>,
+    handle: &tokio::task::JoinHandle<T>,
 ) {
     let mysql = pool.as_mysql().expect("MySQL pool");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        let waiting: i64 = sqlx::query_scalar(
+        let waiting: u64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT' AND trx_query LIKE '%token_bootstrap_tokens%'"
         ).fetch_one(mysql).await.expect("observe InnoDB lock wait");
         if waiting > 0 { return; }
