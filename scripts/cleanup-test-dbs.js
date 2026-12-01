@@ -102,7 +102,7 @@ function pgDrop(names) {
   const report = {};
 
   if (await portOpen(MYSQL_PORT)) {
-    const dbs = mysqlDbs();
+    const dbs = await mysqlDbs();
     const targets = [];
     for (const n of dbs) {
       const pid = embeddedPid(n);
@@ -111,7 +111,7 @@ function pgDrop(names) {
     }
     stale += targets.length;
     report.mysql = { residual: dbs.length, targets: targets.length };
-    if (APPLY && targets.length) mysqlDrop(targets);
+    if (APPLY && targets.length) await mysqlDrop(targets);
   } else {
     report.mysql = 'unreachable';
   }
