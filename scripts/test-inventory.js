@@ -30,6 +30,56 @@ function walk(dir, visit) {
 }
 
 function parseRustList(output) {
+  const tests = [];
+  const ignored = [];
+  const benchmarks = [];
+  for (const raw of output.split(/\\r?\\n/)) {
+    const line = raw.trim();
+    const item = line.match(/^(.+): (test|benchmark)$/);
+    if (item) (item[2] === 'test' ? tests : benchmarks).push(item[1]);
+    const ignoredItem = line.match(/^(.+): test \\(ignored\\)$/);
+    if (ignoredItem) ignored.push(ignoredItem[1]);
+  }
+  return {
+    test_case_count: tests.length,
+    ignored_test_count: ignored.length,
+    benchmark_count: benchmarks.length,
+    test_names: tests,
+    ignored_test_names: ignored,
+    benchmark_names: benchmarks,
+  };
+}!/usr/bin/env node
+'use strict';
+
+// WP-0: enumerate Cargo test targets and test names without running test bodies.
+// Non-Rust frameworks are reported as source-file counts only, never test counts.
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const root = path.resolve(__dirname, '..');
+const outputDir = path.join(root, 'artifacts', 'test-inventory');
+const excluded = new Set(['.git', 'target', 'node_modules', 'dist', 'build', 'vendor', 'coverage', '.cache']);
+
+function run(command, args, env) {
+  const start = process.hrtime.bigint();
+  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', env, shell: process.platform === 'win32', maxBuffer: 128 * 1024 * 1024 });
+  const elapsedMs = Math.round(Number(process.hrtime.bigint() - start) / 1e6);
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(command + ' ' + args.join(' ') + ' failed (' + result.status + '):\n' + (result.stderr || ''));
+  return { stdout: result.stdout || '', elapsedMs };
+}
+
+function walk(dir, visit) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && excluded.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, visit);
+    else if (entry.isFile()) visit(full);
+  }
+}
+
+function parseRustList(output) {
   const executables = [];
   let current = null;
   for (const raw of output.split(/\r?\n/)) {
@@ -76,7 +126,7 @@ function main() {
   for (let i = 1; i <= 3; i++) {
     const listing = run('cargo', ['test', '--workspace', '--', '--list'], env);
     repetitions.push({ run: i, elapsed_ms: listing.elapsedMs, purpose: i === 1 ? 'initial build plus discovery' : 'warm-cache discovery' });
-    if (i === 3) discovered = parseRustList(listing.stdout);
+    if (i === 3) discovered = parseRustList(listing.stdout + '\\n' + listing.stderr);
   }
 
   const jsFiles = [], javaFiles = [], e2eFiles = [];
