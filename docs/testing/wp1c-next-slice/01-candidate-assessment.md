@@ -1,9 +1,11 @@
 # WP-1C-03 Stage A — Store 候选评估
 
-**状态：READY FOR INDEPENDENT REVIEW**  
-**评估基线：** bd5722f8ea0b9c0132f376bd15af72ba0802487f  
-**WP-0 盘点基线：** 10800bcc（test/wp0-test-inventory-baseline）  
-**范围：** 只读评估；未修改生产代码、测试代码、Cargo 配置或 CI。
+**状态：READY FOR INDEPENDENT REVIEW（WP-1C-03-STAGE-A-FIX1 修订）**
+**评估基线（交付分支）：** bd5722f8ea0b9c0132f376bd15af72ba0802487f（2026-12-02 核验为 github/main HEAD）
+**WP-0 原始基线：** 10800bcc9f0f69873ce811df8773369c6e86e2b9（test/wp0-test-inventory-baseline）
+**WP-0 权威证据基线（R1）：** 984be8f5c3dd5d4cda3c2c3cf5c3057fc4e8f146（同上分支，PR #49 合并提交，未合并到 main）
+**WP-0 被测代码 commit：** 8381301bf336fa15026863416068c52aa19fc703（现 main 的祖先）
+**范围：** 仅修订评估与架构文档；未修改生产代码、测试代码、Cargo 配置或 CI。
 
 ## 1. 结论
 
@@ -20,26 +22,57 @@
 
 **不推荐 Candidate A 作为本轮下一纵切**，不是因为它不值得抽象，而是并发与双方言语义复杂度明显高于本轮收益。
 
-## 2. 证据口径
+## 2. 证据链与统计口径（FIX1 重建）
 
-WP-0 分类按逐文件、逐用例静态分析；层级按被测目标判断。执行基线 Pass 1 / Pass 2 是实测 target 级墙钟，不是单个用例耗时。本报告不把推测的可节省时间写成实测值。
+### 2.1 权威来源与获取方式
 
-参考：
-- docs/testing/WP-0-TEST-CLASSIFICATION.md
-- docs/testing/WP-0-OPTIMIZATION-ANALYSIS.md
-- docs/testing/WP-1-IMPLEMENTATION-PLAN.md
-- docs/testing/artifacts/execution-baseline-notification_service.md
-- docs/testing/artifacts/execution-baseline-token_service.md
-- docs/testing/artifacts/classification-notes/iam-audit-file.md
+WP-0 文档与执行 artifact **不在**交付分支、不在基线 `bd5722f8`、也不在 `github/main`（2026-12-02 核验 main HEAD 同为 `bd5722f8`）。它们只存在于未合并分支 `test/wp0-test-inventory-baseline`，因此不得表述为“main 已有证据”。
+
+| 来源 | 仓库 / 分支 / commit | 关键路径 | 获取方式 |
+|---|---|---|---|
+| WP-0 原始盘点、分类、性能基线、优化分析、WP-1 计划 | `github.com/luqizheng/lmms.git` / `test/wp0-test-inventory-baseline` / `10800bcc9f0f69873ce811df8773369c6e86e2b9` | `docs/testing/WP-0-TEST-INVENTORY.md`、`WP-0-TEST-CLASSIFICATION.md`、`WP-0-PERFORMANCE-BASELINE.md`、`WP-0-OPTIMIZATION-ANALYSIS.md`、`WP-1-IMPLEMENTATION-PLAN.md` | `git fetch https://github.com/luqizheng/lmms.git test/wp0-test-inventory-baseline` 后 `git show 10800bcc:<path>` |
+| R1 独立复审更正（本次采用的权威口径） | 同上分支 / `984be8f5c3dd5d4cda3c2c3cf5c3057fc4e8f146` | `docs/testing/WP-0-R1-INDEPENDENT-REVIEW-CORRECTIONS.md` | `git show 984be8f5:docs/testing/WP-0-R1-INDEPENDENT-REVIEW-CORRECTIONS.md` |
+| 逐 target 原始执行 artifact | 同上分支 / `10800bcc` 与 `984be8f5` 中内容一致 | `docs/testing/artifacts/execution-baseline-{token_service,notification_service,iam_service}.{md,json}`、`execution-baseline-ALL.{json,csv}`（399 条）、`layer-aggregate.json`、`machine-env.json` | `git show 984be8f5:<path>`；blob 校验：`token_service.md=7dcd9970…`、`notification_service.md=1a367e7c…`、`layer-aggregate.json=7257b9dd…` |
+| 逐文件分类原始报告 | 同上分支 / R1 | `docs/testing/artifacts/classification-notes/{token-api-gateway,iam-audit-file,ntf-prue-sdk-nonrust}.md` | `git show 984be8f5:<path>` |
+| 被测代码 | `github.com/luqizheng/lmms.git` / `main` / `8381301bf336fa15026863416068c52aa19fc703` | 仓库源码与 `services/token-service/tests/*` | `git show 8381301b:<path>`；`git merge-base --is-ancestor 8381301b bd5722f8` 为 true |
+
+### 2.2 R1 基准 `984be8f5` 核验结果
+
+- `984be8f5c3dd5d4cda3c2c3cf5c3057fc4e8f146` 是 merge commit：`Merge pull request #49 from luqizheng/review/wp0-inventory-corrections-r1`，父提交为 `10800bcc…`（原始盘点）与 `7abe25d7…`（R1 更正系列末提交）。
+- R1 只校准统计与方案文档：`10800bcc..984be8f5` 的 artifact 差异仅为 `classification-notes/ntf-prue-sdk-nonrust.md` 两行；`execution-baseline-token_service.md`、`execution-baseline-notification_service.md`、`layer-aggregate.json` 的 blob ID 在两 commit 中一致。因此候选 target 时间可直接回溯到原始 artifact，未被 R1 改写。
+- 原始执行条件（`artifacts/machine-env.json`）：被测代码 `8381301b`、Windows 11 / Ryzen 9 9950X / 31.1 GB / rustc+cargo 1.100.0、`CARGO_BUILD_JOBS=4`、共享 MySQL `127.0.0.1:33306` / Redis `36379` / PG `5434`；每 target 串行两遍 pass1（进程冷）/ pass2（热）。
+- 本次回查：`git grep -E '^#\[(tokio::)?test' 984be8f5 -- <file>` 得到 OAuth Client 13、Membership 8、`internal_users` 6、`internal_membership` 7、`permission_create` 1、`tenant_register` 5、Service JWT Grant 21、Atomicity 16（8 MySQL + 8 PG），与 R1 分类文档一致。
+
+### 2.3 R1 与原 WP-0 口径差异及采用 R1 的理由
+
+| 项 | `10800bcc` 原口径 | R1 口径 `984be8f5` | 采用 R1 的理由 |
+|---|---|---|---|
+| 可 Mock 候选 | 约 114 例 | 88 例（第一批 37 + 第二批 51，逐文件映射） | 114 缺 26 例的文件/函数级映射，不可作为验收数 |
+| L1 | 88 targets / 532 用例 | 95 targets / 573 通过 + 2 忽略 | 以 `layer-aggregate.json` 为准 |
+| L4 默认臂 | 560.7 s / 44% | 543.343 s / 42.5% | 以原始聚合重新计算（543.343 / 1278.638） |
+| InMemory 可见性 | 库 crate `#[cfg(test)]` 可供 integration tests 导入 | 独立 test-support crate 或显式 `test-kit` feature | 库 crate 的 `cfg(test)` 不传递到独立 integration test |
+| MySQL 复用 | 默认共享库 + TRUNCATE | 默认禁用，须先完成隔离/恢复专项证明 | 低并发不等于可牺牲用例间隔离 |
+| Java / JS / E2E | 声明数与执行数混用 | 分开记录（Java 本轮执行 30；JS 227 可执行 + 7 不可执行；E2E ≈245 未执行） | 避免把静态声明当实测通过 |
+
+候选级用例数、层级与 target 墙钟未被 R1 改写；本次已逐项回查原始 artifact 与测试函数计数后统一升级到 R1 口径。
+
+### 2.4 统一比较规则
+
+- **测试数量**：静态测试函数数（`#[test]` / `#[tokio::test]`），不把 PG 臂与默认臂相加。
+- **测试层级**：WP-0 每个 target 唯一主层级（L1–L4），不以是否使用 SQLite/Mock 单独判定。
+- **target 墙钟**：原始 artifact 的 Pass 1 / Pass 2 毫秒值，含编译加载、建库迁移、固定 sleep 等 target 级成本，不等于单用例成本。
+- **可节省时间**：只有实施后同机、同 commit、同 features、同串行参数复测的差值才可声明；当前均为“暂不承诺/预估”。
 
 ## 3. 候选比较
 
-| 候选 | 当前测试证据 | 主要边界 | InMemory 可行性 | 主要风险 | 结论 |
+| 候选 | 测试数量与层级（R1 口径） | target 墙钟 Pass 1 / Pass 2（实测） | 证据来源 | 主要边界 / 风险 | 结论 |
 |---|---|---|---|---|---|
-| A. Notification Membership Projection | L3，8 用例；Pass 1 14,843 ms，Pass 2 7,065 ms | 用户角色/部门投影事件更新、查询、bootstrap 替换 | 中 | 行锁、事件时间、全局 user_id 主键、JSON 数组方言差异、替换事务 | 暂缓 |
-| B. IAM 低事务复杂度逻辑 | internal users 6 + membership bootstrap 7（L4）；permission create 1（L3）；tenant register 5（L4） | HTTP/JWT + SQL 查询，或多表注册事务 + outbox | 中低 | 边界不集中；认证/HTTP/SQL 混合；注册事务不可内存替代 | 不选 |
-| C. Token OAuth Client | L3，13 用例；其中 11 个 DB 驱动、2 个纯函数；Pass 1 9,879 ms，Pass 2 8,850 ms | 单表 CRUD、分页过滤、secret hash 更新、默认数据 seed | 高，需明确 LIKE 方言边界 | JSON/JSONB、LIKE wildcard/collation、更新时间 | **推荐** |
-| D. Token Service JWT Grant | 主测试 21 用例（L4）；Atomicity 文件 8 个 MySQL + 8 个 PG 入口 | 授权判定、系统 grant bootstrap、审计、事务与并发 | 低到中 | 唯一约束、FOR UPDATE、审计同事务、并发竞争 | 暂缓 |
+| A. Notification Membership Projection | 8 用例，L3（`membership_projection_test`） | 14,843 / 7,065 ms | `execution-baseline-notification_service.md`；`classification-notes/ntf-prue-sdk-nonrust.md` | 行锁、事件时间、全局 user_id 主键、JSON 数组方言差异、替换事务 | 暂缓 |
+| B. IAM 低事务复杂度逻辑 | `internal_users` 6 + `internal_membership` 7 + `tenant_register` 5（L4），`permission_create` 1（L3），共 19 | 单 target 见 IAM artifact；WP-0 Top-15：28.3 s / 32.5 s / 22.3 s（分别为前三项 Pass 1） | `classification-notes/iam-audit-file.md`；`WP-0-PERFORMANCE-BASELINE.md` §3 | 边界不集中；认证/HTTP/SQL 混合；注册事务不可内存替代 | 不选 |
+| C. Token OAuth Client | 13 用例，L3（11 DB 驱动 + 2 纯函数） | 9,879 / 8,850 ms | `execution-baseline-token_service.md`；`classification-notes/token-api-gateway.md` | 单表 CRUD、分页过滤、secret hash 更新、默认数据 seed；JSON/JSONB、LIKE wildcard/collation、更新时间 | **推荐** |
+| D. Token Service JWT Grant | `service_jwt_grant_test` 21（L4）；Atomicity 8 MySQL + 8 PG（默认臂只跑 8 MySQL） | 20,724 / 15,109 ms；Atomicity 9,026 / 5,334 ms | `execution-baseline-token_service.md`；`classification-notes/token-api-gateway.md` | 授权判定、系统 grant bootstrap、审计、事务与并发；唯一约束、FOR UPDATE、审计同事务、并发竞争 | 暂缓 |
+
+> 比较口径说明：A/C 是单个 target 的两遍墙钟；B/D 由多个 target 组成，PG 臂默认臂分列，不做跨臂相加。以上墙钟均**不是**“可节省时间”；实际收益须实施后同环境复测。
 
 ### 3.1 Candidate A — Membership Projection
 
@@ -116,8 +149,8 @@ WP-0 target 级实测：Pass 1 9,879 ms，Pass 2 8,850 ms。该时间包括 targ
 
 | 项目 | 数值 | 口径 |
 |---|---:|---|
-| OAuth Client target Pass 1 | 9,879 ms | WP-0 实测 |
-| OAuth Client target Pass 2 | 8,850 ms | WP-0 实测 |
+| OAuth Client target Pass 1 | 9,879 ms | WP-0 R1 artifact 实测（原始 artifact 未变） |
+| OAuth Client target Pass 2 | 8,850 ms | WP-0 R1 artifact 实测（原始 artifact 未变） |
 | OAuth Client DB 驱动测试 | 11 | 静态逐用例计数 |
 | OAuth Client 纯逻辑测试 | 2 | 静态逐用例计数 |
 | 可转为 L2 的候选行为场景 | 约 9–11 项 | 规划估算，最终以 Contract 拆分为准 |
