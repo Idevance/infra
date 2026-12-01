@@ -5,7 +5,7 @@
 
 ## 0. 总体思路
 
-以 **token-service 为样板服务**（最大 255 用例 + 最重的每用例迁移），完成一条"Store trait + InMemory 实现 + 业务测试 L2 化 + 共享库迁移治理"的完整纵切，验证手法后再横切 iam / notification / file。libs 侧与 CI 侧做低风险伴行改造。
+以 **token-service 为样板服务**（最大 255 用例 + 最重的每用例迁移），完成一条"Store trait + InMemory 实现 + 业务测试 L2 化"的完整纵切；数据库迁移治理作为独立、可延期实验，不与 Store 抽象绑定，验证手法后再横切 iam / notification / file。libs 侧与 CI 侧做低风险伴行改造。
 
 ## 1. 建议增加的接口清单（具体到 crate::模块）
 
@@ -13,11 +13,11 @@
 |---|---|---|---|---|
 | 1 | `trait TokenStore`（或按域拆 `OAuthClientStore`/`GrantStore`/`RevokeStore`/`AuthCodeStore`/`RefreshStore`） | `services/token-service/src/store/mod.rs`（新） | async trait；svc 函数改收 `&impl TokenStore` 或 `Arc<dyn TokenStore>` | `db.rs` 内 oauth_client/revoke/refresh/auth_code/service_jwt_grant 各 `svc_*` 的 SQL 段 |
 | 2 | `struct MySqlTokenStore(DbPool)` | `src/store/mysql_store.rs`（新） | 现有 SQL 原样迁入，行为零变化 | 同上 |
-| 3 | `struct InMemoryTokenStore` | `src/store/in_memory.rs`（新，`#[cfg(test)]` 或 test-kit feature 导出） | HashMap/BTreeMap + Mutex；TTL 用注入时钟（仿 `common_cache::NowMsFn`） | — |
+| 3 | `struct InMemoryTokenStore` | `src/store/in_memory.rs`（新；通过独立 test-support crate 或显式 `test-kit` feature 暴露给 integration tests，禁止仅依赖库 crate 的 `#[cfg(test)]`） | HashMap/BTreeMap + Mutex；TTL 用注入时钟（仿 `common_cache::NowMsFn`） | — |
 | 4 | `trait IamStore` | `services/iam-service/src/store/mod.rs`（新） | 同 1 | permission/tenant/role/internal membership 查询段 |
 | 5 | `trait NotificationStore` | `services/notification-service/src/store/mod.rs`（新） | 同 1；注意 `welcome_consumer` 的"同事务 outbox 入队"需把 `OutboxRepo::enqueue` 保留在调用侧组合 | announcement/membership 投影 SQL 段 |
 | 6 | `trait FileStore`（可选，P2） | `services/file-service/src/store/mod.rs` | file 的 query/isolation 断言与 SQL 过滤强耦合，收益低、后置 | query_files SQL 段 |
-| 7 | `struct SharedTemplatePool`（工具） | `libs/common-db/src/test_kit/`（扩展） | `create_from_template(url, template)`：PG 走 `CREATE DATABASE ... TEMPLATE`；MySQL 走预迁移模板库逐表克隆或共享库+清理 | 各 `tests/common/mod.rs` 的 `spawn_mysql/spawn_db_env` |
+| 7 | `struct SharedTemplatePool`（工具） | `libs/common-db/src/test_kit/`（扩展） | `create_from_template(url, template)`：首阶段仅评估 PG `CREATE DATABASE ... TEMPLATE`；MySQL 方案保持禁用，除非完成隔离/恢复专项验证 | 各 `tests/common/mod.rs` 的 `spawn_mysql/spawn_db_env` |
 
 ## 2. 建议增加的 In-memory 实现清单
 
@@ -85,7 +85,7 @@ cargo 语义不变（`tests/persistence/foo.rs` 仍是独立 target）。前置�
 | token 批 L2 化（37 例） | -2 min | token job -1.5 min |
 | iam+ntf 批 L2 化（~77 例） | -3 min | iam/rest job -2 min |
 | PG TEMPLATE 建库 | PG 臂 -2.5 min | t3-pg -2 min |
-| MySQL 共享库+清理（L4 大头） | -6~10 min | t4 -4~6 min |
+| MySQL 共享库+清理（未经验证，暂不计入收益目标） | 不计 | 不计 |
 | common-event 容器 OnceCell | （CI 内）-1.5 min | t3-mysql -1.5 min |
 | sleep→注入时钟 | -10 s | 微 |
 | 合计 | 1 278.6s → **≈600-750s** | 关键路径 3m20s → **≈2m**〔估〕 |
@@ -96,7 +96,7 @@ cargo 语义不变（`tests/persistence/foo.rs` 仍是独立 target）。前置�
 |---|---|
 | Store trait 抽取改变 SQL 行为 | SQL 原样迁移不重写；抽取后**先跑原 L3/L4 全绿**作为锚点；抽样突变验证（改一行为→必红，本仓已有成熟手法） |
 | InMemory 与 DB 语义漂移（TTL/唯一约束/RETURNING） | 每个 L2 用例在两侧同语义断言；错误码一一映射；首月 L2 与 L3 双跑（CI 两侧都跑） |
-| 共享库清理不彻底导致用例间污染 | 逐 target 白名单准入（§4 豁免单）；准入前连跑 20 遍稳定性验证 |
+| 共享库清理不彻底导致用例间污染 | 默认禁止跨用例共享可变 MySQL schema。任何共享方案必须先提供 target 级数据依赖清单、并发模型、事务/外键/触发器/唯一约束/全局状态分析、失败清理与崩溃恢复证明；在独立 PR 中做实验，隔离验证至少 20 次串行 + 20 次并行重复，且故障注入后无残留。未通过不得启用 |
 | PG TEMPLATE 与生产建库路径漂移 | TEMPLATE 仅测试路径使用（test_kit）；生产 `ensure_schema` 路径不动 |
 | include_str/路径断裂（目录调整） | 目录调整放 P2 且单 PR；`cargo test --workspace` 全量门禁 |
 | CI 缓存逐出（10GB 上限） | 显式 key；PG/默认臂分 key |
@@ -109,7 +109,7 @@ cargo 语义不变（`tests/persistence/foo.rs` 仍是独立 target）。前置�
 | **WP-1b 低风险伴行**（半天） | common-event 4 文件容器 OnceCell 化；SqliteFixture 迁移文本缓存；token seed_config/digest 免落盘 3 例 | 无 | 小 |
 | **WP-1c token 样板纵切**（2-3 天） | TokenStore trait + MySql 迁移（SQL 原样）+ InMemory + 第一批 3 文件 L2 化 → 复测 → 扩 oauth_client/grant | WP-1a | 中 |
 | **WP-1d 横切 iam/ntf**（3-4 天） | IamStore/NotificationStore + 第二批清单 | WP-1c 手法确认 | 中 |
-| **WP-1e 迁移治理**（2 天） | PG TEMPLATE + MySQL 共享库白名单准入（豁免单见 §4） | WP-1c/d（L2 已减负后再治理，风险面更小） | 中 |
+| **WP-1e 迁移治理**（2 天） | PG TEMPLATE 独立实验；MySQL 数据复用方案不在本阶段承诺范围 | WP-1c/d（L2 已减负后再治理，风险面更小） | 中 |
 | **WP-1f CI 分层矩阵**（1 天） | §7 矩阵落地 + cache key 显式化 | WP-1c/d（L2 白名单就绪） | 小 |
 | **WP-1g（可选）** | file Store、目录结构调整、api-gateway 真实装配改造 | 上全部 | 小 |
 
