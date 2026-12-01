@@ -28,7 +28,7 @@
 | `InMemoryNotificationStore` | NotificationStore | deliveries/outbox 行为内存表；幂等键 Set | ntf publish/recipient/membership/tenant_security/welcome |
 | （已有）`MemoryCache`/`MockTransport`/wiremock/RESP2 FakeRedis | — | 保持，作为接口风格参照 | — |
 
-## 3. 需要 Mock 化的业务测试清单（测试文件级，共 ≈114 用例）
+## 3. 需要 Mock 化的业务测试清单（测试文件级，当前已映射 88 用例；不得沿用 114 作为确认数量）
 
 **第一批（token-service 样板纵切）**：
 - `tests/revoke_test.rs`（4）`tests/refresh_marker_test.rs`（3）`tests/auth_code_test.rs`（5）
@@ -39,6 +39,8 @@
 - iam `tests/permission_create_test.rs`（1）`tests/tenant_register_test.rs`（5）
 - iam `tests/internal_users_test.rs`（6）`tests/internal_membership_test.rs`（7）的 seed/投影断言子集（HTTP 路径保留 L4）
 - ntf `tests/announcement_publish_test.rs`（7）`announcement_recipient_test.rs`（5）`membership_projection_test.rs`（8）`announcement_tenant_security_test.rs`（9）`welcome_consumer_test.rs`（3）
+
+**候选数量核算**：第一批 token = 4+3+5+13+12 = 37；第二批 iam/notification = 1+5+6+7+7+5+8+9+3 = 51；合计 88。WP-0 优化分析原称 114，尚有 26 例没有文件/测试函数级映射；在补齐之前不得把 114 用于覆盖率或收益验收。
 
 **改造形态（关键约束）**：原文件**不删不改断言**——L2 版本为新增文件（如 `revoke_inmemory_test.rs`）或同文件内 `cfg` 分池；原 DB 版本在 WP-1 治理迁移后降频（CI 分层矩阵中仍全量跑）。若 trait 语义与 DB 有偏差，**以 DB 版失败为准修 InMemory，绝不放宽 DB 断言**。
 
