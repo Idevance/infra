@@ -125,13 +125,14 @@ pub fn is_placeholder_token(token: &str) -> bool {
 /// seed token 的格式要求（FIX2 P1-01；错误原因供上层拼 owner 前缀）。
 ///
 /// - 禁止空白 / 控制字符；
-/// - 长度 6..=256 字节；
+/// - 长度 6..=256 个字符；
 /// - 允许任意非空白字符串外观，包括 64 位 hex，因为摘要使用独立前缀。
 fn validate_seed_token_format(token: &str) -> Result<(), &'static str> {
     if token.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("token contains whitespace or control characters");
     }
-    if !(6..=256).contains(&token.len()) {
+    let length = token.chars().count();
+    if !(6..=256).contains(&length) {
         return Err("token length must be between 6 and 256 bytes");
     }
     Ok(())
@@ -172,7 +173,7 @@ pub const DEFAULT_DEV_BOOTSTRAP: &[(&str, &str)] = &[
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct BootstrapTokenRow {
     pub owner: String,
-    /// SHA-256 hex 摘要（V008 起；历史明文行由 V008 迁移转换，迁移前的
+    /// 带 `sha256:` 版本标识的 SHA-256 摘要（V008 起；历史明文行由 V008 迁移转换，迁移前的
     /// 旧行靠认证路径的明文兜底读保持可用）。
     pub token_hash: String,
     pub status: String,
@@ -950,7 +951,7 @@ mod tests {
         let text = r#"{"services":[
             {"owner":"ai-pm","token":"token-a"},
             {"owner":"artifact-service","token":"token-b"},
-            {"owner":"notification-service","token":"tok-c"}
+            {"owner":"notification-service","token":"token-c"}
         ]}"#;
         let pairs = parse_seed_file(text).expect("distinct tokens are valid");
         assert_eq!(pairs.len(), 3);
