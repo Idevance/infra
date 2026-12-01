@@ -1,5 +1,23 @@
 use crate::db::DbPool;
-use digua_common_db::{db_execute, db_fetch_optional};
+use crate::store::{SqlTokenStore, TokenStore, TokenStoreError};
+
+/// Save an authorization code via any `TokenStore` implementation (idempotent on duplicates).
+pub async fn save_with_store<S: TokenStore + ?Sized>(
+    store: &S,
+    code: &str,
+    user_id: &str,
+    ttl_sec: i64,
+) -> Result<(), TokenStoreError> {
+    store.save_auth_code(code, user_id, ttl_sec).await
+}
+
+/// Atomically consume an authorization code once via any `TokenStore` implementation.
+pub async fn consume_with_store<S: TokenStore + ?Sized>(
+    store: &S,
+    code: &str,
+) -> Result<Option<String>, TokenStoreError> {
+    store.consume_auth_code(code).await
+}
 
 /// 写入新授权码，TTL 单位秒。重复 code 视为已存在（幂等 no-op）。
 ///
@@ -13,20 +31,10 @@ pub async fn save(
     user_id: &str,
     ttl_sec: i64,
 ) -> Result<(), sqlx::Error> {
-    let expires_at = chrono::Utc::now() + chrono::Duration::seconds(ttl_sec);
-    let res = db_execute!(
-        pool,
-        "INSERT INTO token_auth_codes (code, user_id, expires_at) VALUES (?, ?, ?)",
-        code,
-        user_id,
-        expires_at
-    );
-    match res {
-        Ok(_) => Ok(()),
-        // 重复 PK 视为 idempotent no-op（MySQL 23000 / PG 23505）。
-        Err(ref e) if crate::db::is_duplicate_key(e) => Ok(()),
-        Err(e) => Err(e),
-    }
+    let store = SqlTokenStore::new(pool.clone());
+    save_with_store(&store, code, user_id, ttl_sec)
+        .await
+        .map_err(TokenStoreError::into_sqlx_error)
 }
 
 /// 原子两步 consume：
@@ -35,20 +43,8 @@ pub async fn save(
 ///
 /// 返回 Some(user_id) 当且仅当第一步成功。
 pub async fn consume(pool: &DbPool, code: &str) -> Result<Option<String>, sqlx::Error> {
-    let affected = db_execute!(
-        pool,
-        "UPDATE token_auth_codes SET consumed_at = NOW() \
-         WHERE code = ? AND consumed_at IS NULL AND expires_at > NOW()",
-        code
-    )?;
-    if affected == 0 {
-        return Ok(None);
-    }
-    let row: Option<(String,)> = db_fetch_optional!(
-        pool,
-        (String,),
-        "SELECT user_id FROM token_auth_codes WHERE code = ?",
-        code
-    )?;
-    Ok(row.map(|(u,)| u))
+    let store = SqlTokenStore::new(pool.clone());
+    consume_with_store(&store, code)
+        .await
+        .map_err(TokenStoreError::into_sqlx_error)
 }
