@@ -35,26 +35,47 @@ function walk(dir, visit) {
 }
 
 function parseRustList(output) {
-  const tests = [];
-  const ignored = [];
-  const benchmarks = [];
+  const executables = [];
+  let current = null;
   for (const raw of output.split(/\r?\n/)) {
     const line = raw.trim();
-    const ignoredItem = line.match(/^(.+): test \(ignored\)$/);
-    if (ignoredItem) {
-      ignored.push(ignoredItem[1]);
+    const running = line.match(/^Running (unittests|tests|doctests)\\s+(.+?)\\s+\\((.+)\\)$/i);
+    if (running) {
+      current = {
+        kind: running[1].toLowerCase() === 'unittests' ? 'unit'
+          : running[1].toLowerCase() === 'doctests' ? 'doc'
+          : 'integration',
+        target: running[2],
+        executable: running[3],
+        tests: [],
+        ignored: [],
+        benchmarks: [],
+      };
+      executables.push(current);
       continue;
     }
+    const docTests = line.match(/^Doc-tests (.+)$/);
+    if (docTests) {
+      current = { kind: 'doc', target: docTests[1], executable: null, tests: [], ignored: [], benchmarks: [] };
+      executables.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const ignoredItem = line.match(/^(.+): test \\(ignored\\)$/);
+    if (ignoredItem) { current.ignored.push(ignoredItem[1]); continue; }
     const item = line.match(/^(.+): (test|benchmark)$/);
-    if (item) (item[2] === 'test' ? tests : benchmarks).push(item[1]);
+    if (item) (item[2] === 'test' ? current.tests : current.benchmarks).push(item[1]);
   }
+  const count = kind => executables.filter(item => item.kind === kind)
+    .reduce((sum, item) => sum + item.tests.length, 0);
   return {
-    test_case_count: tests.length,
-    ignored_test_count: ignored.length,
-    benchmark_count: benchmarks.length,
-    test_names: tests,
-    ignored_test_names: ignored,
-    benchmark_names: benchmarks,
+    executables,
+    unit_test_count: count('unit'),
+    integration_test_count: count('integration'),
+    doc_test_count: count('doc'),
+    test_case_count: count('unit') + count('integration') + count('doc'),
+    ignored_test_count: executables.reduce((sum, item) => sum + item.ignored.length, 0),
+    benchmark_count: executables.reduce((sum, item) => sum + item.benchmarks.length, 0),
   };
 }
 
@@ -84,7 +105,9 @@ function main() {
   const repetitions = [];
   let discovered;
   for (let index = 1; index <= 3; index++) {
-    const listing = run('cargo', ['test', '--workspace', '--', '--list'], env);
+    const listing = process.platform === 'win32'
+      ? run('cargo', ['test', '--workspace', '--', '--list'], env)
+      : run('bash', ['-lc', 'cargo test --workspace -- --list 2>&1'], env);
     repetitions.push({
       run: index,
       elapsed_ms: listing.elapsedMs,
@@ -148,6 +171,9 @@ function main() {
     '- Generated: ' + result.generated_at,
     '- Cargo workspace packages: ' + result.cargo.workspace_members,
     '- Cargo test targets: ' + result.cargo.test_target_count,
+    '- Rust unit test cases: ' + discovered.unit_test_count,
+    '- Rust integration test cases: ' + discovered.integration_test_count,
+    '- Rust doc test cases: ' + discovered.doc_test_count,
     '- Rust discovered test cases: ' + discovered.test_case_count,
     '- Rust ignored tests: ' + discovered.ignored_test_count,
     '- JS/TS test source files: ' + jsFiles.length + ' (file count only)',
