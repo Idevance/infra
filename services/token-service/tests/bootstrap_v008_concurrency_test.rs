@@ -69,10 +69,10 @@ async fn wait_for_db_lock_wait<T>(
     let mysql = pool.as_mysql().expect("MySQL pool");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        let waiting: u64 = sqlx::query_scalar(
+        let waiting: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT' AND trx_query LIKE '%token_bootstrap_tokens%' AND trx_mysql_thread_id IN (SELECT ID FROM information_schema.processlist WHERE DB = DATABASE())"
         ).fetch_one(mysql).await.expect("observe InnoDB lock wait");
-        if waiting >= min_waiters {
+        if waiting >= min_waiters as i64 {
             return;
         }
         assert!(
