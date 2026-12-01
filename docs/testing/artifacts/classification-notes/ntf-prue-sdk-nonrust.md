@@ -62,7 +62,7 @@ src/ 内嵌：仅 iam-service-sdk/src/model.rs 3（L1）。无 doc-test 代码�
 - sdk TS SDK（10 文件，vitest，87：iam 55 + audit 9 + file 10 + notification 6 + prue 7）——全部 fakeFetch 注入，无真实网络
 - packages/contracts 无测试（仅 typecheck）
 
-### Java（JUnit 5，11 测试类，35 @Test）
+### Java（JUnit 5，11 测试类，35 个声明用例；本轮 sdk/java 执行 30，examples/java8-webapi 的 5 个未执行）
 - sdk/java 8 模块：common 4、digua-http-client 6、notification-sdk 11、token-client-sdk 5、token-user-sdk 1、user-client-sdk 1、user-user-sdk 2
 - examples/java8-webapi：3 类/5 @Test
 - 运行：mvn -B test -f sdk/java/pom.xml
