@@ -17,7 +17,7 @@
 use anyhow::{Context, Result};
 use digua_common_db::dialect::DialectKind;
 use digua_common_db::{
-    db_execute, db_fetch_all, db_tx_execute, db_tx_fetch_all, db_tx_fetch_optional, migration_state,
+    db_execute, db_fetch_all, db_tx_execute, db_tx_fetch_optional, migration_state,
 };
 
 /// 重导出基座层的方言无关连接池。
