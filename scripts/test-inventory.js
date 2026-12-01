@@ -39,7 +39,7 @@ function parseRustList(output) {
   let current = null;
   for (const raw of output.split(/\r?\n/)) {
     const line = raw.trim();
-    const running = line.match(/^Running (unittests|tests|doctests)\\s+(.+?)\\s+\\((.+)\\)$/i);
+    const running = line.match(/^Running (unittests|tests|doctests)\s+(.+?)\s+\((.+)\)$/i);
     if (running) {
       current = {
         kind: running[1].toLowerCase() === 'unittests' ? 'unit'
@@ -61,7 +61,7 @@ function parseRustList(output) {
       continue;
     }
     if (!current) continue;
-    const ignoredItem = line.match(/^(.+): test \\(ignored\\)$/);
+    const ignoredItem = line.match(/^(.+): test \(ignored\)$/);
     if (ignoredItem) { current.ignored.push(ignoredItem[1]); continue; }
     const item = line.match(/^(.+): (test|benchmark)$/);
     if (item) (item[2] === 'test' ? current.tests : current.benchmarks).push(item[1]);
