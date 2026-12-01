@@ -12,7 +12,7 @@
 | L1 Pure Unit | 纯函数/领域逻辑/校验，不碰 DB·网络·磁盘（lib/bin 内嵌并入此层） | 95 | 573 通过 + 2 忽略 | 452.3 s | 4 targets / 56 用例 |
 | L2 Mocked Logic | Mock/Fake/内存存储承载的业务逻辑 | 9 | 42 通过 | 22.1 s | — |
 | L3 Persistence | Repository/Store/SQL/事务/映射/Migration 本身 | 34 | 111 通过 + 4 失败† + 1 忽略 | 261.1 s | 15 targets / 98 用例 |
-| L4 Integration | 多模块/HTTP/消息/认证/外部服务 | 56 | 370 通过 + 10 失败† | 560.7 s | 6 targets / 60 用例 |
+| L4 Integration | 多模块/HTTP/消息/认证/外部服务 | 56 | 370 通过 + 10 失败† | 543.3 s | 6 targets / 60 用例 |
 | L5 E2E/System | 完整系统/跨服务/部署链路（cargo 侧） | 0 | 0 | — | — |
 | （体系外） | tests/e2e vitest+YAML | 1 runner | ≈245 用例 | 未执行（§5） | — |
 
@@ -20,7 +20,7 @@
 
 **核对**：L1 573 + L2 42 + L3 111 + L4 370 = 1096 通过（默认臂实测）。发现清单 1130 与执行口径的差异 = doc 10（未执行）+ 失败/忽略 17 + 若干零用例空 target（PG/feature 门控空壳与 dump bins 无用例可计）。
 
-## 2. L1 — Pure Unit（88 targets，532 用例）
+## 2. L1 — Pure Unit（95 targets，573 用例）
 
 构成：**全部 30 个 lib targets + 19 个 bin targets 内嵌测试**（内嵌测试整体 L1 为主），加 46 个纯逻辑集成测试 target（libs 27 + services 19）。
 
