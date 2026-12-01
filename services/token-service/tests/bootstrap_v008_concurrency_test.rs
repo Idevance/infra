@@ -70,9 +70,17 @@ async fn wait_for_db_lock_wait<T>(
         let waiting: u64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT' AND trx_query LIKE '%token_bootstrap_tokens%'"
         ).fetch_one(mysql).await.expect("observe InnoDB lock wait");
-        if waiting > 0 { return; }
-        assert!(!handle.is_finished(), "migration completed without entering the expected InnoDB lock wait");
-        assert!(std::time::Instant::now() < deadline, "timed out waiting for InnoDB to report the migration lock wait");
+        if waiting > 0 {
+            return;
+        }
+        assert!(
+            !handle.is_finished(),
+            "migration completed without entering the expected InnoDB lock wait"
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for InnoDB to report the migration lock wait"
+        );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
