@@ -117,13 +117,32 @@ grace `#old` 行处理（审查重点 2 的后半）：场景 B 显式构造 pre
 2. **共享库负载 flaky**：PG 全量首跑曾出现 bootstrap_token_admin_test 3 例失败（每轮失败用例不同），单独重跑 23/23 绿——共享实例高负载所致，与改动无关；最终串行单遍全量 exit 0（375 绿）。
 3. 0600 权限断言（unix-only）本机 Windows 不执行，由 CI Linux runner 执行（`test-services` / `test-logic` 阶段的 lib 测试）。
 
-## 9. CI workflow 与 job 结果
+## 9. CI workflow 与 job 结果（第一轮，代码终态）
 
-推送后在本节记录（见 §10 更新）：预期涉及 `dialect-matrix.yml`（test-sqlite / test-mysql / test-services / test-services-postgres:token）、`logic-tests.yml`（test-logic）、`core-crates.yml`、`openapi-generation-validation.yml`。
+分支推送后触发 5 个 workflow（分支 `fix/consumer-bootstrap-fix2` 不能直接触发
+`push: [main, develop]`；经 base=main 的 CI-only Draft **PR #40** 的
+`pull_request` 事件触发——Public Release 在 pull_request 事件下 `contents: read`
+且全部发布 job 限定 `push + v* tag`，PR 下全跳过，无发布动作）：
+
+| Workflow | Run ID | 结论 | 关键 job |
+| --- | --- | --- | --- |
+| Database Dialect Matrix | 46567884315 | ✅ success | test-sqlite / **test-mysql** / test-postgres / test-services / **test-services-postgres (token)** / (iam) / (rest) — 7 job 全绿；token 组执行了本任务新增的 MySQL + PG V008 并发测试 |
+| Logic Tests (no infra) | 46567883986 | ✅ success | test-logic |
+| Core Rust Crate Tests | 46567884102 | ✅ success | libs 全绿 |
+| OpenAPI Generation Validation | 46567884010 | ✅ success | 无漂移 |
+| Public Release (PR 模式) | 46567884147 | ✅ success | 发布 job 全部按设计跳过 |
+
+5/5 workflow success，无 skip 掩盖（job 级核对如上）。
 
 ## 10. CI SHA 与代码 tip 对照
 
-推送后在本节记录最终 HEAD SHA 与各 CI run 的 head SHA 对照。
+- 代码终态 tip：`6ff82b9f2741643dca91d6028d2fafd49a8fd026`（commit `cbb80f06`
+  P2-02 之后、本报告文档 commit 之前）。
+- 第一轮全部 5 个 CI run 的 `headSha` = `6ff82b9f2741643dca91d6028d2fafd49a8fd026`
+  = 代码 tip，**完全一致**（`gh run list` 核对）。
+- 本报告文档 commit 只追加 `.md` 文件，不触代码；推送触发的第二轮
+  synchronize run（同 5 workflows）结果见 **PR #40 checks**，其 `headSha`
+  即本 commit SHA，代码树与 `6ff82b9f` 仅差本报告文件。
 
 ## 11. 剩余风险
 
@@ -144,8 +163,17 @@ grace `#old` 行处理（审查重点 2 的后半）：场景 B 显式构造 pre
 2. `97956804` fix(token-service): V008 digest migration runs under row locks — race-free with rotate (P1-02)
 3. `3dfaa232` fix(token-service): seed file created exclusively with 0600, concurrent loser adopts winner (P2-01)
 4. `cbb80f06` fix(examples): unify bash/powershell precheck semantics, fail fast on seed placeholders and shared tokens (P2-02)
+5. （本 commit）docs(delivery): FIX2 报告（含 CI 证据）
 
-## 14. 提交前自查
+## 14. 交付物
+
+- Review 目标 PR（stacked）：**https://github.com/luqizheng/lmms/pull/39**（Draft，base = PR #38 分支，未合并）
+- CI 触发载体 PR：https://github.com/luqizheng/lmms/pull/40（Draft，base = main，**仅供触发 CI，请勿 review/merge**；分支含 #38 的提交，对 main 不可直接合并）
+- 最终代码 tip：`6ff82b9f2741643dca91d6028d2fafd49a8fd026`
+- 报告路径：`WP-LMMS-CONSUMER-BOOTSTRAP-FIX2-DELIVERY.md`（仓库根）
+- 尚未解决的问题：§11 剩余风险 4 项 + §12 范围外 3 项
+
+## 15. 提交前自查
 
 - [x] diff 逐文件复核（13 文件，1745+/55-）
 - [x] 无真实 seed / token 入库（示例与测试值全部为占位；`git grep` 复核）
