@@ -23,7 +23,7 @@
 
 ## Compatibility / rollout
 
-There is no historical production data to migrate from the previous raw 64-hex representation. Existing development databases containing raw 64-hex digests from an earlier unreleased build must be recreated or reset before testing this branch; they are not treated as already-migrated rows. Normal V008 migration ordering and the FIX4 requirement to stop and drain legacy plaintext writers remain in force.
+There is no historical production data to migrate from the previous raw 64-hex representation. Existing development databases containing raw 64-hex digests from an earlier unreleased build must be recreated or reset before testing this branch; they are not treated as already-migrated rows. Normal V008 migration ordering remains in force. Because this is the first production deployment, no legacy production writer exists and the FIX4 stop/drain condition is satisfied by construction; an explicit stop/drain step is only needed if deliberately running mixed-version development/test processes.
 
 ## Validation
 
