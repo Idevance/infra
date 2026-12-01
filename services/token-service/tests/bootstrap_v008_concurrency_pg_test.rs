@@ -116,15 +116,21 @@ async fn all_rows_sorted(pool: &token_service::db::DbPool) -> Vec<(String, Strin
     .expect("fetch all rows")
 }
 
-async fn assert_blocked<T>(handle: &tokio::task::JoinHandle<T>, ms: u64) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-    while std::time::Instant::now() < deadline {
-        assert!(
-            !handle.is_finished(),
-            "task finished while the row lock was still held — \
-             the production path did NOT block on the row lock"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+/// 直接观测 PostgreSQL pg_stat_activity.wait_event_type=Lock；不把任务未完成误当成锁等待。
+async fn wait_for_db_lock_wait(
+    pool: &token_service::db::DbPool,
+    handle: &tokio::task::JoinHandle<impl Sized>,
+) {
+    let pg = pool.as_postgres().expect("PostgreSQL pool");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND query LIKE '%token_bootstrap_tokens%')"
+        ).fetch_one(pg).await.expect("observe PostgreSQL lock wait");
+        if waiting { return; }
+        assert!(!handle.is_finished(), "migration completed without entering the expected PostgreSQL lock wait");
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for PostgreSQL to report the migration lock wait");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
 
@@ -160,7 +166,7 @@ async fn pg_v008_locked_read_sees_rotated_value_not_stale() {
                 .await
                 .expect("v008 rust step")
         });
-        assert_blocked(&mig, 1000).await;
+        wait_for_db_lock_wait(&pool, &mig).await;
 
         mig_tx.commit().await.expect("commit rotate simulation");
         mig.await.expect("migration completes after commit");
@@ -207,7 +213,7 @@ async fn pg_v008_conversion_actually_takes_row_locks() {
                 .await
                 .expect("convert under lock")
         });
-        assert_blocked(&mig, 1000).await;
+        wait_for_db_lock_wait(&pool, &mig).await;
 
         hold_tx.commit().await.expect("release lock");
         let converted = mig.await.expect("convert completes after commit");
@@ -290,7 +296,7 @@ async fn pg_v008_locks_parent_before_plaintext_grace_row() {
                 .await
                 .expect("V008 must wait for parent before touching #old")
         });
-        assert_blocked(&migration, 500).await;
+        wait_for_db_lock_wait(&pool, &migration).await;
 
         // rotate(grace>0) 的数据库效果：#old 接收旧主行摘要，主行换新摘要。
         db_tx_execute!(
