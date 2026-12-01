@@ -14,9 +14,9 @@
 | Rust integration test cases | 782 | `tests/*.rs` 集成二进制 |
 | Rust doc test cases | 10 | `Doc-tests` |
 | **Rust 发现总数** | **1130** | 338 + 782 + 10 |
-| Rust ignored | 0 | `#[ignore]` 2 例存在于 api-gateway rate_limit_test（--list 语义下计入 tests） |
-| JS/TS test files | 23 | **文件数，非用例数**；实测用例 227 可执行 + 7 不可执行（§5） |
-| Java test files | 11 | 实测 `@Test` 30（sdk/java）+ 5（examples/java8-webapi，本次未跑） |
+| Rust ignored（inventory parser） | 0 | `--list` 解析器未单独识别 ignored 标记；不得解释为仓库没有 ignored tests。执行基线记录 3 ignored（2 个 `#[ignore]` + 1 个需外部库的 notification 测试） |
+| JS/TS test files | 23 | **文件数，非用例数**；实测 227 可执行 + 7 因 fixture 缺失不可执行（§5），不可执行项不得计入通过数 |
+| Java test files | 11 | sdk/java 本轮执行 30；examples/java8-webapi 另有 5 个声明用例但本轮未执行；静态总量 35，不等于本轮执行量 |
 | E2E source files | 8 | 1 runner + 14 YAML suite；用例约 245（静态分析 YAML 条目口径） |
 | k6 load scripts | 9 | tests/load/，不在任何 CI |
 | Cargo bench / doctest 块 | 0 | 无 benches/、无 criterion；doctest 代码块全仓为 0 |
