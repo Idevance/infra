@@ -250,7 +250,7 @@ async fn v008_full_run_concurrent_with_rotate_keeps_both_credentials() {
 }
 
 
- // ── FIX4：真实 ops::rotate 与迁移的确定性交错 ────────────────────────────────
+// ── FIX4：真实 ops::rotate 与迁移的确定性交错 ────────────────────────────────
 
 #[tokio::test]
 async fn v008_parent_first_order_with_real_rotate_path() {
@@ -264,19 +264,28 @@ async fn v008_parent_first_order_with_real_rotate_path() {
         (String,),
         "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
         "real-rotate-svc"
-    ).expect("hold parent row");
+    )
+    .expect("hold parent row");
 
     let rotate_pool = pool.clone();
     let rotate = tokio::spawn(async move {
-        admin::ops::rotate(&rotate_pool, "real-rotate-svc", 3600, &service_actor(), "req-fix4-real-rotate")
-            .await.expect("real ops::rotate")
+        admin::ops::rotate(
+            &rotate_pool,
+            "real-rotate-svc",
+            3600,
+            &service_actor(),
+            "req-fix4-real-rotate",
+        )
+        .await
+        .expect("real ops::rotate")
     });
     wait_for_db_lock_wait(&pool, &rotate, 1).await;
 
     let migration_pool = pool.clone();
     let migration = tokio::spawn(async move {
         run_rust_step(&migration_pool, RustMigrationStep::V008BootstrapTokenDigest)
-            .await.expect("V008 migration")
+            .await
+            .expect("V008 migration")
     });
     wait_for_db_lock_wait(&pool, &migration, 2).await;
 
@@ -293,15 +302,23 @@ async fn v008_parent_first_order_with_real_rotate_path() {
         Some(bt::digest_token("current-token").as_str())
     );
     assert_eq!(
-        bt::find_active_owner_by_token(&pool, &rotated.token).await.expect("auth new").as_deref(),
+        bt::find_active_owner_by_token(&pool, &rotated.token)
+            .await
+            .expect("auth new")
+            .as_deref(),
         Some("real-rotate-svc")
     );
     assert_eq!(
-        bt::find_active_owner_by_token(&pool, "current-token").await.expect("auth grace").as_deref(),
+        bt::find_active_owner_by_token(&pool, "current-token")
+            .await
+            .expect("auth grace")
+            .as_deref(),
         Some("real-rotate-svc#old")
     );
     assert_eq!(
-        bt::find_active_owner_by_token(&pool, "stale-grace-token").await.expect("auth stale grace"),
+        bt::find_active_owner_by_token(&pool, "stale-grace-token")
+            .await
+            .expect("auth stale grace"),
         None
     );
 }
