@@ -133,7 +133,7 @@ fn validate_seed_token_format(token: &str) -> Result<(), &'static str> {
     }
     let length = token.chars().count();
     if !(6..=256).contains(&length) {
-        return Err("token length must be between 6 and 256 bytes");
+        return Err("token length must be between 6 and 256 characters");
     }
     Ok(())
 }
@@ -1011,7 +1011,7 @@ mod tests {
         assert!(parse_seed_file(six).is_ok(), "six-character token is valid");
 
         let short = r#"{"services":[{"owner":"ai-pm","token":"12345"}]}"#;
-        let err = parse_seed_file(short).expect_err("five-byte token must be rejected");
+        let err = parse_seed_file(short).expect_err("five-character token must be rejected");
         assert!(err.contains("6 and 256"), "err: {err}");
 
         // 含空白字符的 token → 拒绝。
