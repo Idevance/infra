@@ -1,3 +1,5 @@
+> **FIX5 supersedes the original digest-format and token-length assumptions below:** stored values now use `sha256:<64 hex>`; seed tokens accept 6..=256 characters, including 64-hex plaintext. See `WP-LMMS-CONSUMER-BOOTSTRAP-FIX5-DELIVERY.md`.
+
 # WP-LMMS-CONSUMER-BOOTSTRAP-FIX2 交付报告
 
 > 状态：**READY FOR INDEPENDENT REVIEW**（Draft PR，未合并）
