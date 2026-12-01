@@ -883,7 +883,7 @@ mod tests {
 
     #[test]
     fn parse_seed_file_trims_whitespace() {
-        let text = r#"{"services":[{"owner":"  ai-pm  ","token":"  tok  "}]}"#;
+        let text = r#"{"services":[{"owner":"  ai-pm  ","token":"  token6  "}]}"#;
         let pairs = parse_seed_file(text).expect("valid file");
         assert_eq!(pairs[0].0.as_ref(), "ai-pm");
         assert_eq!(pairs[0].1.as_ref(), "token6");
