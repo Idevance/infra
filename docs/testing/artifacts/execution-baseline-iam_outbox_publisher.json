@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T09:42:49.950Z",
+  "commit": null,
+  "machine": {
+    "os": "win32",
+    "arch": "x64",
+    "node": "v26.13.1",
+    "env_used": {
+      "TEST_MYSQL_HOST": "127.0.0.1",
+      "TEST_MYSQL_PORT": "33306",
+      "TEST_PG_URL": "postgres://***@127.0.0.1:5434/coder",
+      "REDIS_URL": "redis://127.0.0.1:36379",
+      "CARGO_BUILD_JOBS": "4",
+      "RUST_TEST_THREADS": "default",
+      "RUST_BACKTRACE": null
+    }
+  },
+  "passes": 2,
+  "serial": true,
+  "results": [
+    {
+      "pass": 1,
+      "pkg": "iam_outbox_publisher",
+      "target": "iam_outbox_publisher",
+      "flavor": "bin",
+      "cargo_args": "test -p iam_outbox_publisher --bin iam_outbox_publisher",
+      "elapsed_ms": 25359,
+      "exit_code": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    },
+    {
+      "pass": 2,
+      "pkg": "iam_outbox_publisher",
+      "target": "iam_outbox_publisher",
+      "flavor": "bin",
+      "cargo_args": "test -p iam_outbox_publisher --bin iam_outbox_publisher",
+      "elapsed_ms": 485,
+      "exit_code": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T09:39:45.812Z",
+  "commit": null,
+  "machine": {
+    "os": "win32",
+    "arch": "x64",
+    "node": "v26.13.1",
+    "env_used": {
+      "TEST_MYSQL_HOST": "127.0.0.1",
+      "TEST_MYSQL_PORT": "33306",
+      "TEST_PG_URL": "postgres://***@127.0.0.1:5434/coder",
+      "REDIS_URL": "redis://127.0.0.1:36379",
+      "CARGO_BUILD_JOBS": "4",
+      "RUST_TEST_THREADS": "default",
+      "RUST_BACKTRACE": null
+    }
+  },
+  "passes": 2,
+  "serial": true,
+  "results": [
+    {
+      "pass": 1,
+      "pkg": "digua_common_ratelimit",
+      "target": "digua_common_ratelimit",
+      "flavor": "lib",
+      "cargo_args": "test -p digua_common_ratelimit --lib",
+      "elapsed_ms": 275,
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    },
+    {
+      "pass": 1,
+      "pkg": "digua_common_ratelimit",
+      "target": "unit_test",
+      "flavor": "test",
+      "cargo_args": "test -p digua_common_ratelimit --test unit_test",
+      "elapsed_ms": 267,
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    },
+    {
+      "pass": 2,
+      "pkg": "digua_common_ratelimit",
+      "target": "digua_common_ratelimit",
+      "flavor": "lib",
+      "cargo_args": "test -p digua_common_ratelimit --lib",
+      "elapsed_ms": 261,
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    },
+    {
+      "pass": 2,
+      "pkg": "digua_common_ratelimit",
+      "target": "unit_test",
+      "flavor": "test",
+      "cargo_args": "test -p digua_common_ratelimit --test unit_test",
+      "elapsed_ms": 275,
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    }
+  ]
+}

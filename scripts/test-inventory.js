@@ -39,14 +39,19 @@ function parseRustList(output) {
   let current = null;
   for (const raw of output.split(/\r?\n/)) {
     const line = raw.trim();
-    const running = line.match(/^Running (unittests|tests|doctests)\s+(.+?)\s+\((.+)\)$/i);
+    // cargo 输出两种形态：`Running unittests src\lib.rs (...)`（kind 与路径之间
+    // 有空格）与 `Running tests\foo.rs (...)`（集成测试，kind 后直接跟路径分隔符，
+    // 无空白）。旧正则 `(unittests|tests|doctests)\s+` 对后者恒失配——集成测试
+    // 从未进入清单（Linux 下的 `tests/foo.rs` 同样失配，属跨平台缺陷）。
+    const running = line.match(/^Running\s+(.+?)\s+\((.+)\)$/i);
     if (running) {
+      const label = running[1];
       current = {
-        kind: running[1].toLowerCase() === 'unittests' ? 'unit'
-          : running[1].toLowerCase() === 'doctests' ? 'doc'
-          : 'integration',
-        target: running[2],
-        executable: running[3],
+        kind: label.startsWith('unittests') ? 'unit'
+          : label.startsWith('doctests') ? 'doc'
+            : 'integration',
+        target: label.replace(/^(unittests|doctests)\s+/i, ''),
+        executable: running[2],
         tests: [],
         ignored: [],
         benchmarks: [],
@@ -105,8 +110,11 @@ function main() {
   const repetitions = [];
   let discovered;
   for (let index = 1; index <= 3; index++) {
+    // win32 也要 2>&1 合并：libtest 的 ": test" 列表行走 stdout，cargo 的
+    // "Running ..." 头行走 stderr。spawnSync 分离捕获后再拼接会丢行序，
+    // parseRustList 依赖行序归属测试 → Windows 下恒解析出 0 条。
     const listing = process.platform === 'win32'
-      ? run('cargo', ['test', '--workspace', '--', '--list'], env)
+      ? run('cmd', ['/d', '/s', '/c', 'cargo test --workspace -- --list 2>&1'], env)
       : run('bash', ['-lc', 'cargo test --workspace -- --list 2>&1'], env);
     repetitions.push({
       run: index,

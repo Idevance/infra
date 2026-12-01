@@ -1,0 +1,4734 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T08:37:34.744Z",
+  "commit": null,
+  "runner": {
+    "os": "win32",
+    "arch": "x64",
+    "node": "v26.13.1",
+    "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "environment": {
+    "infrastructure_variables_removed": [],
+    "test_bodies_executed": false,
+    "repetitions": [
+      {
+        "run": 1,
+        "elapsed_ms": 9799,
+        "purpose": "initial build plus discovery"
+      },
+      {
+        "run": 2,
+        "elapsed_ms": 9739,
+        "purpose": "warm-cache discovery"
+      },
+      {
+        "run": 3,
+        "elapsed_ms": 9831,
+        "purpose": "warm-cache discovery"
+      }
+    ]
+  },
+  "cargo": {
+    "workspace_members": 32,
+    "packages": [
+      {
+        "name": "digua_common",
+        "manifest_path": "libs/common/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common/src/lib.rs"
+          },
+          {
+            "name": "password_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common/tests/password_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_crypto",
+        "manifest_path": "libs/common-crypto/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_crypto",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-crypto/src/lib.rs"
+          },
+          {
+            "name": "crypto_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-crypto/tests/crypto_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_error",
+        "manifest_path": "libs/common-error/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_error",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-error/src/lib.rs"
+          },
+          {
+            "name": "error_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-error/tests/error_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_db",
+        "manifest_path": "libs/common-db/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_db",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-db/src/lib.rs"
+          },
+          {
+            "name": "dbpool_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-db/tests/dbpool_test.rs"
+          },
+          {
+            "name": "dialect_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-db/tests/dialect_test.rs"
+          },
+          {
+            "name": "pg_migration_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-db/tests/pg_migration_test.rs"
+          },
+          {
+            "name": "pg_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-db/tests/pg_test.rs"
+          },
+          {
+            "name": "query_macro_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-db/tests/query_macro_test.rs"
+          },
+          {
+            "name": "scope_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-db/tests/scope_test.rs"
+          },
+          {
+            "name": "sql_render_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-db/tests/sql_render_test.rs"
+          },
+          {
+            "name": "sqlite_fixture_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-db/tests/sqlite_fixture_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_jwt_ctx",
+        "manifest_path": "libs/jwt-ctx/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_jwt_ctx",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/jwt-ctx/src/lib.rs"
+          },
+          {
+            "name": "extractor_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/jwt-ctx/tests/extractor_test.rs"
+          },
+          {
+            "name": "from_token_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/jwt-ctx/tests/from_token_test.rs"
+          },
+          {
+            "name": "principal_tenant_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/jwt-ctx/tests/principal_tenant_test.rs"
+          },
+          {
+            "name": "principal_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/jwt-ctx/tests/principal_test.rs"
+          },
+          {
+            "name": "scope_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/jwt-ctx/tests/scope_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_jwt",
+        "manifest_path": "libs/common-jwt/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_jwt",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-jwt/src/lib.rs"
+          },
+          {
+            "name": "cache_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-jwt/tests/cache_test.rs"
+          },
+          {
+            "name": "service_jwt_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-jwt/tests/service_jwt_test.rs"
+          },
+          {
+            "name": "verify_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-jwt/tests/verify_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_event",
+        "manifest_path": "libs/common-event/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_event",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-event/src/lib.rs"
+          },
+          {
+            "name": "consumer_redelivery",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/consumer_redelivery.rs"
+          },
+          {
+            "name": "enqueue_trace_id_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/enqueue_trace_id_test.rs"
+          },
+          {
+            "name": "enqueue_writes_trace_id_to_db",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/enqueue_writes_trace_id_to_db.rs"
+          },
+          {
+            "name": "ephemeral_subscribe",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/ephemeral_subscribe.rs"
+          },
+          {
+            "name": "error_classes",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/error_classes.rs"
+          },
+          {
+            "name": "event_trait",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/event_trait.rs"
+          },
+          {
+            "name": "events_codegen",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/events_codegen.rs"
+          },
+          {
+            "name": "outbox_pg_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/outbox_pg_test.rs"
+          },
+          {
+            "name": "outbox_repo",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/outbox_repo.rs"
+          },
+          {
+            "name": "outbox_sql_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/outbox_sql_test.rs"
+          },
+          {
+            "name": "perm_epoch",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/perm_epoch.rs"
+          },
+          {
+            "name": "rabbit_integration",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-event/tests/rabbit_integration.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_telemetry",
+        "manifest_path": "libs/common-telemetry/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_telemetry",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-telemetry/src/lib.rs"
+          },
+          {
+            "name": "current_trace_id_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-telemetry/tests/current_trace_id_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_log",
+        "manifest_path": "libs/common-log/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_log",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-log/src/lib.rs"
+          },
+          {
+            "name": "audit_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-log/tests/audit_test.rs"
+          },
+          {
+            "name": "log_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-log/tests/log_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_telemetry_axum",
+        "manifest_path": "libs/common-telemetry-axum/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_telemetry_axum",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-telemetry-axum/src/lib.rs"
+          },
+          {
+            "name": "access_log_trace_id",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-telemetry-axum/tests/access_log_trace_id.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_ratelimit",
+        "manifest_path": "libs/common-ratelimit/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_ratelimit",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-ratelimit/src/lib.rs"
+          },
+          {
+            "name": "unit_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-ratelimit/tests/unit_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_config",
+        "manifest_path": "libs/common-config/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_config",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-config/src/lib.rs"
+          },
+          {
+            "name": "config_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-config/tests/config_test.rs"
+          },
+          {
+            "name": "hot_config_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-config/tests/hot_config_test.rs"
+          },
+          {
+            "name": "provider_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-config/tests/provider_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_cache",
+        "manifest_path": "libs/common-cache/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_cache",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-cache/src/lib.rs"
+          },
+          {
+            "name": "blacklist_service_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-cache/tests/blacklist_service_test.rs"
+          },
+          {
+            "name": "cache_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-cache/tests/cache_test.rs"
+          },
+          {
+            "name": "shared_redis_cache_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-cache/tests/shared_redis_cache_test.rs"
+          },
+          {
+            "name": "tiered_cache_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-cache/tests/tiered_cache_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_http",
+        "manifest_path": "libs/common-http/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_http",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-http/src/lib.rs"
+          },
+          {
+            "name": "http_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-http/tests/http_test.rs"
+          },
+          {
+            "name": "resilient_streaming_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-http/tests/resilient_streaming_test.rs"
+          },
+          {
+            "name": "resilient_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-http/tests/resilient_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_validator",
+        "manifest_path": "libs/common-validator/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_validator",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-validator/src/lib.rs"
+          },
+          {
+            "name": "validator_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-validator/tests/validator_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_authz",
+        "manifest_path": "libs/authz/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_authz",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/authz/src/lib.rs"
+          },
+          {
+            "name": "perm_probe",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/authz/tests/perm_probe.rs"
+          },
+          {
+            "name": "verify_aud_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/authz/tests/verify_aud_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_health",
+        "manifest_path": "libs/common-health/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_health",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-health/src/lib.rs"
+          },
+          {
+            "name": "health_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-health/tests/health_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_common_consul",
+        "manifest_path": "libs/common-consul/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_common_consul",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "libs/common-consul/src/lib.rs"
+          },
+          {
+            "name": "registration",
+            "kind": [
+              "test"
+            ],
+            "src_path": "libs/common-consul/tests/registration.rs"
+          }
+        ]
+      },
+      {
+        "name": "token_service",
+        "manifest_path": "services/token-service/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "token_service",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "services/token-service/src/lib.rs"
+          },
+          {
+            "name": "dump_openapi_token_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/token-service/src/bin/dump-openapi.rs"
+          },
+          {
+            "name": "keygen",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/token-service/src/bin/keygen.rs"
+          },
+          {
+            "name": "keytool",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/token-service/src/bin/keytool.rs"
+          },
+          {
+            "name": "token_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/token-service/src/main.rs"
+          },
+          {
+            "name": "api_key_auth_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/api_key_auth_test.rs"
+          },
+          {
+            "name": "api_key_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/api_key_test.rs"
+          },
+          {
+            "name": "auth_code_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/auth_code_test.rs"
+          },
+          {
+            "name": "bootstrap_digest_auth_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/bootstrap_digest_auth_test.rs"
+          },
+          {
+            "name": "bootstrap_fresh_deploy_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/bootstrap_fresh_deploy_test.rs"
+          },
+          {
+            "name": "bootstrap_seed_config_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/bootstrap_seed_config_test.rs"
+          },
+          {
+            "name": "bootstrap_token_admin_pg_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/bootstrap_token_admin_pg_test.rs"
+          },
+          {
+            "name": "bootstrap_token_admin_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/bootstrap_token_admin_test.rs"
+          },
+          {
+            "name": "bootstrap_token_web_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/bootstrap_token_web_test.rs"
+          },
+          {
+            "name": "bootstrap_v008_concurrency_pg_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/bootstrap_v008_concurrency_pg_test.rs"
+          },
+          {
+            "name": "bootstrap_v008_concurrency_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/bootstrap_v008_concurrency_test.rs"
+          },
+          {
+            "name": "client_credentials_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/client_credentials_test.rs"
+          },
+          {
+            "name": "consumer_grant_matrix_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/consumer_grant_matrix_test.rs"
+          },
+          {
+            "name": "ensure_grants_atomicity_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/ensure_grants_atomicity_test.rs"
+          },
+          {
+            "name": "integration_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/integration_test.rs"
+          },
+          {
+            "name": "issuer_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/issuer_test.rs"
+          },
+          {
+            "name": "migration_marker_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/migration_marker_test.rs"
+          },
+          {
+            "name": "mysql_grant_unique_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/mysql_grant_unique_test.rs"
+          },
+          {
+            "name": "oauth_client_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/oauth_client_test.rs"
+          },
+          {
+            "name": "pg_grant_unique_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/pg_grant_unique_test.rs"
+          },
+          {
+            "name": "pg_roundtrip_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/pg_roundtrip_test.rs"
+          },
+          {
+            "name": "refresh_marker_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/refresh_marker_test.rs"
+          },
+          {
+            "name": "refresh_tenant_binding_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/refresh_tenant_binding_test.rs"
+          },
+          {
+            "name": "resource_token_auth_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/resource_token_auth_test.rs"
+          },
+          {
+            "name": "revoke_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/revoke_test.rs"
+          },
+          {
+            "name": "service_jwt_grant_admin_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/service_jwt_grant_admin_test.rs"
+          },
+          {
+            "name": "service_jwt_grant_atomicity_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/service_jwt_grant_atomicity_test.rs"
+          },
+          {
+            "name": "service_jwt_grant_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/service_jwt_grant_test.rs"
+          },
+          {
+            "name": "service_jwt_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/service_jwt_test.rs"
+          },
+          {
+            "name": "swagger_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/token-service/tests/swagger_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "api_gateway",
+        "manifest_path": "services/api-gateway/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "api_gateway",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "services/api-gateway/src/lib.rs"
+          },
+          {
+            "name": "api_gateway",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/api-gateway/src/main.rs"
+          },
+          {
+            "name": "dump_openapi_api_gateway",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/api-gateway/src/bin/dump-openapi.rs"
+          },
+          {
+            "name": "blacklist_key_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/blacklist_key_test.rs"
+          },
+          {
+            "name": "blacklist_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/blacklist_test.rs"
+          },
+          {
+            "name": "integration_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/integration_test.rs"
+          },
+          {
+            "name": "jwt_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/jwt_test.rs"
+          },
+          {
+            "name": "middleware_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/middleware_test.rs"
+          },
+          {
+            "name": "rate_limit_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/rate_limit_test.rs"
+          },
+          {
+            "name": "resilience_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/resilience_test.rs"
+          },
+          {
+            "name": "router_streaming_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/router_streaming_test.rs"
+          },
+          {
+            "name": "routes_loader_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/routes_loader_test.rs"
+          },
+          {
+            "name": "template_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/template_test.rs"
+          },
+          {
+            "name": "tracing_mw_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/api-gateway/tests/tracing_mw_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "notification_service",
+        "manifest_path": "services/notification-service/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "notification_service",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "services/notification-service/src/lib.rs"
+          },
+          {
+            "name": "dump_openapi_notification_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/notification-service/src/bin/dump-openapi.rs"
+          },
+          {
+            "name": "notification_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/notification-service/src/main.rs"
+          },
+          {
+            "name": "ntf_outbox_publisher",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/notification-service/src/bin/outbox_publisher.rs"
+          },
+          {
+            "name": "announcement_publish_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/announcement_publish_test.rs"
+          },
+          {
+            "name": "announcement_recipient_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/announcement_recipient_test.rs"
+          },
+          {
+            "name": "announcement_tenant_security_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/announcement_tenant_security_test.rs"
+          },
+          {
+            "name": "iam_client_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/iam_client_test.rs"
+          },
+          {
+            "name": "integration_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/integration_test.rs"
+          },
+          {
+            "name": "membership_projection_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/membership_projection_test.rs"
+          },
+          {
+            "name": "pg_roundtrip_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/pg_roundtrip_test.rs"
+          },
+          {
+            "name": "rate_limit_config_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/rate_limit_config_test.rs"
+          },
+          {
+            "name": "recipient_resolver_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/recipient_resolver_test.rs"
+          },
+          {
+            "name": "rest_handler_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/rest_handler_test.rs"
+          },
+          {
+            "name": "welcome_consumer_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/notification-service/tests/welcome_consumer_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "iam_service",
+        "manifest_path": "services/iam-service/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "iam_service",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "services/iam-service/src/lib.rs"
+          },
+          {
+            "name": "dump_openapi_iam_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/iam-service/src/bin/dump-openapi.rs"
+          },
+          {
+            "name": "iam_reset_password",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/iam-service/src/bin/reset-password.rs"
+          },
+          {
+            "name": "iam_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/iam-service/src/main.rs"
+          },
+          {
+            "name": "bootstrap_migration_recovery_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/bootstrap_migration_recovery_test.rs"
+          },
+          {
+            "name": "bootstrap_pg_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/bootstrap_pg_test.rs"
+          },
+          {
+            "name": "bootstrap_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/bootstrap_test.rs"
+          },
+          {
+            "name": "change_password_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/change_password_test.rs"
+          },
+          {
+            "name": "integration_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/integration_test.rs"
+          },
+          {
+            "name": "internal_membership_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/internal_membership_test.rs"
+          },
+          {
+            "name": "internal_users_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/internal_users_test.rs"
+          },
+          {
+            "name": "outbox_archive_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/outbox_archive_test.rs"
+          },
+          {
+            "name": "permission_changed_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/permission_changed_test.rs"
+          },
+          {
+            "name": "permission_create_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/permission_create_test.rs"
+          },
+          {
+            "name": "pg_roundtrip_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/pg_roundtrip_test.rs"
+          },
+          {
+            "name": "swagger_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/swagger_test.rs"
+          },
+          {
+            "name": "tenant_hardening_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/tenant_hardening_test.rs"
+          },
+          {
+            "name": "tenant_isolation_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/tenant_isolation_test.rs"
+          },
+          {
+            "name": "tenant_register_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/tenant_register_test.rs"
+          },
+          {
+            "name": "user_roles_assign_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/iam-service/tests/user_roles_assign_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "iam_outbox_publisher",
+        "manifest_path": "services/iam-outbox-publisher/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "iam_outbox_publisher",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/iam-outbox-publisher/src/main.rs"
+          }
+        ]
+      },
+      {
+        "name": "audit_service",
+        "manifest_path": "services/audit-service/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "audit_service",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "services/audit-service/src/lib.rs"
+          },
+          {
+            "name": "audit_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/audit-service/src/main.rs"
+          },
+          {
+            "name": "dump_openapi_audit_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/audit-service/src/bin/dump-openapi.rs"
+          },
+          {
+            "name": "login_risk_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/audit-service/tests/login_risk_test.rs"
+          },
+          {
+            "name": "models_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/audit-service/tests/models_test.rs"
+          },
+          {
+            "name": "pg_roundtrip_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/audit-service/tests/pg_roundtrip_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "file_service",
+        "manifest_path": "services/file-service/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "file_service",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "services/file-service/src/lib.rs"
+          },
+          {
+            "name": "dump_openapi_file_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/file-service/src/bin/dump-openapi.rs"
+          },
+          {
+            "name": "file_service",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/file-service/src/main.rs"
+          },
+          {
+            "name": "error_codes_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/file-service/tests/error_codes_test.rs"
+          },
+          {
+            "name": "local_storage_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/file-service/tests/local_storage_test.rs"
+          },
+          {
+            "name": "models_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/file-service/tests/models_test.rs"
+          },
+          {
+            "name": "pg_correctness_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/file-service/tests/pg_correctness_test.rs"
+          },
+          {
+            "name": "pg_roundtrip_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/file-service/tests/pg_roundtrip_test.rs"
+          },
+          {
+            "name": "query_files_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/file-service/tests/query_files_test.rs"
+          },
+          {
+            "name": "tenant_isolation_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/file-service/tests/tenant_isolation_test.rs"
+          },
+          {
+            "name": "upload_hash_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/file-service/tests/upload_hash_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "prue_backend",
+        "manifest_path": "services/prue_backend/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "prue_backend",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "services/prue_backend/src/lib.rs"
+          },
+          {
+            "name": "dump_openapi_prue_backend",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/prue_backend/src/bin/dump-openapi.rs"
+          },
+          {
+            "name": "prue_backend",
+            "kind": [
+              "bin"
+            ],
+            "src_path": "services/prue_backend/src/main.rs"
+          },
+          {
+            "name": "menu_config_model_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/prue_backend/tests/menu_config_model_test.rs"
+          },
+          {
+            "name": "menu_config_service_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/prue_backend/tests/menu_config_service_test.rs"
+          },
+          {
+            "name": "pg_roundtrip_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "services/prue_backend/tests/pg_roundtrip_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_http_client",
+        "manifest_path": "sdk/rust/digua-http-client/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_http_client",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "sdk/rust/digua-http-client/src/lib.rs"
+          },
+          {
+            "name": "cache_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/digua-http-client/tests/cache_test.rs"
+          },
+          {
+            "name": "classify_status_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/digua-http-client/tests/classify_status_test.rs"
+          },
+          {
+            "name": "client_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/digua-http-client/tests/client_test.rs"
+          },
+          {
+            "name": "integration_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/digua-http-client/tests/integration_test.rs"
+          },
+          {
+            "name": "sdk_base_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/digua-http-client/tests/sdk_base_test.rs"
+          },
+          {
+            "name": "transport_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/digua-http-client/tests/transport_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_audit_sdk",
+        "manifest_path": "sdk/rust/audit-service-sdk/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_audit_sdk",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "sdk/rust/audit-service-sdk/src/lib.rs"
+          },
+          {
+            "name": "client_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/audit-service-sdk/tests/client_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_iam_sdk",
+        "manifest_path": "sdk/rust/iam-service-sdk/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_iam_sdk",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "sdk/rust/iam-service-sdk/src/lib.rs"
+          },
+          {
+            "name": "client_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/iam-service-sdk/tests/client_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_token_sdk",
+        "manifest_path": "sdk/rust/token-service-sdk/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_token_sdk",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "sdk/rust/token-service-sdk/src/lib.rs"
+          },
+          {
+            "name": "client_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/token-service-sdk/tests/client_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_file_sdk",
+        "manifest_path": "sdk/rust/file-service-sdk/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_file_sdk",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "sdk/rust/file-service-sdk/src/lib.rs"
+          },
+          {
+            "name": "client_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/file-service-sdk/tests/client_test.rs"
+          }
+        ]
+      },
+      {
+        "name": "digua_notification_sdk",
+        "manifest_path": "sdk/rust/notification-service-sdk/Cargo.toml",
+        "test_targets": [
+          {
+            "name": "digua_notification_sdk",
+            "kind": [
+              "lib"
+            ],
+            "src_path": "sdk/rust/notification-service-sdk/src/lib.rs"
+          },
+          {
+            "name": "client_test",
+            "kind": [
+              "test"
+            ],
+            "src_path": "sdk/rust/notification-service-sdk/tests/client_test.rs"
+          }
+        ]
+      }
+    ],
+    "test_target_count": 194
+  },
+  "rust_test_discovery": {
+    "executables": [
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\api_gateway/6df31d6d6d175b41\\out\\api_gateway-6df31d6d6d175b41.exe",
+        "tests": [
+          "config::tests::empty_env_leaves_config_untouched",
+          "config::tests::env_overlay_single_underscore_prefix_works",
+          "config::tests::env_overlay_string_and_numeric_fields",
+          "config::tests::load_config_missing_file_returns_default",
+          "config::tests::load_config_with_env_end_to_end",
+          "config::tests::malformed_numeric_env_keeps_file_value",
+          "config::tests::route_config_parses_timeout_ms_absent_defaults_to_none",
+          "config::tests::route_config_parses_timeout_ms_some",
+          "config::tests::route_config_parses_upstream_downstream",
+          "config::tests::route_config_parses_ws_and_headers",
+          "middleware::path_sanitize_tests::allows_normal_paths",
+          "middleware::path_sanitize_tests::rejects_backslash_segments",
+          "middleware::path_sanitize_tests::rejects_dot_dot_segments",
+          "middleware::path_sanitize_tests::rejects_encoded_slash_with_dot_dot",
+          "middleware::path_sanitize_tests::rejects_percent_encoded_dot_dot",
+          "perm_epoch::tests::is_revoked_none_passes",
+          "perm_epoch::tests::is_revoked_some_iat_ge_epoch_passes",
+          "perm_epoch::tests::is_revoked_some_iat_less_than_epoch_rejects",
+          "perm_epoch_cache::tests::cache_expires_after_ttl",
+          "perm_epoch_cache::tests::cache_hit_returns_stored_value",
+          "perm_epoch_cache::tests::cache_miss_returns_false",
+          "perm_epoch_cache::tests::cache_stores_none",
+          "resilience_metrics::tests::observer_records_without_panic",
+          "router::tests::unknown_service_returns_bad_gateway",
+          "template::tests::parse_literal_only",
+          "template::tests::parse_multi_vars_with_separator",
+          "template::tests::parse_one_var_at_tail",
+          "template::tests::parse_rejects_adjacent_vars",
+          "template::tests::parse_rejects_duplicate_var_name",
+          "template::tests::parse_rejects_empty_var_name",
+          "template::tests::parse_rejects_unclosed_brace",
+          "tests::route_table_swap"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\main.rs",
+        "executable": "target\\debug\\build\\api_gateway/4b6fe0d8e37713ed\\out\\api_gateway-4b6fe0d8e37713ed.exe",
+        "tests": [
+          "resolve_routes_dir_tests::cli_used_when_env_unset",
+          "resolve_routes_dir_tests::empty_env_value_does_not_fall_back_to_cli",
+          "resolve_routes_dir_tests::env_overrides_cli"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\dump-openapi.rs",
+        "executable": "target\\debug\\build\\api_gateway/cdece9523f560bbd\\out\\dump_openapi_api_gateway-cdece9523f560bbd.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\blacklist_key_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/ae189b759f740f75\\out\\blacklist_key_test-ae189b759f740f75.exe",
+        "tests": [
+          "key_contract_different_prefixes_never_collide",
+          "key_contract_empty_prefix_yields_leading_blacklist_segment",
+          "key_contract_is_prefix_blacklist_colon_jti",
+          "key_contract_keeps_special_chars_in_jti_verbatim"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\blacklist_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/a9b6869546914911\\out\\blacklist_test-a9b6869546914911.exe",
+        "tests": [
+          "test_blacklist_false_positive",
+          "test_blacklist_multiple_tokens",
+          "test_blacklist_prefix_isolation",
+          "test_blacklist_set_and_exists",
+          "test_blacklist_ttl_expiration"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\integration_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/beff9bbf40fa5da5\\out\\integration_test-beff9bbf40fa5da5.exe",
+        "tests": [
+          "test_health_endpoint",
+          "test_protected_route_with_invalid_token",
+          "test_protected_route_without_token",
+          "test_public_route_auth_proxy",
+          "test_public_route_tokens_proxy",
+          "test_unknown_service_route"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\jwt_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/730008d33ee9c7c0\\out\\jwt_test-730008d33ee9c7c0.exe",
+        "tests": [
+          "test_jwt_custom_claims_extraction",
+          "test_jwt_expired_token_rejected",
+          "test_jwt_future_token_with_accept_future",
+          "test_jwt_invalid_signature_rejected",
+          "test_jwt_malformed_token_rejected",
+          "test_jwt_sign_and_verify_valid_token",
+          "test_jwt_wrong_issuer_rejected"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\middleware_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/677d8d4cc9121066\\out\\middleware_test-677d8d4cc9121066.exe",
+        "tests": [
+          "any_matching_public_route_grants_access",
+          "empty_route_table_denies_everything",
+          "exact_match_private_is_rejected",
+          "exact_match_public_is_allowed",
+          "non_public_wildcard_blocks_subpaths",
+          "path_outside_pattern_is_denied",
+          "wildcard_prefix_does_not_match_unrelated_path",
+          "wildcard_prefix_matches_subpaths"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\rate_limit_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/652dcfce8a65a0ca\\out\\rate_limit_test-652dcfce8a65a0ca.exe",
+        "tests": [
+          "limiter_allows_within_burst_then_throttles_disabled",
+          "limiter_is_per_route_independent_disabled",
+          "rule_for_falls_back_to_defaults",
+          "rule_for_returns_route_specific_match",
+          "rule_for_supports_wildcard_suffix"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\resilience_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/1c9d271658939870\\out\\resilience_test-1c9d271658939870.exe",
+        "tests": [
+          "connect_error_maps_to_502_class",
+          "retry_exhausted_5xx_passes_through_body",
+          "timeout_maps_to_504_class"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\router_streaming_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/7f19dd943dd07a25\\out\\router_streaming_test-7f19dd943dd07a25.exe",
+        "tests": [
+          "non_ws_forward_buffers_response",
+          "streaming_forward_passes_chunks_through"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\routes_loader_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/9a98f9af50b5d0bc\\out\\routes_loader_test-9a98f9af50b5d0bc.exe",
+        "tests": [
+          "loads_basic_route",
+          "rejects_duplicate_upstream",
+          "rejects_legacy_match_field",
+          "rejects_var_mismatch",
+          "returns_empty_when_dir_empty",
+          "sorts_by_literal_length_desc"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\template_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/26e2b5a0a1e929f5\\out\\template_test-26e2b5a0a1e929f5.exe",
+        "tests": [
+          "extract_anchor_not_found",
+          "extract_literal_mismatch",
+          "extract_multi_vars",
+          "extract_one_var_tail",
+          "extract_var_value_can_contain_slash",
+          "render_missing_var",
+          "render_path_with_vars",
+          "render_with_query"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\tracing_mw_test.rs",
+        "executable": "target\\debug\\build\\api_gateway/a5377917926990bc\\out\\tracing_mw_test-a5377917926990bc.exe",
+        "tests": [
+          "each_request_gets_unique_trace_id",
+          "response_includes_trace_id_header",
+          "traceparent_header_does_not_panic"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\audit_service/0815917938c5703f\\out\\audit_service-0815917938c5703f.exe",
+        "tests": [
+          "models::retention::tests::test_retention_policy_stages",
+          "models::retention::tests::test_retention_stats",
+          "risk::tests::alerts_only_at_threshold",
+          "routes::migration_state::tests::audit_has_one_migration"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\main.rs",
+        "executable": "target\\debug\\build\\audit_service/caadf0ce08752f65\\out\\audit_service-caadf0ce08752f65.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\dump-openapi.rs",
+        "executable": "target\\debug\\build\\audit_service/ba898c1e37afc45b\\out\\dump_openapi_audit_service-ba898c1e37afc45b.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\login_risk_test.rs",
+        "executable": "target\\debug\\build\\audit_service/3b9cef8d5e4c7dcb\\out\\login_risk_test-3b9cef8d5e4c7dcb.exe",
+        "tests": [
+          "risk_counter_reaches_threshold"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\models_test.rs",
+        "executable": "target\\debug\\build\\audit_service/a904403ee24e943d\\out\\models_test-a904403ee24e943d.exe",
+        "tests": [
+          "query_operation_logs_defaults"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_roundtrip_test.rs",
+        "executable": "target\\debug\\build\\audit_service/e6ec99369a2335df\\out\\pg_roundtrip_test-e6ec99369a2335df.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_audit_sdk/5dad55402727a84f\\out\\digua_audit_sdk-5dad55402727a84f.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\client_test.rs",
+        "executable": "target\\debug\\build\\digua_audit_sdk/a41735605cf23301\\out\\client_test-a41735605cf23301.exe",
+        "tests": [
+          "get_retention_policy_parses_complex_schema",
+          "query_login_logs_401_maps_to_auth_error",
+          "query_login_logs_sends_get_and_parses_paged_response",
+          "query_operation_logs_sends_get_and_parses_paged_response",
+          "trigger_cleanup_posts_and_returns_object",
+          "update_retention_policy_400_maps_to_validation_error",
+          "update_retention_policy_403_maps_to_auth_error",
+          "update_retention_policy_uses_put"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_authz/10d886a7f1011062\\out\\digua_authz-10d886a7f1011062.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\perm_probe.rs",
+        "executable": "target\\debug\\build\\digua_authz/76178c391c8a84fc\\out\\perm_probe-76178c391c8a84fc.exe",
+        "tests": [
+          "announcement_perm_consts_exist"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\verify_aud_test.rs",
+        "executable": "target\\debug\\build\\digua_authz/bef8dd614bdf3220\\out\\verify_aud_test-bef8dd614bdf3220.exe",
+        "tests": [
+          "bad_signature_returns_401",
+          "missing_auth_returns_401",
+          "valid_aud_passes_through",
+          "wrong_aud_returns_401"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common/be93bc8680160fb9\\out\\digua_common-be93bc8680160fb9.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\password_test.rs",
+        "executable": "target\\debug\\build\\digua_common/718e88f31ef05b7b\\out\\password_test-718e88f31ef05b7b.exe",
+        "tests": [
+          "different_inputs_yield_different_hashes",
+          "hash_and_verify_roundtrip"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_cache/0a3bf205f75b4b59\\out\\digua_common_cache-0a3bf205f75b4b59.exe",
+        "tests": [
+          "blacklist::tests::revoke_then_revoked_then_expires_with_injected_clock"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\blacklist_service_test.rs",
+        "executable": "target\\debug\\build\\digua_common_cache/e293ee423b058e79\\out\\blacklist_service_test-e293ee423b058e79.exe",
+        "tests": [
+          "corrupt_value_propagates_error_not_false",
+          "different_jtis_are_isolated",
+          "different_prefixes_do_not_collide",
+          "expires_when_clock_passes_until_boundary",
+          "re_revoke_extends_until",
+          "read_failure_propagates_instead_of_silently_denying_or_allowing",
+          "revokes_then_reports_revoked",
+          "system_clock_constructor_smoke",
+          "unknown_jti_is_not_revoked",
+          "write_failure_propagates_instead_of_reporting_revocation_success",
+          "writes_under_the_shared_key_contract"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\cache_test.rs",
+        "executable": "target\\debug\\build\\digua_common_cache/c7ee5f221f55e661\\out\\cache_test-c7ee5f221f55e661.exe",
+        "tests": [
+          "memory_cache_empty_key",
+          "memory_cache_overwrite",
+          "memory_cache_set_get_delete"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\shared_redis_cache_test.rs",
+        "executable": "target\\debug\\build\\digua_common_cache/ff58c611b900d79a\\out\\shared_redis_cache_test-ff58c611b900d79a.exe",
+        "tests": [
+          "set_ex_entry_expires_on_real_redis",
+          "set_get_del_roundtrip_over_real_redis"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\tiered_cache_test.rs",
+        "executable": "target\\debug\\build\\digua_common_cache/207db0360b99d8eb\\out\\tiered_cache_test-207db0360b99d8eb.exe",
+        "tests": [
+          "tiered_cache_del_propagates_to_both",
+          "tiered_cache_local_hit",
+          "tiered_cache_miss_returns_none",
+          "tiered_cache_remote_hit_populates_local",
+          "tiered_cache_set_propagates_to_both"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_config/5295e8fb76fe1d79\\out\\digua_common_config-5295e8fb76fe1d79.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\config_test.rs",
+        "executable": "target\\debug\\build\\digua_common_config/fc1f5e34523865a1\\out\\config_test-fc1f5e34523865a1.exe",
+        "tests": [
+          "loader_reads_env",
+          "loader_with_default_values",
+          "loader_with_nonexistent_file"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\hot_config_test.rs",
+        "executable": "target\\debug\\build\\digua_common_config/a7e9d98beaaf19f0\\out\\hot_config_test-a7e9d98beaaf19f0.exe",
+        "tests": [
+          "hot_config_callback_invoked_on_update",
+          "hot_config_get_returns_initial_value",
+          "hot_config_multiple_callbacks",
+          "hot_config_update_changes_value",
+          "secret_debug_is_masked",
+          "secret_display_is_masked",
+          "secret_inner_returns_original",
+          "sensitive_fields_add_marks_field",
+          "sensitive_fields_default_empty",
+          "sensitive_fields_mask_value"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_consul/d74debb5a297ca61\\out\\digua_common_consul-d74debb5a297ca61.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\registration.rs",
+        "executable": "target\\debug\\build\\digua_common_consul/bc9d27ad37196732\\out\\registration-bc9d27ad37196732.exe",
+        "tests": [
+          "deregister_hits_service_id_path",
+          "full_contract_parses_with_defaults",
+          "guard_registers_then_deregisters",
+          "guard_without_env_is_disabled",
+          "is_registered_reads_agent_state",
+          "register_puts_payload_with_health_check",
+          "register_surveys_http_error",
+          "service_name_without_port_is_a_config_error",
+          "service_tags_split_and_trim",
+          "unset_service_name_disables_registration"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_crypto/60d624773197336b\\out\\digua_common_crypto-60d624773197336b.exe",
+        "tests": [
+          "hash::tests::test_blake3",
+          "hash::tests::test_sha256",
+          "hash::tests::test_sha256_consistency",
+          "hmac::tests::test_hmac_sha256",
+          "hmac::tests::test_hmac_sha512",
+          "kms::tests::test_generate_data_key",
+          "kms::tests::test_local_kms_encrypt_decrypt",
+          "rsa::tests::test_rsa_encrypt_decrypt",
+          "rsa::tests::test_rsa_generate",
+          "rsa::tests::test_rsa_sign_verify"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\crypto_test.rs",
+        "executable": "target\\debug\\build\\digua_common_crypto/253421ae37c82aae\\out\\crypto_test-253421ae37c82aae.exe",
+        "tests": [
+          "aead_different_keys_fail",
+          "aead_empty_plaintext",
+          "aead_seal_open_roundtrip",
+          "aead_too_short_blob_fails",
+          "aead_wrong_aad_fails",
+          "password_accepts_empty_string",
+          "password_hash_is_consistent",
+          "password_roundtrip"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_db/b723b641f89aac86\\out\\digua_common_db-b723b641f89aac86.exe",
+        "tests": [
+          "dialect::tests::from_url_rejects_unsupported_schemes",
+          "migration_state::tests::all_applied_is_in_sync",
+          "migration_state::tests::applied_sorted_ascending",
+          "migration_state::tests::empty_when_no_migrations_applied",
+          "migration_state::tests::extra_when_db_has_unknown",
+          "migration_state::tests::missing_when_partial",
+          "sql::tests::count_placeholders_does_not_rewrite",
+          "sql::tests::dollar_quoted_body_is_skipped",
+          "sql::tests::dollar_tag_must_start_with_letter",
+          "sql::tests::escaped_quote_does_not_close_string",
+          "sql::tests::multibyte_utf8_is_preserved",
+          "sql::tests::mysql_is_borrowed_and_counted",
+          "sql::tests::pg_renumbers_placeholders"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\dbpool_test.rs",
+        "executable": "target\\debug\\build\\digua_common_db/1d189b803f4b43c4\\out\\dbpool_test-1d189b803f4b43c4.exe",
+        "tests": [
+          "dialect_from_mariadb_url",
+          "dialect_from_mysql_url",
+          "dialect_from_sqlite_file_url",
+          "dialect_from_sqlite_url",
+          "dialect_now_expr_mysql",
+          "dialect_now_expr_sqlite",
+          "dialect_paginate",
+          "dialect_pg_has_explicit_utc_and_quoting",
+          "dialect_pg_urls_are_explicit",
+          "dialect_retired_and_unknown_schemes_are_rejected"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\dialect_test.rs",
+        "executable": "target\\debug\\build\\digua_common_db/e53d220b03a6c52d\\out\\dialect_test-e53d220b03a6c52d.exe",
+        "tests": [
+          "dialect_escape_identifier_mysql",
+          "dialect_escape_identifier_postgres",
+          "dialect_escape_identifier_sqlite",
+          "dialect_from_mariadb_url_maps_to_mysql",
+          "dialect_from_mysql_url",
+          "dialect_from_sqlite_url",
+          "dialect_is_reserved_keyword_mysql",
+          "dialect_is_reserved_keyword_postgres",
+          "dialect_is_reserved_keyword_sqlite",
+          "dialect_now_expr",
+          "dialect_paginate_mysql",
+          "dialect_paginate_postgres",
+          "dialect_paginate_sqlite",
+          "dialect_pg_urls_are_explicit",
+          "dialect_unsupported_schemes_are_rejected"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_migration_test.rs",
+        "executable": "target\\debug\\build\\digua_common_db/d2e26ba39d0e53a1\\out\\pg_migration_test-d2e26ba39d0e53a1.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_test.rs",
+        "executable": "target\\debug\\build\\digua_common_db/ecd79983e3e2497d\\out\\pg_test-ecd79983e3e2497d.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\query_macro_test.rs",
+        "executable": "target\\debug\\build\\digua_common_db/336358feb37d1692\\out\\query_macro_test-336358feb37d1692.exe",
+        "tests": [
+          "sqlite_backend::accepts_owned_and_formatted_sql",
+          "sqlite_backend::accepts_owned_pool_value",
+          "sqlite_backend::bind_count_mismatch_is_rejected_at_construction_time",
+          "sqlite_backend::execute_reports_rows_affected",
+          "sqlite_backend::fetch_all_returns_rows_in_insert_order",
+          "sqlite_backend::fetch_one_and_optional_differ_on_missing_row",
+          "sqlite_backend::fetch_scalar_returns_count",
+          "sqlite_backend::qb_macros_work",
+          "sqlite_backend::too_few_binds_is_rejected_at_construction_time"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\scope_test.rs",
+        "executable": "target\\debug\\build\\digua_common_db/86e112beba7f3d3f\\out\\scope_test-86e112beba7f3d3f.exe",
+        "tests": [
+          "mysql_backend::and_tenant_cross_tenant_is_noop",
+          "mysql_backend::appends_tenant_clause_to_query",
+          "mysql_backend::where_id_appends_where_id_clause",
+          "sqlite_backend::and_tenant_cross_tenant_is_noop",
+          "sqlite_backend::appends_tenant_clause_to_query",
+          "sqlite_backend::where_id_appends_where_id_clause"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\sql_render_test.rs",
+        "executable": "target\\debug\\build\\digua_common_db/f5c7807586cc3e2e\\out\\sql_render_test-f5c7807586cc3e2e.exe",
+        "tests": [
+          "count_placeholders_matches_render_count",
+          "t01_pg_numbered_in_order",
+          "t02_mysql_borrowed_and_still_counted",
+          "t03_sqlite_unchanged",
+          "t04_bind_count_mismatch_at_construction",
+          "t05_placeholder_in_single_quote",
+          "t06_escaped_quote_stays_in_string",
+          "t07_string_closes_then_placeholder_counts",
+          "t08_double_quoted_ident_skipped",
+          "t09_backtick_ident_skipped_mysql",
+          "t10_line_comment",
+          "t11_block_comment",
+          "t12_dollar_quoted",
+          "t13_unterminated_string",
+          "t14_unterminated_comment",
+          "t15_existing_dollar_n_not_recounted",
+          "t16_like_placeholder_regression_guard",
+          "t17_compact_multi_pg",
+          "t18_compact_multi_mysql_counts",
+          "t19_error_echoes_raw_sql_and_dialect"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\sqlite_fixture_test.rs",
+        "executable": "target\\debug\\build\\digua_common_db/10da8a538aaf2d5e\\out\\sqlite_fixture_test-10da8a538aaf2d5e.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_error/a794325deb6dcd32\\out\\digua_common_error-a794325deb6dcd32.exe",
+        "tests": [
+          "response_safety_tests::client_error_messages_remain_actionable_in_http_response",
+          "response_safety_tests::internal_details_are_not_serialized_to_http_clients",
+          "response_safety_tests::internal_details_remain_visible_via_display_and_source_chain",
+          "response_safety_tests::reqwest_error_conversion_is_sanitized_in_http_response",
+          "response_safety_tests::sqlx_error_conversion_is_sanitized_in_http_response",
+          "response_safety_tests::sqlx_row_not_found_keeps_client_actionable_message",
+          "response_safety_tests::upstream_details_are_not_serialized_to_http_clients"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\error_test.rs",
+        "executable": "target\\debug\\build\\digua_common_error/a8a720127941fc8d\\out\\error_test-a8a720127941fc8d.exe",
+        "tests": [
+          "all_error_kinds_have_constructors",
+          "bad_request_has_correct_kind",
+          "from_sqlx_row_not_found_maps_to_not_found",
+          "request_id_can_be_attached"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_event/0e017a4a2e867bb8\\out\\digua_common_event-0e017a4a2e867bb8.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\consumer_redelivery.rs",
+        "executable": "target\\debug\\build\\digua_common_event/5570b6ec2393e955\\out\\consumer_redelivery-5570b6ec2393e955.exe",
+        "tests": [
+          "deserialization_failure_goes_to_dlq",
+          "handler_permanent_goes_to_dlq",
+          "handler_transient_requeues_then_succeeds",
+          "handler_transient_upgrades_to_dlq_after_3_redeliveries",
+          "republish_confirm_nack_does_not_ack_original",
+          "republish_fails_on_unroutable_routing_key"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\enqueue_trace_id_test.rs",
+        "executable": "target\\debug\\build\\digua_common_event/802658bf1d08d513\\out\\enqueue_trace_id_test-802658bf1d08d513.exe",
+        "tests": [
+          "fills_trace_id_when_none_and_source_some",
+          "leaves_none_when_source_returns_none",
+          "respects_caller_trace_id_when_already_set"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\enqueue_writes_trace_id_to_db.rs",
+        "executable": "target\\debug\\build\\digua_common_event/20f1ca9a83826e53\\out\\enqueue_writes_trace_id_to_db-20f1ca9a83826e53.exe",
+        "tests": [
+          "enqueue_writes_caller_supplied_trace_id_to_db"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\ephemeral_subscribe.rs",
+        "executable": "target\\debug\\build\\digua_common_event/f29ae9a783f38c56\\out\\ephemeral_subscribe-f29ae9a783f38c56.exe",
+        "tests": [
+          "two_ephemeral_subscribers_both_receive"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\error_classes.rs",
+        "executable": "target\\debug\\build\\digua_common_event/5645b7468a9047d0\\out\\error_classes-5645b7468a9047d0.exe",
+        "tests": [
+          "count_parses_long_int",
+          "count_parses_long_long_int",
+          "count_zero_on_unexpected_type",
+          "count_zero_when_header_absent",
+          "count_zero_when_header_field_absent",
+          "handler_error_permanent_display",
+          "handler_error_transient_display"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\event_trait.rs",
+        "executable": "target\\debug\\build\\digua_common_event/da04c7fdc39a0f92\\out\\event_trait-da04c7fdc39a0f92.exe",
+        "tests": [
+          "envelope_new_fills_event_id_and_occurred_at",
+          "envelope_round_trip_through_json",
+          "envelope_serializes_to_json_with_event_type"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\events_codegen.rs",
+        "executable": "target\\debug\\build\\digua_common_event/25770cc698a75b7b\\out\\events_codegen-25770cc698a75b7b.exe",
+        "tests": [
+          "iam_login_failed_codegen_present",
+          "iam_login_succeeded_round_trip",
+          "iam_permission_changed_codegen_present",
+          "iam_user_created_event_type",
+          "iam_user_deleted_requires_deleted_by",
+          "notification_announcement_published_codegen_present",
+          "routing_keys_match_yaml"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\outbox_pg_test.rs",
+        "executable": "target\\debug\\build\\digua_common_event/5fd5173e8590f0ce\\out\\outbox_pg_test-5fd5173e8590f0ce.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\outbox_repo.rs",
+        "executable": "target\\debug\\build\\digua_common_event/adae75bd4f050caa\\out\\outbox_repo-adae75bd4f050caa.exe",
+        "tests": [
+          "enqueue_is_idempotent_on_duplicate_event_id",
+          "enqueue_then_claim_then_mark_published_round_trip"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\outbox_sql_test.rs",
+        "executable": "target\\debug\\build\\digua_common_event/bd7ea8b0948faceb\\out\\outbox_sql_test-bd7ea8b0948faceb.exe",
+        "tests": [
+          "claim_batch_mysql_keeps_question_mark_limit",
+          "claim_batch_postgres_rewrites_limit_to_numbered_placeholder",
+          "enqueue_mysql_uses_on_duplicate_key",
+          "enqueue_postgres_uses_on_conflict_do_nothing",
+          "enqueue_sql_rejects_unsafe_table_name",
+          "mark_published_keeps_current_timestamp_3_on_postgres",
+          "mark_published_mysql_keeps_question_marks",
+          "mark_published_postgres_numbers_placeholders_in_order",
+          "mark_published_single_id"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\perm_epoch.rs",
+        "executable": "target\\debug\\build\\digua_common_event/153b437e67a97451\\out\\perm_epoch-153b437e67a97451.exe",
+        "tests": [
+          "set_if_greater_is_monotonic"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\rabbit_integration.rs",
+        "executable": "target\\debug\\build\\digua_common_event/0ec19702f2f31a34\\out\\rabbit_integration-0ec19702f2f31a34.exe",
+        "tests": [
+          "outbox_loop_publishes_and_consumer_receives",
+          "publish_sends_to_topic_exchange"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_health/23cbcc1952373274\\out\\digua_common_health-23cbcc1952373274.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\health_test.rs",
+        "executable": "target\\debug\\build\\digua_common_health/5c10afb31962f1ae\\out\\health_test-5c10afb31962f1ae.exe",
+        "tests": [
+          "legacy_health_returns_ok",
+          "live_returns_ok_without_any_dependencies",
+          "ready_returns_503_after_mark_shutting_down",
+          "ready_returns_ok_when_no_dependencies_configured"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_http/a149cbe3c006b5c7\\out\\digua_common_http-a149cbe3c006b5c7.exe",
+        "tests": [
+          "circuit_breaker::tests::closed_by_default",
+          "circuit_breaker::tests::halfopen_concurrent_admission_capped",
+          "circuit_breaker::tests::halfopen_failure_reopens",
+          "circuit_breaker::tests::halfopen_success_quota_closes",
+          "circuit_breaker::tests::open_to_halfopen_transition_is_atomic",
+          "circuit_breaker::tests::open_transitions_to_halfopen_after_timeout",
+          "circuit_breaker::tests::opens_after_threshold",
+          "circuit_breaker::tests::success_resets_failures_in_closed",
+          "config::tests::builds_policy_and_breaker",
+          "config::tests::defaults_match_spec",
+          "config::tests::partial_json_fills_defaults",
+          "observer::tests::noop_observer_is_silent",
+          "observer::tests::recording_observer_captures_events",
+          "resilient::timeout_override_tests::call_streaming_with_timeout_overrides_default",
+          "resilient::timeout_override_tests::call_with_timeout_overrides_default_for_slow_upstream",
+          "resilient::timeout_override_tests::call_with_timeout_succeeds_for_fast_upstream",
+          "resilient::timeout_override_tests::call_without_override_uses_default_timeout",
+          "retry::tests::backoff_capped_at_max",
+          "retry::tests::circuit_open_never_retries",
+          "retry::tests::exhausted_attempts_no_retry",
+          "retry::tests::exponential_backoff_within_jitter_bound",
+          "retry::tests::status_retry_matrix",
+          "retry::tests::timeout_retry_only_idempotent"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\http_test.rs",
+        "executable": "target\\debug\\build\\digua_common_http/c290f4fdcb7b9fb2\\out\\http_test-c290f4fdcb7b9fb2.exe",
+        "tests": [
+          "client_builder_has_request_id",
+          "client_builder_is_chainable",
+          "client_builder_without_request_id"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\resilient_streaming_test.rs",
+        "executable": "target\\debug\\build\\digua_common_http/19f901ed0ce882ab\\out\\resilient_streaming_test-19f901ed0ce882ab.exe",
+        "tests": [
+          "call_streaming_records_5xx_failure_without_retry",
+          "call_streaming_returns_chunks_without_buffer"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\resilient_test.rs",
+        "executable": "target\\debug\\build\\digua_common_http/407407eb52b9be8c\\out\\resilient_test-407407eb52b9be8c.exe",
+        "tests": [
+          "breaker_opens_then_short_circuits",
+          "breaker_recovers_after_open_timeout",
+          "overall_deadline_caps_retries",
+          "post_502_not_retried",
+          "retries_502_for_idempotent_then_exhausts",
+          "success_returns_owned_body_and_records_success"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_jwt/4c68b05f90bcd19f\\out\\digua_common_jwt-4c68b05f90bcd19f.exe",
+        "tests": [
+          "cache::tests::install_from_pems_is_atomic_on_bad_input",
+          "cache::tests::legacy_sign_token_verifies_via_default_kid_install",
+          "cache::tests::sign_token_with_kid_stamps_header_and_verifies_via_installed_key"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\cache_test.rs",
+        "executable": "target\\debug\\build\\digua_common_jwt/f090cbc7e91970ff\\out\\cache_test-f090cbc7e91970ff.exe",
+        "tests": [
+          "parse_jwks_loads_rsa_keys_with_kid",
+          "parse_jwks_rejects_invalid_json",
+          "parse_jwks_skips_non_rsa_keys"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\service_jwt_test.rs",
+        "executable": "target\\debug\\build\\digua_common_jwt/80ede8a5258b6924\\out\\service_jwt_test-80ede8a5258b6924.exe",
+        "tests": [
+          "get_calls_http_when_cache_empty",
+          "get_for_tenant_isolates_cache_keys",
+          "get_for_tenant_mints_explicit_aud_and_tid",
+          "refresh_failure_propagates",
+          "sign_local_roundtrip_works_for_service_jwt"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\verify_test.rs",
+        "executable": "target\\debug\\build\\digua_common_jwt/2546e62e0fa1a290\\out\\verify_test-2546e62e0fa1a290.exe",
+        "tests": [
+          "expired_token_returns_expired_error",
+          "sign_then_verify_roundtrip_succeeds",
+          "tampered_signature_returns_invalid_signature",
+          "unknown_kid_returns_malformed",
+          "wrong_audience_returns_mismatch"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_log/13bf5e86ba1d10ee\\out\\digua_common_log-13bf5e86ba1d10ee.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\audit_test.rs",
+        "executable": "target\\debug\\build\\digua_common_log/b54b0232479e3ce1\\out\\audit_test-b54b0232479e3ce1.exe",
+        "tests": [
+          "audit_client_buffers_event_when_no_endpoint",
+          "audit_event_contains_all_fields",
+          "audit_event_with_optional_user"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\log_test.rs",
+        "executable": "target\\debug\\build\\digua_common_log/f538bc3811d6f53c\\out\\log_test-f538bc3811d6f53c.exe",
+        "tests": [
+          "request_id_generates_uuid_when_absent",
+          "request_id_handles_empty_string_as_none",
+          "request_id_handles_whitespace_as_none",
+          "request_id_is_clonable",
+          "request_id_passthrough_header"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_ratelimit/612e7dbe08a8064c\\out\\digua_common_ratelimit-612e7dbe08a8064c.exe",
+        "tests": [
+          "tests::multiple_requests_from_same_identity_are_counted"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\unit_test.rs",
+        "executable": "target\\debug\\build\\digua_common_ratelimit/93564e27b7f814ae\\out\\unit_test-93564e27b7f814ae.exe",
+        "tests": [
+          "default_limit_is_60_per_minute",
+          "limit_is_const_constructible",
+          "limit_new_sets_fields",
+          "limit_route_string_convention"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_telemetry/8ecac82f1d5a45c8\\out\\digua_common_telemetry-8ecac82f1d5a45c8.exe",
+        "tests": [
+          "otlp_exporter_registration_tests::init_tracing_registers_otlp_pipeline"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\current_trace_id_test.rs",
+        "executable": "target\\debug\\build\\digua_common_telemetry/39414944452e6573\\out\\current_trace_id_test-39414944452e6573.exe",
+        "tests": [
+          "returns_none_with_otel_subscriber_but_no_span",
+          "returns_none_without_subscriber",
+          "returns_trace_id_inside_active_span"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_telemetry_axum/e1d97a2d7ceff0bd\\out\\digua_common_telemetry_axum-e1d97a2d7ceff0bd.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\access_log_trace_id.rs",
+        "executable": "target\\debug\\build\\digua_common_telemetry_axum/55602a762ff4a473\\out\\access_log_trace_id-55602a762ff4a473.exe",
+        "tests": [
+          "access_log_contains_trace_id"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_common_validator/96613bf1ceb2f769\\out\\digua_common_validator-96613bf1ceb2f769.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\validator_test.rs",
+        "executable": "target\\debug\\build\\digua_common_validator/b244812b32068edb\\out\\validator_test-b244812b32068edb.exe",
+        "tests": [
+          "cn_mobile_accepts_valid",
+          "cn_mobile_handles_non_ascii",
+          "cn_mobile_rejects_invalid",
+          "strong_password_accepts_3_of_4_classes",
+          "strong_password_accepts_various_symbols",
+          "strong_password_rejects_weak",
+          "strong_password_requires_classes_and_length"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_file_sdk/0d228fe6ad1089b8\\out\\digua_file_sdk-0d228fe6ad1089b8.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\client_test.rs",
+        "executable": "target\\debug\\build\\digua_file_sdk/b300602c0e232756\\out\\client_test-b300602c0e232756.exe",
+        "tests": [
+          "all_json_methods_route_through_the_classifier",
+          "assert_matches_status_rejects_misclassified_variants",
+          "binary_download_200_preserves_raw_non_utf8_bytes",
+          "binary_download_classifies_http_statuses",
+          "binary_download_non_utf8_error_body_preserves_diagnostics",
+          "create_presign_posts_body_and_returns_presigned_url",
+          "download_error_response_is_error_not_file_content",
+          "download_file_401_maps_to_auth_error",
+          "download_file_returns_bytes_and_parses_disposition",
+          "get_file_info_returns_file_info",
+          "json_path_classifies_http_statuses",
+          "list_files_builds_query_and_parses_paged_response",
+          "multipart_upload_classifies_http_statuses",
+          "presign_401_maps_to_auth_error",
+          "transport_failure_is_network_on_all_paths",
+          "upload_file_sends_multipart_and_parses_file_info",
+          "upload_file_without_bearer_is_auth_error"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_http_client/908610bd1845abc9\\out\\digua_http_client-908610bd1845abc9.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\cache_test.rs",
+        "executable": "target\\debug\\build\\digua_http_client/2fa5dda6251231d4\\out\\cache_test-2fa5dda6251231d4.exe",
+        "tests": [
+          "caches_token_per_credential_pair",
+          "invalidating_a_credential_refetches",
+          "separate_credentials_have_separate_cache_entries"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\classify_status_test.rs",
+        "executable": "target\\debug\\build\\digua_http_client/1d444fdc02215ddf\\out\\classify_status_test-1d444fdc02215ddf.exe",
+        "tests": [
+          "empty_body_is_preserved_as_empty_details",
+          "exact_mapping_table",
+          "no_variant_is_network_for_any_status",
+          "non_utf8_safe_body_passthrough",
+          "success_statuses_never_reach_classifier_by_contract"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\client_test.rs",
+        "executable": "target\\debug\\build\\digua_http_client/3525c7db3a7ffeb7\\out\\client_test-3525c7db3a7ffeb7.exe",
+        "tests": [
+          "fetches_token_once_and_uses_for_subsequent_calls",
+          "user_bearer_passthrough_skips_token_fetch"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\integration_test.rs",
+        "executable": "target\\debug\\build\\digua_http_client/636bef7bf71ff323\\out\\integration_test-636bef7bf71ff323.exe",
+        "tests": [
+          "end_to_end_service_to_service_via_wiremock"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\sdk_base_test.rs",
+        "executable": "target\\debug\\build\\digua_http_client/3a97edbc9e690218\\out\\sdk_base_test-3a97edbc9e690218.exe",
+        "tests": [
+          "base_url_round_trip",
+          "force_refresh_is_noop_without_credential",
+          "force_refresh_triggers_refetch"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\transport_test.rs",
+        "executable": "target\\debug\\build\\digua_http_client/e82779efae3cdc1d\\out\\transport_test-e82779efae3cdc1d.exe",
+        "tests": [
+          "client_level_builder_exposes_retry_policy",
+          "empty_success_body_is_returned_as_empty_string",
+          "error_status_body_is_preserved_for_upstream_classification",
+          "fake_server_observes_connections_beyond_scripted_responses",
+          "get_retries_on_connection_error_then_succeeds",
+          "non_empty_success_body_is_preserved",
+          "post_does_not_retry_on_connection_error",
+          "put_and_delete_do_not_retry_by_default",
+          "repeated_connection_failures_return_network_after_configured_retries",
+          "retry_count_zero_disables_retry_even_for_get",
+          "retry_non_get_opt_in_retries_post",
+          "truncated_body_read_failure_surfaces_as_network_with_context",
+          "truncated_error_body_on_4xx_also_surfaces_as_network"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_iam_sdk/6282a4f03d12ae8c\\out\\digua_iam_sdk-6282a4f03d12ae8c.exe",
+        "tests": [
+          "model::pagination_query_tests::list_permissions_query_always_emits_required_pagination",
+          "model::pagination_query_tests::list_roles_query_always_emits_required_pagination",
+          "model::pagination_query_tests::list_users_query_always_emits_required_pagination"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\client_test.rs",
+        "executable": "target\\debug\\build\\digua_iam_sdk/895c7ca4be100bd6\\out\\client_test-895c7ca4be100bd6.exe",
+        "tests": [
+          "change_password_posts_old_and_new",
+          "create_role_posts_i32_data_scope",
+          "create_user_409_maps_to_conflict_error",
+          "create_user_posts_aligned_body_and_returns_user_response",
+          "create_user_serializes_no_tenant_slug_field",
+          "get_user_404_maps_to_not_found_error",
+          "get_user_returns_user_response",
+          "list_permissions_sends_required_paging_and_parses_string_category",
+          "list_roles_parses_string_data_scope",
+          "list_users_by_role_hits_v1_route",
+          "list_users_sends_org_unit_filter_and_parses_paged_response",
+          "login_401_maps_to_auth_error",
+          "login_posts_credentials_and_returns_tokens",
+          "logout_other_statuses_still_classify_normally",
+          "logout_treats_401_as_idempotent_success",
+          "logout_treats_403_as_idempotent_success",
+          "refresh_posts_refresh_token_and_parses_login_shaped_response",
+          "update_role_uses_put",
+          "update_user_uses_put"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_jwt_ctx/e6dbbc5214992454\\out\\digua_jwt_ctx-e6dbbc5214992454.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\extractor_test.rs",
+        "executable": "target\\debug\\build\\digua_jwt_ctx/e292123d858d14d9\\out\\extractor_test-e292123d858d14d9.exe",
+        "tests": [
+          "bad_signature_body_is_empty",
+          "bad_signature_returns_401",
+          "expired_token_body_is_empty",
+          "extractor_returns_principal",
+          "malformed_token_body_is_empty",
+          "missing_header_returns_401",
+          "missing_sub_claim_body_is_empty",
+          "missing_tid_claim_body_is_empty",
+          "wrong_signing_key_body_is_empty"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\from_token_test.rs",
+        "executable": "target\\debug\\build\\digua_jwt_ctx/614072ef38a51ede\\out\\from_token_test-614072ef38a51ede.exe",
+        "tests": [
+          "from_token_with_expected_aud_succeeds",
+          "from_token_with_tampered_signature_fails",
+          "from_token_with_valid_signature_succeeds"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\principal_tenant_test.rs",
+        "executable": "target\\debug\\build\\digua_jwt_ctx/2930857545e7d8fc\\out\\principal_tenant_test-2930857545e7d8fc.exe",
+        "tests": [
+          "missing_tid_returns_error",
+          "non_integer_tid_returns_error",
+          "parses_tid_claim_as_i64"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\principal_test.rs",
+        "executable": "target\\debug\\build\\digua_jwt_ctx/07b011dc410c866f\\out\\principal_test-07b011dc410c866f.exe",
+        "tests": [
+          "cross_tenant_defaults_false_when_missing",
+          "cross_tenant_parsed_from_ct_claim",
+          "has_permission_empty_string_is_filtered",
+          "has_permission_matches_existing",
+          "has_role_empty_string_is_filtered",
+          "has_role_matches_existing",
+          "invalid_authorization_format_is_error",
+          "invalid_base64_payload_is_error",
+          "invalid_jwt_format_is_error",
+          "missing_authorization_is_error",
+          "missing_sub_claim_is_error",
+          "missing_tid_returns_error",
+          "optional_fields_default",
+          "parses_jwt_payload"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\scope_test.rs",
+        "executable": "target\\debug\\build\\digua_jwt_ctx/917cd9c78d99c9e6\\out\\scope_test-917cd9c78d99c9e6.exe",
+        "tests": [
+          "cross_tenant_id_is_none",
+          "extracts_cross_tenant_when_ct_true",
+          "extracts_tenant_scope_from_jwt",
+          "missing_auth_returns_unauthorized",
+          "single_tenant_id"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_notification_sdk/a4c395d75e7f14d3\\out\\digua_notification_sdk-a4c395d75e7f14d3.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\client_test.rs",
+        "executable": "target\\debug\\build\\digua_notification_sdk/89d4656123058a47\\out\\client_test-89d4656123058a47.exe",
+        "tests": [
+          "create_announcement_posts_typed_recipients_and_parses_id_only_response",
+          "create_rejects_403_as_auth_error",
+          "get_announcement_returns_single_announcement",
+          "list_announcements_builds_query_and_parses_paged_response",
+          "publish_parses_id_status_user_count_result",
+          "revoke_parses_id_status_result_and_404_maps_to_not_found",
+          "unread_count_parses_count_field"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\digua_token_sdk/4396338a5bd83151\\out\\digua_token_sdk-4396338a5bd83151.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\client_test.rs",
+        "executable": "target\\debug\\build\\digua_token_sdk/521452696b13f2e0\\out\\client_test-521452696b13f2e0.exe",
+        "tests": [
+          "access_401_maps_to_auth_error",
+          "access_posts_grant_and_returns_tokens",
+          "create_api_key_returns_id_and_secret",
+          "create_service_jwt_grant_maps_409_to_conflict_error",
+          "create_service_jwt_grant_posts_body_and_returns_row",
+          "get_and_delete_service_jwt_grant_hit_path",
+          "hostile_path_params_cannot_change_request_structure",
+          "hostile_query_params_cannot_change_request_structure",
+          "list_api_keys_builds_query_and_parses_paged_response",
+          "list_service_jwt_grants_sends_filters_and_decodes_page",
+          "plain_params_keep_semantics_after_encoding",
+          "refresh_posts_refresh_token_and_returns_new_pair",
+          "revoke_posts_token_jti_and_returns_success",
+          "set_service_jwt_grant_status_puts_body"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\file_service/bc5150a9f63853aa\\out\\file_service-bc5150a9f63853aa.exe",
+        "tests": [
+          "routes::migration_state::tests::file_has_two_migrations"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\dump-openapi.rs",
+        "executable": "target\\debug\\build\\file_service/442b23f54909de34\\out\\dump_openapi_file_service-442b23f54909de34.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\main.rs",
+        "executable": "target\\debug\\build\\file_service/d2d271bfe8d58cd1\\out\\file_service-d2d271bfe8d58cd1.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\error_codes_test.rs",
+        "executable": "target\\debug\\build\\file_service/cd721da80a2d3c80\\out\\error_codes_test-cd721da80a2d3c80.exe",
+        "tests": [
+          "file_not_found_returns_1001",
+          "file_too_large_returns_2002",
+          "file_upload_failed_returns_2001",
+          "presign_expired_returns_3001",
+          "tenant_scope_required_returns_1002"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\local_storage_test.rs",
+        "executable": "target\\debug\\build\\file_service/362601be7264fdf8\\out\\local_storage_test-362601be7264fdf8.exe",
+        "tests": [
+          "local_storage_delete_is_idempotent"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\models_test.rs",
+        "executable": "target\\debug\\build\\file_service/c5e48a9ddb9c6411\\out\\models_test-c5e48a9ddb9c6411.exe",
+        "tests": [
+          "create_presign_url_get",
+          "create_presign_url_put",
+          "presign_operation_is_strict_and_serializes_lowercase",
+          "query_files_defaults",
+          "query_files_with_filters",
+          "upload_file_meta_serialization",
+          "upload_file_meta_temporary"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_correctness_test.rs",
+        "executable": "target\\debug\\build\\file_service/24f1389c7888b4c0\\out\\pg_correctness_test-24f1389c7888b4c0.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_roundtrip_test.rs",
+        "executable": "target\\debug\\build\\file_service/2d72f9b02dbaa2f5\\out\\pg_roundtrip_test-2d72f9b02dbaa2f5.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\query_files_test.rs",
+        "executable": "target\\debug\\build\\file_service/2a23b29fe01235f4\\out\\query_files_test-2a23b29fe01235f4.exe",
+        "tests": [
+          "cross_tenant_query_can_narrow_by_client_tenant_id",
+          "filter_by_filename_only_fuzzy",
+          "filter_by_user_id_and_filename_combined",
+          "filter_by_user_id_only",
+          "http_max_page_returns_empty_page_without_panic",
+          "no_match_returns_empty_result",
+          "pagination_orders_desc_and_pages_do_not_overlap",
+          "pagination_total_is_full_match_count",
+          "service_level_offset_is_wide_integer_safe",
+          "service_level_pagination_boundary_semantics",
+          "single_scope_ignores_client_tenant_id_no_leak",
+          "tenant_totals_do_not_leak_across_tenants"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\tenant_isolation_test.rs",
+        "executable": "target\\debug\\build\\file_service/ff4f76b6acc8d257\\out\\tenant_isolation_test-ff4f76b6acc8d257.exe",
+        "tests": [
+          "cross_tenant_upload_is_rejected",
+          "missing_authorization_is_rejected",
+          "platform_admin_cross_tenant_file",
+          "tenant_a_cannot_delete_tenant_b_file",
+          "user_jwt_rejected_on_file_routes"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\upload_hash_test.rs",
+        "executable": "target\\debug\\build\\file_service/0e0f5d2dd0cf3cd5\\out\\upload_hash_test-0e0f5d2dd0cf3cd5.exe",
+        "tests": [
+          "different_content_produces_different_hash",
+          "empty_file_hashes_to_sha256_of_empty",
+          "hash_is_content_based_not_filename_based",
+          "oversize_upload_leaves_no_success_record",
+          "upload_persists_sha256_of_known_content"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\main.rs",
+        "executable": "target\\debug\\build\\iam_outbox_publisher/bad8969bf3f3c1ee\\out\\iam_outbox_publisher-bad8969bf3f3c1ee.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\iam_service/d689814770eba8a2\\out\\iam_service-d689814770eba8a2.exe",
+        "tests": [
+          "config::tests::apply_env_overrides_numeric_fields",
+          "config::tests::apply_env_overrides_string_fields",
+          "config::tests::embedded_default_yaml_deserializes",
+          "config::tests::empty_env_leaves_config_untouched",
+          "config::tests::load_config_with_env_end_to_end_seed_then_read",
+          "config::tests::load_config_with_env_fails_when_urls_missing",
+          "config::tests::malformed_numeric_env_keeps_yaml_value",
+          "config::tests::seed_race_only_one_writer_wins",
+          "config::tests::seed_returns_false_on_existing_file",
+          "config::tests::seed_writes_file_when_absent",
+          "config::tests::validate_passes_when_urls_provided_via_env",
+          "config::tests::validate_rejects_missing_database_url",
+          "config::tests::validate_rejects_whitespace_only_url",
+          "routes::internal_migration_state::tests::iam_has_seven_migrations",
+          "service::bootstrap::admin_steps::tests::admin_credentials_accept_valid_input",
+          "service::bootstrap::admin_steps::tests::admin_credentials_reject_bad_username",
+          "service::bootstrap::admin_steps::tests::admin_credentials_reject_missing_fields",
+          "service::bootstrap::admin_steps::tests::admin_credentials_reject_short_password",
+          "service::bootstrap::admin_steps::tests::credentials_needed_semantics",
+          "service::bootstrap::executor::tests::instance_id_format",
+          "service::bootstrap::executor::tests::lock_timeout_classification_rejects_non_db_errors",
+          "service::bootstrap::executor::tests::truncate_summary_bounds",
+          "service::bootstrap::steps::tests::initial_state_has_all_steps_pending",
+          "service::bootstrap::steps::tests::parse_roundtrip_and_forward_compat",
+          "service::bootstrap::steps::tests::steps_json_never_contains_credentials",
+          "service::bootstrap::tests::constant_time_eq_basic",
+          "service::bootstrap::tests::init_password_missing_when_env_unset",
+          "service::bootstrap::tests::verify_password_rejects_missing_header",
+          "service::bootstrap::token_steps::tests::ensure_response_defaults_empty",
+          "service::bootstrap::token_steps::tests::grant_pairs_match_design",
+          "service::bootstrap::token_steps::tests::readiness_response_parses_minimal_json",
+          "service::bootstrap::token_steps::tests::required_identities_cover_known_topology"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\dump-openapi.rs",
+        "executable": "target\\debug\\build\\iam_service/815f89b5b3217f59\\out\\dump_openapi_iam_service-815f89b5b3217f59.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\reset-password.rs",
+        "executable": "target\\debug\\build\\iam_service/3f6dbc4bcb4e5412\\out\\iam_reset_password-3f6dbc4bcb4e5412.exe",
+        "tests": [
+          "tests::generated_password_has_expected_length_and_alphabet",
+          "tests::parse_rejects_unknown_flag_and_dangling_value",
+          "tests::parse_requires_username",
+          "tests::parse_with_explicit_password"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\main.rs",
+        "executable": "target\\debug\\build\\iam_service/a165d93eedd5a519\\out\\iam_service-a165d93eedd5a519.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_migration_recovery_test.rs",
+        "executable": "target\\debug\\build\\iam_service/edcd078cb6ae1a60\\out\\bootstrap_migration_recovery_test-edcd078cb6ae1a60.exe",
+        "tests": [
+          "mysql_ensure_schema_is_idempotent_on_fresh_and_migrated_db",
+          "mysql_v011_recovers_when_table_exists_but_index_missing",
+          "mysql_v012_recovers_when_index_missing_and_when_column_missing"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_pg_test.rs",
+        "executable": "target\\debug\\build\\iam_service/1d54676ea6dc9d91\\out\\bootstrap_pg_test-1d54676ea6dc9d91.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_test.rs",
+        "executable": "target\\debug\\build\\iam_service/f35d485b5ee19ff5\\out\\bootstrap_test-f35d485b5ee19ff5.exe",
+        "tests": [
+          "admin_conflict_not_overwritten",
+          "claimed_user_missing_fails_closed",
+          "different_username_recovery_conflicts",
+          "failed_state_persist_failure_is_surfaced_as_internal",
+          "first_bootstrap_success_then_404",
+          "http_password_contract",
+          "persist_rowcount_anomalies_are_surfaced_as_internal",
+          "recovery_after_dependency_failure",
+          "recovery_confirms_remote_steps_via_check",
+          "s03_s04_missing_claim_fails_closed",
+          "s03_s04_pending_recovers_without_credentials"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\change_password_test.rs",
+        "executable": "target\\debug\\build\\iam_service/426068762111c79a\\out\\change_password_test-426068762111c79a.exe",
+        "tests": [
+          "tests::change_password_request_accepts_valid_input",
+          "tests::change_password_request_rejects_overlong_new_password",
+          "tests::change_password_request_rejects_short_new_password",
+          "tests::change_password_request_rejects_short_old_password"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\integration_test.rs",
+        "executable": "target\\debug\\build\\iam_service/e9bcbb6aede4cb90\\out\\integration_test-e9bcbb6aede4cb90.exe",
+        "tests": [
+          "tests::test_config_loading",
+          "tests::test_state_creation"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\internal_membership_test.rs",
+        "executable": "target\\debug\\build\\iam_service/120421c6f948fdf8\\out\\internal_membership_test-120421c6f948fdf8.exe",
+        "tests": [
+          "membership_bootstrap_no_users_returns_empty_mappings",
+          "membership_bootstrap_rejects_missing_auth",
+          "membership_bootstrap_rejects_wrong_aud",
+          "membership_bootstrap_returns_full_mapping",
+          "membership_bootstrap_skips_deleted_users",
+          "membership_bootstrap_tenant_isolation",
+          "membership_bootstrap_uses_primary_dept"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\internal_users_test.rs",
+        "executable": "target\\debug\\build\\iam_service/e2550c1578eb5a7e\\out\\internal_users_test-e2550c1578eb5a7e.exe",
+        "tests": [
+          "internal_users_by_dept_returns_member_user_ids",
+          "internal_users_by_role_returns_member_user_ids",
+          "internal_users_tenant_isolation",
+          "missing_tenant_id_returns_400",
+          "non_numeric_tenant_id_returns_400",
+          "valid_tenant_id_returns_200"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\outbox_archive_test.rs",
+        "executable": "target\\debug\\build\\iam_service/0a0ae399116fd7ec\\out\\outbox_archive_test-0a0ae399116fd7ec.exe",
+        "tests": [
+          "archive_batches_at_1000",
+          "archive_get_lock_prevents_concurrent_runs",
+          "archive_moves_published_rows_older_than_24h",
+          "archive_skips_unpublished_rows",
+          "archive_window_picks_up_late_published",
+          "publisher_main_loop_unaffected_during_archive",
+          "purge_deletes_old_archive_rows",
+          "run_once_releases_lock_on_completion"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\permission_changed_test.rs",
+        "executable": "target\\debug\\build\\iam_service/701a71d0220851c7\\out\\permission_changed_test-701a71d0220851c7.exe",
+        "tests": [
+          "assign_permissions_emits_event_and_stamps_epochs",
+          "assign_permissions_rolls_back_on_pk_violation",
+          "assign_permissions_with_no_users_emits_nothing",
+          "login_succeeded_event_carries_real_tenant_id",
+          "permission_changed_event_carries_actor_id",
+          "permission_changed_event_carries_real_tenant_id",
+          "permission_delete_emits_permission_deleted",
+          "permission_disable_emits_permission_disabled",
+          "role_delete_emits_role_deleted",
+          "role_disable_emits_role_disabled"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\permission_create_test.rs",
+        "executable": "target\\debug\\build\\iam_service/590f2a00f8657556\\out\\permission_create_test-590f2a00f8657556.exe",
+        "tests": [
+          "create_permission_round_trip"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_roundtrip_test.rs",
+        "executable": "target\\debug\\build\\iam_service/bfd7b1b0198f8740\\out\\pg_roundtrip_test-bfd7b1b0198f8740.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\swagger_test.rs",
+        "executable": "target\\debug\\build\\iam_service/cc81a6dbf24fd3ba\\out\\swagger_test-cc81a6dbf24fd3ba.exe",
+        "tests": [
+          "openapi_contains_core_paths",
+          "openapi_has_bearer_security_scheme"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\tenant_hardening_test.rs",
+        "executable": "target\\debug\\build\\iam_service/175c786876e3c3cf\\out\\tenant_hardening_test-175c786876e3c3cf.exe",
+        "tests": [
+          "cross_tenant_and_get_claims",
+          "tid_missing_returns_error"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\tenant_isolation_test.rs",
+        "executable": "target\\debug\\build\\iam_service/f6872942d56b6ca1\\out\\tenant_isolation_test-f6872942d56b6ca1.exe",
+        "tests": [
+          "org_units_are_tenant_isolated",
+          "platform_admin_point_query_cross_tenant",
+          "roles_are_tenant_isolated",
+          "users_are_tenant_isolated"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\tenant_register_test.rs",
+        "executable": "target\\debug\\build\\iam_service/4d81fe1bf7227a86\\out\\tenant_register_test-4d81fe1bf7227a86.exe",
+        "tests": [
+          "register_creates_per_tenant_admin_role_with_permissions",
+          "register_tenant_creates_tenant_and_admin_and_outbox",
+          "register_tenant_duplicate_slug_returns_conflict",
+          "two_tenants_can_have_same_admin_username",
+          "v004_migration_adds_tenant_id_and_rescopes_seed_role"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\user_roles_assign_test.rs",
+        "executable": "target\\debug\\build\\iam_service/29e8cf48aca63266\\out\\user_roles_assign_test-29e8cf48aca63266.exe",
+        "tests": [
+          "assign_user_roles_dedups_input",
+          "assign_user_roles_empty_clears_and_emits",
+          "assign_user_roles_no_change_skips_write",
+          "assign_user_roles_rejects_disabled_role",
+          "assign_user_roles_rejects_invalid_role_id",
+          "assign_user_roles_replaces_and_emits_event",
+          "assign_user_roles_user_not_found"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\notification_service/e8eda9343ffe274a\\out\\notification_service-e8eda9343ffe274a.exe",
+        "tests": [
+          "config::tests::apply_env_overrides_string_and_url_fields",
+          "config::tests::embedded_default_yaml_deserializes",
+          "config::tests::empty_env_leaves_config_untouched",
+          "config::tests::load_with_env_end_to_end_seed_then_read",
+          "config::tests::load_with_env_fails_when_urls_missing",
+          "config::tests::malformed_numeric_env_keeps_yaml_value",
+          "config::tests::seed_race_only_one_writer_wins",
+          "config::tests::seed_returns_false_on_existing_file",
+          "config::tests::seed_writes_file_when_absent",
+          "config::tests::server_port_env_rebinds_port_only",
+          "config::tests::server_port_env_wins_over_http_addr_only_when_applied_later",
+          "config::tests::validate_passes_when_urls_provided_via_env",
+          "config::tests::validate_rejects_missing_mysql_and_redis_url",
+          "config::tests::validate_rejects_whitespace_only_url",
+          "consumer::placeholder::tests::leaves_unknown_placeholders_intact",
+          "consumer::placeholder::tests::repeated_placeholders_all_replaced",
+          "consumer::placeholder::tests::replaces_known_placeholders",
+          "db::tests::first_line_skips_comments_and_blanks",
+          "db::tests::init_sql_contains_all_tables",
+          "db::tests::init_sql_outbox_columns",
+          "db::tests::init_sql_seeds_welcome_template",
+          "db::tests::marker_tables_match_mysql_side",
+          "db::tests::migration_comments_have_no_ascii_semicolons",
+          "db::tests::migrations_are_versioned_in_order",
+          "db::tests::postgres_scripts_use_pg_types_only",
+          "migration_state_route::tests::notification_has_four_migrations",
+          "service::announcement_service::tests::fallback_template_is_non_empty",
+          "service::announcement_service::tests::placeholder_defaults_kick_in_for_empty_payload"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\dump-openapi.rs",
+        "executable": "target\\debug\\build\\notification_service/f2917d1c3f4aa6ca\\out\\dump_openapi_notification_service-f2917d1c3f4aa6ca.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\main.rs",
+        "executable": "target\\debug\\build\\notification_service/2289255dc6cd9205\\out\\notification_service-2289255dc6cd9205.exe",
+        "tests": [
+          "config::tests::apply_env_overrides_string_and_url_fields",
+          "config::tests::embedded_default_yaml_deserializes",
+          "config::tests::empty_env_leaves_config_untouched",
+          "config::tests::load_with_env_end_to_end_seed_then_read",
+          "config::tests::load_with_env_fails_when_urls_missing",
+          "config::tests::malformed_numeric_env_keeps_yaml_value",
+          "config::tests::seed_race_only_one_writer_wins",
+          "config::tests::seed_returns_false_on_existing_file",
+          "config::tests::seed_writes_file_when_absent",
+          "config::tests::server_port_env_rebinds_port_only",
+          "config::tests::server_port_env_wins_over_http_addr_only_when_applied_later",
+          "config::tests::validate_passes_when_urls_provided_via_env",
+          "config::tests::validate_rejects_missing_mysql_and_redis_url",
+          "config::tests::validate_rejects_whitespace_only_url",
+          "config_logging_tests::keeps_non_sensitive_url_intact",
+          "config_logging_tests::opaque_urls_with_allowed_schemes_are_redacted_wholesale",
+          "config_logging_tests::redacts_amqp_credentials",
+          "config_logging_tests::redacts_mysql_username_and_password",
+          "config_logging_tests::redacts_postgres_username_and_password",
+          "config_logging_tests::redacts_redis_password",
+          "config_logging_tests::redacts_sensitive_query_param_values",
+          "config_logging_tests::startup_log_config_handles_blank_urls_from_default_yaml",
+          "config_logging_tests::startup_log_config_output_has_no_credentials",
+          "config_logging_tests::unparseable_or_unsupported_url_redacted_wholesale",
+          "consumer::placeholder::tests::leaves_unknown_placeholders_intact",
+          "consumer::placeholder::tests::repeated_placeholders_all_replaced",
+          "consumer::placeholder::tests::replaces_known_placeholders",
+          "db::tests::first_line_skips_comments_and_blanks",
+          "db::tests::init_sql_contains_all_tables",
+          "db::tests::init_sql_outbox_columns",
+          "db::tests::init_sql_seeds_welcome_template",
+          "db::tests::marker_tables_match_mysql_side",
+          "db::tests::migration_comments_have_no_ascii_semicolons",
+          "db::tests::migrations_are_versioned_in_order",
+          "db::tests::postgres_scripts_use_pg_types_only",
+          "migration_state_route::tests::notification_has_four_migrations",
+          "service::announcement_service::tests::fallback_template_is_non_empty",
+          "service::announcement_service::tests::placeholder_defaults_kick_in_for_empty_payload"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\outbox_publisher.rs",
+        "executable": "target\\debug\\build\\notification_service/17b601f90c8243d0\\out\\ntf_outbox_publisher-17b601f90c8243d0.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\announcement_publish_test.rs",
+        "executable": "target\\debug\\build\\notification_service/fe094381515cfa6d\\out\\announcement_publish_test-fe094381515cfa6d.exe",
+        "tests": [
+          "publish_dept_scope_uses_local_projection",
+          "publish_inserts_deliveries_status_and_outbox",
+          "publish_is_idempotent_no_duplicate_outbox",
+          "publish_role_scope_uses_local_projection",
+          "publish_with_mixed_scopes_user_only",
+          "publish_with_no_user_scopes_does_nothing",
+          "published_announcement_visible_on_reload_without_ws"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\announcement_recipient_test.rs",
+        "executable": "target\\debug\\build\\notification_service/c58fedab1119d630\\out\\announcement_recipient_test-c58fedab1119d630.exe",
+        "tests": [
+          "publish_announcement_dept_scope_resolves_via_local_projection",
+          "publish_announcement_large_role_fanout_writes_all_deliveries",
+          "publish_announcement_mixed_scopes_dedup",
+          "publish_announcement_role_scope_resolves_via_local_projection",
+          "publish_announcement_role_scope_unknown_role_writes_no_deliveries"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\announcement_tenant_security_test.rs",
+        "executable": "target\\debug\\build\\notification_service/64ffaf888171d6a9\\out\\announcement_tenant_security_test-64ffaf888171d6a9.exe",
+        "tests": [
+          "create_writes_verified_tenant_id",
+          "cross_tenant_and_undelivered_users_cannot_read_detail",
+          "cross_tenant_revoke_is_rejected",
+          "list_filters_pinned_and_active",
+          "mark_read_three_states_respect_expiry_and_visibility",
+          "pagination_total_counts_all_matches_not_page_size",
+          "read_all_limits_to_delivered_published_same_tenant",
+          "undelivered_user_cannot_mark_read",
+          "unread_count_db_matches_deliveries_minus_reads"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\iam_client_test.rs",
+        "executable": "target\\debug\\build\\notification_service/55913fb87bcdaa79\\out\\iam_client_test-55913fb87bcdaa79.exe",
+        "tests": [
+          "by_dept_passes_tenant_id_in_query",
+          "by_role_passes_tenant_id_in_query",
+          "fetch_items_returns_error_on_500"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\integration_test.rs",
+        "executable": "target\\debug\\build\\notification_service/3a5a2bc9c4beb86e\\out\\integration_test-3a5a2bc9c4beb86e.exe",
+        "tests": [
+          "create_then_deliver_then_read_flow"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\membership_projection_test.rs",
+        "executable": "target\\debug\\build\\notification_service/82721308ce45e1f9\\out\\membership_projection_test-82721308ce45e1f9.exe",
+        "tests": [
+          "apply_dept_changed_to_none_clears_dept",
+          "apply_dept_changed_updates_dept_id",
+          "apply_role_assigned_inserts_then_resolves_by_role",
+          "apply_role_unassigned_on_missing_user_is_noop",
+          "apply_role_unassigned_removes_role_from_json_array",
+          "out_of_order_event_does_not_overwrite_newer_state",
+          "replace_projection_does_not_touch_other_tenants",
+          "replace_projection_wipes_and_reinserts_for_tenant"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_roundtrip_test.rs",
+        "executable": "target\\debug\\build\\notification_service/151dd107df52339d\\out\\pg_roundtrip_test-151dd107df52339d.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\rate_limit_config_test.rs",
+        "executable": "target\\debug\\build\\notification_service/0a7ae4eb8e29d1a0\\out\\rate_limit_config_test-0a7ae4eb8e29d1a0.exe",
+        "tests": [
+          "default_limits_have_anti_spam_on_create",
+          "default_limits_have_publish_and_revoke",
+          "default_limits_include_seven_routes"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\recipient_resolver_test.rs",
+        "executable": "target\\debug\\build\\notification_service/765c062274880d79\\out\\recipient_resolver_test-765c062274880d79.exe",
+        "tests": [
+          "expand_dedupes_users_across_scopes"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\rest_handler_test.rs",
+        "executable": "target\\debug\\build\\notification_service/b06868fb3f3aac66\\out\\rest_handler_test-b06868fb3f3aac66.exe",
+        "tests": [
+          "publish_allowed_by_permission_code_without_admin_role",
+          "publish_forbidden_without_permission_code_or_manage_role",
+          "publish_legacy_admin_role_still_allowed_via_compatibility_path",
+          "publish_permission_code_exists_in_generated_contract",
+          "read_all_zeros_unread_count",
+          "read_one_cross_tenant_returns_404",
+          "read_one_decreases_unread_count",
+          "read_one_expired_returns_404_and_writes_no_read_row",
+          "read_one_first_time_returns_changed_true",
+          "read_one_missing_announcement_returns_404",
+          "read_one_repeat_is_idempotent_and_returns_changed_false",
+          "read_one_undelivered_returns_404",
+          "unread_count_correct_when_redis_errors",
+          "unread_count_ignores_stale_redis_value",
+          "unread_count_is_tenant_isolated",
+          "unread_count_reflects_publish_delivery_immediately",
+          "unread_count_zero_when_no_deliveries"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\welcome_consumer_test.rs",
+        "executable": "target\\debug\\build\\notification_service/93acce9bfb64af82\\out\\welcome_consumer_test-93acce9bfb64af82.exe",
+        "tests": [
+          "welcome_enqueues_outbox_event_in_same_tx",
+          "welcome_idempotent_and_renders_template",
+          "welcome_redelivery_does_not_double_enqueue_outbox"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\prue_backend/70f77d324851a304\\out\\prue_backend-70f77d324851a304.exe",
+        "tests": [
+          "routes::migration_state::tests::prue_has_one_migration_dual_dialect",
+          "service::etag::tests::different_value_yields_different_etag",
+          "service::etag::tests::key_order_does_not_change_etag",
+          "service::etag::tests::same_value_yields_same_etag",
+          "service::sanitize::tests::nodes_without_meta_are_untouched",
+          "service::sanitize::tests::strips_nested_menu_field",
+          "service::sanitize::tests::strips_top_level_menu_field",
+          "service::sanitize::tests::unrelated_meta_keys_are_preserved"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\dump-openapi.rs",
+        "executable": "target\\debug\\build\\prue_backend/7989652ecb31a2f9\\out\\dump_openapi_prue_backend-7989652ecb31a2f9.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\main.rs",
+        "executable": "target\\debug\\build\\prue_backend/4cad12fae9796c03\\out\\prue_backend-4cad12fae9796c03.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\menu_config_model_test.rs",
+        "executable": "target\\debug\\build\\prue_backend/d0dee242819d83b0\\out\\menu_config_model_test-d0dee242819d83b0.exe",
+        "tests": [
+          "api_response_uses_pure_admin_shape",
+          "create_menu_config_serializes_roles_and_auths_as_strings",
+          "validate_routes_json_accepts_nested_routes",
+          "validate_routes_json_rejects_duplicate_path",
+          "validate_routes_json_rejects_non_string_roles"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\menu_config_service_test.rs",
+        "executable": "target\\debug\\build\\prue_backend/bd78697d3c524b05\\out\\menu_config_service_test-bd78697d3c524b05.exe",
+        "tests": [
+          "active_routes_strips_menu_field_recursively",
+          "create_after_soft_delete_does_not_rewind_version",
+          "create_assigns_non_empty_etag",
+          "update_with_matching_etag_rotates_etag",
+          "update_with_stale_etag_returns_etag_conflict",
+          "update_without_if_match_etag_returns_validation_error"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_roundtrip_test.rs",
+        "executable": "target\\debug\\build\\prue_backend/790422ae22fbd5f1\\out\\pg_roundtrip_test-790422ae22fbd5f1.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\lib.rs",
+        "executable": "target\\debug\\build\\token_service/aad9c94ebb8622cb\\out\\token_service-aad9c94ebb8622cb.exe",
+        "tests": [
+          "audit::tests::failed_restore_uses_dedicated_event_type",
+          "audit::tests::records_are_append_only_and_parseable",
+          "config::tests::consul_default_applied",
+          "config::tests::default_config_has_empty_grant_admins",
+          "config::tests::default_config_has_empty_sensitive_fields",
+          "config::tests::empty_env_leaves_config_untouched",
+          "config::tests::env_overlay_accepts_postgres_db_type",
+          "config::tests::env_overlay_bootstrap_admins_do_not_leak_into_grant_admins",
+          "config::tests::env_overlay_numeric_fields",
+          "config::tests::env_overlay_sets_db_type_verbatim",
+          "config::tests::env_overlay_sets_grant_admins",
+          "config::tests::env_overlay_string_fields",
+          "config::tests::env_overlay_unknown_db_type_keeps_yaml_value",
+          "config::tests::load_config_missing_file_falls_back_to_default",
+          "config::tests::load_config_with_env_end_to_end",
+          "config::tests::load_config_with_env_fails_when_required_missing",
+          "config::tests::malformed_numeric_env_keeps_yaml_value",
+          "config::tests::parse_admin_subjects_drops_empty_items",
+          "config::tests::parse_grant_admins_empty_input_is_fail_closed",
+          "config::tests::parse_grant_admins_trims_and_normalizes",
+          "config::tests::parse_invalid_db_type",
+          "config::tests::parse_mysql_config",
+          "config::tests::validate_passes_when_all_required_fields_set",
+          "config::tests::validate_rejects_default_config",
+          "config::tests::validate_rejects_whitespace_only_fields",
+          "config::tests::yaml_config_accepts_grant_admins_list",
+          "db::tests::grant_pk_contract_holds_across_dialects_and_v005_is_state_aware",
+          "db::tests::init_sql_contains_all_marker_tables",
+          "db::tests::migration_comments_have_no_ascii_semicolons",
+          "db::tests::migrations_are_versioned_in_order",
+          "db::tests::postgres_scripts_use_pg_types_only",
+          "db::tests::v002_has_its_own_sentinel_marker",
+          "db::tests::v002_sql_creates_its_sentinel_table",
+          "keystore::tests::backup_checksum_mismatch_is_rejected_without_touching_live_keystore",
+          "keystore::tests::backup_records_audit_without_key_material",
+          "keystore::tests::backup_restore_preserves_old_tokens",
+          "keystore::tests::backup_snapshots_fresh_disk_state_not_stale_memory",
+          "keystore::tests::backup_with_unsupported_envelope_version_is_rejected",
+          "keystore::tests::concurrent_backup_and_restore_stay_consistent",
+          "keystore::tests::concurrent_backups_to_same_target_never_corrupt_each_other",
+          "keystore::tests::concurrent_owner_replacement_never_lets_old_owner_delete_new_lock",
+          "keystore::tests::concurrent_rotate_and_backup_produce_serialized_consistent_backups",
+          "keystore::tests::container_recreation_keeps_key_unchanged",
+          "keystore::tests::corrupt_keystore_fails_closed_without_regenerating",
+          "keystore::tests::corrupt_legacy_pem_fails_closed",
+          "keystore::tests::corrupt_pem_inside_keystore_fails_closed",
+          "keystore::tests::dead_holder_lock_is_taken_over_and_ownership_rewritten",
+          "keystore::tests::failed_backup_does_not_damage_existing_backup",
+          "keystore::tests::failed_restore_rolls_back_and_keeps_old_tokens_verifiable",
+          "keystore::tests::first_boot_generates_keystore",
+          "keystore::tests::half_missing_legacy_pair_fails_closed",
+          "keystore::tests::jwks_entries_cover_active_and_retiring_with_correct_components",
+          "keystore::tests::jwt_survives_restart",
+          "keystore::tests::kid_is_stable_across_pem_reencoding",
+          "keystore::tests::legacy_bare_keystore_backup_is_rejected",
+          "keystore::tests::legacy_or_corrupt_lock_content_taken_over_only_when_unheld",
+          "keystore::tests::legacy_pair_import_keeps_default_kid_and_tokens_work",
+          "keystore::tests::lifecycle_audit_is_persisted_and_never_contains_key_material",
+          "keystore::tests::live_holder_lock_is_never_reclaimed_even_when_aged",
+          "keystore::tests::lock_contention_fails_fast_and_recovers",
+          "keystore::tests::lock_drop_does_not_remove_foreign_owner_lock",
+          "keystore::tests::lock_drop_removes_own_lock",
+          "keystore::tests::lock_file_is_exclusive_while_held_on_windows",
+          "keystore::tests::mismatched_private_public_pair_fails_closed",
+          "keystore::tests::restore_rejects_corrupt_backup_without_touching_live_keystore",
+          "keystore::tests::retire_then_remove_lifecycle",
+          "keystore::tests::rotate_persists_and_reload_is_consistent",
+          "keystore::tests::rotation_keeps_old_tokens_verifiable",
+          "keystore::tests::second_boot_loads_same_key",
+          "keystore::tests::sequential_lock_acquires_never_leak_state",
+          "keystore::tests::stale_snapshot_cannot_overwrite_a_newer_rotation",
+          "keystore::tests::successful_restore_snapshots_previous_state_and_verifies_old_tokens",
+          "models::bootstrap_token::tests::audit_actions_are_stable_strings",
+          "models::bootstrap_token::tests::audit_actor_roundtrip",
+          "models::bootstrap_token::tests::create_seed_file_exclusive_creates_with_content",
+          "models::bootstrap_token::tests::create_seed_file_exclusive_never_overwrites_existing_file",
+          "models::bootstrap_token::tests::digest_token_matches_known_sha256_vector",
+          "models::bootstrap_token::tests::generate_seed_file_roundtrips_with_all_default_owners",
+          "models::bootstrap_token::tests::is_sha256_digest_discriminates_versioned_digest_from_plaintext",
+          "models::bootstrap_token::tests::parse_seed_file_accepts_64hex_and_rejects_whitespace_or_short_tokens",
+          "models::bootstrap_token::tests::parse_seed_file_accepts_distinct_tokens_for_every_owner",
+          "models::bootstrap_token::tests::parse_seed_file_accepts_valid_services",
+          "models::bootstrap_token::tests::parse_seed_file_rejects_bad_owner_charset_and_empty_token",
+          "models::bootstrap_token::tests::parse_seed_file_rejects_change_me_placeholders",
+          "models::bootstrap_token::tests::parse_seed_file_rejects_duplicate_owner",
+          "models::bootstrap_token::tests::parse_seed_file_rejects_duplicate_token_across_owners",
+          "models::bootstrap_token::tests::parse_seed_file_rejects_empty_services",
+          "models::bootstrap_token::tests::parse_seed_file_rejects_invalid_json",
+          "models::bootstrap_token::tests::parse_seed_file_rejects_set_by_ops_placeholder",
+          "models::bootstrap_token::tests::parse_seed_file_trims_whitespace",
+          "models::bootstrap_token::tests::placeholder_detection_spares_dev_default_tokens",
+          "models::bootstrap_token::tests::placeholder_example_file_is_rejected_as_production_config",
+          "models::bootstrap_token::tests::seed_policy_dev_optin_yields_builtin_defaults",
+          "models::bootstrap_token::tests::seed_policy_empty_values_count_as_unset",
+          "models::bootstrap_token::tests::seed_policy_file_without_dev_optin_reads_file",
+          "models::bootstrap_token::tests::seed_policy_legacy_csv_with_file_warns_but_uses_file",
+          "models::bootstrap_token::tests::seed_policy_legacy_csv_without_file_refuses_with_migration_hint",
+          "models::bootstrap_token::tests::seed_policy_no_config_no_dev_optin_refuses",
+          "models::bootstrap_token::tests::validate_owner_matches_service_identity_rules",
+          "models::service_jwt_grant::tests::actor_type_and_id_roundtrip",
+          "models::service_jwt_grant::tests::audit_actions_are_stable_strings",
+          "models::service_jwt_grant::tests::canonical_owner_strips_grace_suffix",
+          "models::service_jwt_grant::tests::parse_status_only_accepts_enums",
+          "models::service_jwt_grant::tests::service_identity_validation_matches_admin_owner_rules",
+          "models::service_jwt_grant::tests::system_grants_have_no_wildcards_and_distinct_endpoints",
+          "routes::jwks::tests::build_jwks_lists_active_and_retiring_kids",
+          "routes::jwks::tests::build_jwks_rejects_garbage_pem",
+          "routes::jwks::tests::build_jwks_single_key_carries_kid_and_components",
+          "routes::keys_admin::tests::entry_view_marks_active_and_maps_status",
+          "routes::migration_state::tests::migration_descriptors_match_db_migrations",
+          "routes::migration_state::tests::token_has_eight_migrations",
+          "routes::refresh::tests::decode_legacy_refresh_token_has_no_purpose",
+          "routes::refresh::tests::decode_reads_purpose_from_refresh_token",
+          "routes::refresh::tests::t01_decode_reads_verified_tid",
+          "routes::refresh::tests::t02_decode_rejects_missing_tid",
+          "routes::refresh::tests::t03_decode_rejects_string_tid",
+          "routes::refresh::tests::t04_decode_rejects_null_tid",
+          "routes::refresh::tests::t05_decode_rejects_illegal_tid_values",
+          "routes::refresh::tests::t06_tenant_binding_accepts_match",
+          "routes::refresh::tests::t07_tenant_binding_rejects_mismatch",
+          "routes::refresh::tests::t08_tenant_binding_rejects_missing_or_bad_iam_tid",
+          "routes::service_jwt_grant_admin::tests::invalid_values_are_replaced_by_server_uuid",
+          "routes::service_jwt_grant_admin::tests::server_fallback_is_always_a_uuid",
+          "routes::service_jwt_grant_admin::tests::valid_uuid_is_accepted_and_normalized",
+          "secret::tests::hash_then_verify_dev_secret",
+          "secret::tests::upgrade_replaces_placeholder_hash"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\dump-openapi.rs",
+        "executable": "target\\debug\\build\\token_service/3416b39ddbdec07b\\out\\dump_openapi_token_service-3416b39ddbdec07b.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\keygen.rs",
+        "executable": "target\\debug\\build\\token_service/4cb9f2b5f5385ca6\\out\\keygen-4cb9f2b5f5385ca6.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\bin\\keytool.rs",
+        "executable": "target\\debug\\build\\token_service/32b3fd9451612fb5\\out\\keytool-32b3fd9451612fb5.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "unit",
+        "target": "src\\main.rs",
+        "executable": "target\\debug\\build\\token_service/6cace0fae109193c\\out\\token_service-6cace0fae109193c.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\api_key_auth_test.rs",
+        "executable": "target\\debug\\build\\token_service/d9b009a90a876e01\\out\\api_key_auth_test-d9b009a90a876e01.exe",
+        "tests": [
+          "admin_client_create_without_service_jwt_is_rejected",
+          "admin_client_list_with_service_jwt_succeeds",
+          "create_api_key_with_service_jwt_succeeds",
+          "create_api_key_without_service_jwt_is_rejected",
+          "list_api_keys_without_service_jwt_is_rejected"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\api_key_test.rs",
+        "executable": "target\\debug\\build\\token_service/f1ab81befdb7b685\\out\\api_key_test-f1ab81befdb7b685.exe",
+        "tests": [
+          "create_admin_client_with_user_and_expiry",
+          "create_api_key_with_invalid_expiry_is_400",
+          "create_api_key_with_user_and_expiry"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\auth_code_test.rs",
+        "executable": "target\\debug\\build\\token_service/767d3857d2cb50c9\\out\\auth_code_test-767d3857d2cb50c9.exe",
+        "tests": [
+          "concurrent_consume_only_one_succeeds",
+          "consume_expired_returns_none",
+          "consume_unknown_returns_none",
+          "save_then_consume_succeeds_once",
+          "second_consume_returns_none"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_digest_auth_test.rs",
+        "executable": "target\\debug\\build\\token_service/4b79d80e72d69a9d\\out\\bootstrap_digest_auth_test-4b79d80e72d69a9d.exe",
+        "tests": [
+          "admin_create_stores_digest_and_plaintext_works_once",
+          "disabled_token_cannot_exchange_and_wrong_token_is_401_without_echo",
+          "rotate_invalidates_old_token_new_token_and_grace_row_work",
+          "seeded_digest_path_exchanges_jwt_end_to_end"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_fresh_deploy_test.rs",
+        "executable": "target\\debug\\build\\token_service/e7f8450871573677\\out\\bootstrap_fresh_deploy_test-e7f8450871573677.exe",
+        "tests": [
+          "ensure_grants_reports_disabled_row_as_conflict_without_override",
+          "fresh_deploy_startup_seed_then_readiness_ready",
+          "missing_iam_principal_fails_startup_validation",
+          "readiness_detects_missing_identity",
+          "startup_seed_is_idempotent_per_owner"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_seed_config_test.rs",
+        "executable": "target\\debug\\build\\token_service/6a423dda7a611d59\\out\\bootstrap_seed_config_test-6a423dda7a611d59.exe",
+        "tests": [
+          "consumer_seed_file_initializes_ai_pm_and_artifact_service",
+          "missing_file_is_generated_with_random_tokens_and_seeded",
+          "missing_file_writable_dir_seed_flow_end_to_end",
+          "pre_v008_plaintext_row_still_authenticates_via_fallback",
+          "seed_does_not_overwrite_existing_owner",
+          "seeded_db_stores_digest_not_plaintext",
+          "v008_converts_legacy_64_hex_plaintext_without_format_ambiguity",
+          "v008_converts_plaintext_rows_to_digests_and_auth_still_works"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_token_admin_pg_test.rs",
+        "executable": "target\\debug\\build\\token_service/6d87f95c00221f1b\\out\\bootstrap_token_admin_pg_test-6d87f95c00221f1b.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_token_admin_test.rs",
+        "executable": "target\\debug\\build\\token_service/47d7b5af6e5c7577\\out\\bootstrap_token_admin_test-47d7b5af6e5c7577.exe",
+        "tests": [
+          "admin_can_run_full_lifecycle",
+          "admin_success_operations_are_audited",
+          "body_owner_manipulation_cannot_escalate",
+          "create_rejects_duplicate_owner",
+          "create_rejects_invalid_owner",
+          "create_then_list_and_get",
+          "db_unavailability_does_not_bypass_permission_check",
+          "delete_removes_token",
+          "denied_requests_have_no_side_effects_and_leave_denied_audit",
+          "empty_admin_list_fails_closed",
+          "get_404_when_owner_missing",
+          "grace_subject_is_canonical_equivalent_to_admin",
+          "grant_admin_list_does_not_authorize_bootstrap_admin",
+          "list_rejects_wrong_audience",
+          "list_requires_service_jwt",
+          "non_admin_subject_gets_403_on_all_six_endpoints",
+          "rotate_404_when_owner_missing",
+          "rotate_with_grace_period_keeps_old_token_valid",
+          "rotate_without_grace_invalidates_old_token_immediately",
+          "set_status_disable_then_enable",
+          "set_status_rejects_invalid_status",
+          "set_status_same_value_is_idempotent_without_audit",
+          "url_owner_manipulation_cannot_escalate"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_token_web_test.rs",
+        "executable": "target\\debug\\build\\token_service/5a4c9bb7a155853a\\out\\bootstrap_token_web_test-5a4c9bb7a155853a.exe",
+        "tests": [
+          "web_create_requires_create_permission",
+          "web_create_with_create_permission",
+          "web_delete_requires_delete_permission",
+          "web_delete_with_delete_permission",
+          "web_get_requires_read_permission",
+          "web_get_with_read_permission",
+          "web_list_filters_by_keyword_and_status",
+          "web_list_with_read_permission",
+          "web_rejects_user_without_permission",
+          "web_requires_bearer_token",
+          "web_rotate_requires_update_permission",
+          "web_rotate_with_update_permission",
+          "web_set_status_requires_update_permission",
+          "web_set_status_with_update_permission"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_v008_concurrency_pg_test.rs",
+        "executable": "target\\debug\\build\\token_service/9d1db47548dd56c4\\out\\bootstrap_v008_concurrency_pg_test-9d1db47548dd56c4.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\bootstrap_v008_concurrency_test.rs",
+        "executable": "target\\debug\\build\\token_service/6f9f8f03a7dbb8af\\out\\bootstrap_v008_concurrency_test-6f9f8f03a7dbb8af.exe",
+        "tests": [
+          "v008_after_rotate_preserves_new_and_grace_credentials",
+          "v008_conversion_actually_takes_row_locks",
+          "v008_full_run_concurrent_with_rotate_keeps_both_credentials",
+          "v008_locked_read_sees_rotated_value_not_stale",
+          "v008_locks_parent_before_plaintext_grace_row",
+          "v008_multi_owner_rows_map_independently",
+          "v008_parent_first_order_with_real_rotate_path",
+          "v008_repeated_runs_leave_data_unchanged"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\client_credentials_test.rs",
+        "executable": "target\\debug\\build\\token_service/650b269e47ef2743\\out\\client_credentials_test-650b269e47ef2743.exe",
+        "tests": [
+          "authorization_code_still_works_with_json_body",
+          "client_credentials_accepts_json_body_too",
+          "client_credentials_issues_token_for_bound_user",
+          "client_credentials_rejects_expired_key",
+          "client_credentials_rejects_machine_identity_client",
+          "client_credentials_rejects_unknown_client",
+          "client_credentials_rejects_wrong_secret"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\consumer_grant_matrix_test.rs",
+        "executable": "target\\debug\\build\\token_service/d907f0d81eb1fb57\\out\\consumer_grant_matrix_test-d907f0d81eb1fb57.exe",
+        "tests": [
+          "consumer_grant_matrix_authorized_audiences_exchange_denied_audiences_reject",
+          "revoking_grant_immediately_stops_issuance"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\ensure_grants_atomicity_test.rs",
+        "executable": "target\\debug\\build\\token_service/2d5f6e905e8a666e\\out\\ensure_grants_atomicity_test-2d5f6e905e8a666e.exe",
+        "tests": [
+          "mysql_all_active_is_idempotent",
+          "mysql_all_missing_are_created",
+          "mysql_disabled_conflict_commits_missing",
+          "mysql_partial_existing_provisions_only_missing",
+          "mysql_second_grant_failure_rolls_back_first_and_retry_succeeds",
+          "mysql_verify_failure_rolls_back_and_retry_succeeds"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\integration_test.rs",
+        "executable": "target\\debug\\build\\token_service/9dd913e037a97294\\out\\integration_test-9dd913e037a97294.exe",
+        "tests": [
+          "e2e_access_refresh_revoke"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\issuer_test.rs",
+        "executable": "target\\debug\\build\\token_service/bdc118403d393808\\out\\issuer_test-bdc118403d393808.exe",
+        "tests": [
+          "issue_access_token_contains_scope_and_client",
+          "issue_access_token_extra_claims_cannot_override_authoritative_keys",
+          "issue_access_token_without_purpose_omits_claim",
+          "issue_refresh_token_returns_unique_family",
+          "issue_resource_token_carries_resource_fields",
+          "issue_user_jwt_sets_audience_and_filters_reserved",
+          "t09_issue_refresh_token_embeds_tenant_id",
+          "t10_refresh_token_purpose_semantics_unchanged_with_tid",
+          "token_issuer_new_invalid_pem_fails",
+          "wrong_issuer_fails_verification"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\migration_marker_test.rs",
+        "executable": "target\\debug\\build\\token_service/2d7c46c52ef242d9\\out\\migration_marker_test-2d7c46c52ef242d9.exe",
+        "tests": [
+          "v002_is_applied_to_an_existing_v001_database"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\mysql_grant_unique_test.rs",
+        "executable": "target\\debug\\build\\token_service/d0c5e757514dc344\\out\\mysql_grant_unique_test-d0c5e757514dc344.exe",
+        "tests": [
+          "mysql_v004_to_v005_normal_with_guard_residue",
+          "mysql_v005_fails_closed_on_duplicate_rows",
+          "mysql_v005_pk_missing_rebuilds_on_retry",
+          "mysql_v005_rerun_is_noop_when_pk_correct",
+          "mysql_v005_retry_when_marker_missing",
+          "mysql_v005_unexpected_pk_fails_without_dropping"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\oauth_client_test.rs",
+        "executable": "target\\debug\\build\\token_service/eb588d0ad6604f27\\out\\oauth_client_test-eb588d0ad6604f27.exe",
+        "tests": [
+          "delete_removes_client",
+          "find_unknown_returns_none",
+          "generate_client_id_slugifies_and_appends_suffix",
+          "generate_client_secret_has_correct_length",
+          "insert_client_with_user_id_and_expiry",
+          "insert_new_client",
+          "list_with_pagination_and_keyword",
+          "reset_secret_returns_new_plain_and_changes_hash",
+          "reset_secret_unknown_returns_none",
+          "seed_is_idempotent",
+          "seed_then_find_by_id",
+          "update_patches_only_provided_fields",
+          "update_unknown_returns_false"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_grant_unique_test.rs",
+        "executable": "target\\debug\\build\\token_service/f5e62683177ea661\\out\\pg_grant_unique_test-f5e62683177ea661.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\pg_roundtrip_test.rs",
+        "executable": "target\\debug\\build\\token_service/dda486544a395fb8\\out\\pg_roundtrip_test-dda486544a395fb8.exe",
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\refresh_marker_test.rs",
+        "executable": "target\\debug\\build\\token_service/8e637b091d0a6e73\\out\\refresh_marker_test-8e637b091d0a6e73.exe",
+        "tests": [
+          "mark_is_idempotent",
+          "mark_then_is_marked",
+          "unknown_jti_not_marked"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\refresh_tenant_binding_test.rs",
+        "executable": "target\\debug\\build\\token_service/92daa287ac750ac5\\out\\refresh_tenant_binding_test-92daa287ac750ac5.exe",
+        "tests": [
+          "t02_refresh_rejects_legacy_token_without_tid",
+          "t03_refresh_rejects_string_tid",
+          "t06_t09_t10_refresh_succeeds_and_rotated_tokens_inherit_tid",
+          "t07_refresh_rejects_tenant_mismatch",
+          "t08_refresh_rejects_missing_iam_tid"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\resource_token_auth_test.rs",
+        "executable": "target\\debug\\build\\token_service/8523675dbea2880f\\out\\resource_token_auth_test-8523675dbea2880f.exe",
+        "tests": [
+          "resource_token_with_token_service_audience_issues_resource_jwt",
+          "resource_token_with_wrong_audience_service_jwt_is_rejected",
+          "resource_token_without_auth_is_rejected"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\revoke_test.rs",
+        "executable": "target\\debug\\build\\token_service/a373f25d21985ed5\\out\\revoke_test-a373f25d21985ed5.exe",
+        "tests": [
+          "expired_revocation_returns_false",
+          "revoke_is_idempotent",
+          "revoke_then_is_revoked",
+          "unknown_jti_is_not_revoked"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\service_jwt_grant_admin_test.rs",
+        "executable": "target\\debug\\build\\token_service/1df734e7910898d4\\out\\service_jwt_grant_admin_test-1df734e7910898d4.exe",
+        "tests": [
+          "admin_ops_fail_closed_when_db_unavailable",
+          "admin_subject_still_operates_after_p1_fix",
+          "changing_request_params_cannot_escalate_service_jwt",
+          "concurrent_create_succeeds_exactly_once",
+          "concurrent_http_creates_race_insert_after_both_preflights",
+          "concurrent_insert_race_resolves_via_unique_key",
+          "create_payload_cannot_inject_system_managed",
+          "create_rejects_invalid_owner_and_audience",
+          "delete_race_cannot_touch_system_managed_row",
+          "empty_admin_list_is_fail_closed",
+          "every_audit_request_id_is_a_uuid",
+          "grant_admin_list_canonicalizes_grace_suffix",
+          "grant_lifecycle_controls_issuance",
+          "hostile_request_ids_never_reach_audit",
+          "issuance_fails_closed_when_db_unavailable",
+          "list_pagination_boundaries",
+          "non_admin_service_jwt_is_denied_on_every_admin_route",
+          "service_entry_full_crud_flow_with_audit",
+          "service_entry_rejects_wrong_audience_jwt",
+          "service_entry_requires_bearer",
+          "status_update_race_cannot_touch_system_managed_row",
+          "system_managed_grants_are_protected",
+          "two_entries_share_business_state",
+          "upstream_system_seed_is_idempotent_and_its_rows_are_protected",
+          "valid_request_id_is_persisted_for_correlation",
+          "web_entry_full_crud_with_permission",
+          "web_entry_read_perm_cannot_write",
+          "web_entry_rejects_user_without_permission",
+          "web_entry_requires_bearer",
+          "web_list_without_read_permission_writes_no_audit"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\service_jwt_grant_atomicity_test.rs",
+        "executable": "target\\debug\\build\\token_service/fd7d9bdd312ab5c8\\out\\service_jwt_grant_atomicity_test-fd7d9bdd312ab5c8.exe",
+        "tests": [
+          "mysql_concurrent_delete_yields_single_success_audit",
+          "mysql_concurrent_disable_yields_single_success_audit",
+          "mysql_concurrent_opposing_toggles_match_last_audit",
+          "mysql_concurrent_system_managed_disables_all_denied",
+          "mysql_create_rolls_back_when_audit_insert_fails",
+          "mysql_delete_rolls_back_when_audit_insert_fails",
+          "mysql_success_path_audits_full_context",
+          "mysql_update_rolls_back_when_audit_insert_fails"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\service_jwt_grant_test.rs",
+        "executable": "target\\debug\\build\\token_service/1bc14970bd034ebc\\out\\service_jwt_grant_test-1bc14970bd034ebc.exe",
+        "tests": [
+          "admin_token_ops_cannot_touch_system_grants",
+          "claims_tid_and_ct_unchanged_by_grant_gate",
+          "concurrent_ensure_grants_do_not_duplicate",
+          "disabled_grant_is_denied",
+          "ensure_system_grants_is_idempotent",
+          "ensure_system_grants_repairs_missing_row",
+          "grace_period_token_resolves_to_canonical_owner_grants",
+          "grant_store_db_failure_fails_closed",
+          "grants_survive_restart_and_seed_does_not_reactivate_disabled",
+          "iam_service_can_obtain_token_service_jwt",
+          "iam_service_denied_unrelated_audience",
+          "malformed_audience_rejected_before_grant_lookup",
+          "missing_p0_principal_fails_startup_validation",
+          "mysql_grant_pk_is_owner_audience",
+          "notification_service_can_obtain_iam_service_jwt",
+          "notification_service_denied_unrelated_audience",
+          "optional_ntf_principal_absent_passes_validation",
+          "rotation_does_not_lose_grants",
+          "system_grants_seeded_regardless_of_env_config",
+          "token_service_owner_has_no_implicit_grant",
+          "unknown_owner_and_unknown_audience_denied"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\service_jwt_test.rs",
+        "executable": "target\\debug\\build\\token_service/f817382ba5b37c09\\out\\service_jwt_test-f817382ba5b37c09.exe",
+        "tests": [
+          "seed_defaults_falls_back_to_built_in_dev_tokens",
+          "seed_defaults_is_idempotent_and_does_not_overwrite_existing_owner",
+          "seed_pairs_write_declared_identities",
+          "service_jwt_ct_claim_and_owner_from_db",
+          "service_jwt_rejects_disabled_and_expired_tokens",
+          "service_jwt_with_empty_aud_returns_400",
+          "service_jwt_with_valid_bootstrap_returns_signed_jwt",
+          "service_jwt_with_wrong_bootstrap_returns_401",
+          "service_jwt_without_auth_returns_401"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "integration",
+        "target": "tests\\swagger_test.rs",
+        "executable": "target\\debug\\build\\token_service/9c3d612fbd19a977\\out\\swagger_test-9c3d612fbd19a977.exe",
+        "tests": [
+          "openapi_contains_core_paths",
+          "openapi_has_bearer_security_scheme"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "api_gateway",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "audit_service",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_audit_sdk",
+        "executable": null,
+        "tests": [
+          "sdk\\rust\\audit-service-sdk\\src\\lib.rs - (line 7)"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_authz",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_cache",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_config",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_consul",
+        "executable": null,
+        "tests": [
+          "libs\\common-consul\\src\\lib.rs - (line 23)"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_crypto",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_db",
+        "executable": null,
+        "tests": [
+          "libs\\common-db\\src\\query.rs - query (line 24)",
+          "libs\\common-db\\src\\query.rs - query (line 32)",
+          "libs\\common-db\\src\\query.rs - query (line 54)"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_error",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_event",
+        "executable": null,
+        "tests": [
+          "libs\\common-event\\src\\outbox.rs - outbox (line 22)"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_health",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_http",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_jwt",
+        "executable": null,
+        "tests": [
+          "libs\\common-jwt\\src\\cache.rs - cache::JWKSCache::init_with_refresh_loop (line 172)"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_log",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_ratelimit",
+        "executable": null,
+        "tests": [
+          "libs\\common-ratelimit\\src\\lib.rs - (line 27)"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_telemetry",
+        "executable": null,
+        "tests": [
+          "libs\\common-telemetry\\src\\lib.rs - init_tracing (line 24)"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_telemetry_axum",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_common_validator",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_file_sdk",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_http_client",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_iam_sdk",
+        "executable": null,
+        "tests": [
+          "sdk\\rust\\iam-service-sdk\\src\\lib.rs - (line 15)"
+        ],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_jwt_ctx",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_notification_sdk",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "digua_token_sdk",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "file_service",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "iam_service",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "notification_service",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "prue_backend",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      },
+      {
+        "kind": "doc",
+        "target": "token_service",
+        "executable": null,
+        "tests": [],
+        "ignored": [],
+        "benchmarks": []
+      }
+    ],
+    "unit_test_count": 338,
+    "integration_test_count": 782,
+    "doc_test_count": 10,
+    "test_case_count": 1130,
+    "ignored_test_count": 0,
+    "benchmark_count": 0
+  },
+  "non_rust": {
+    "javascript_typescript_test_source_files": [
+      "packages/cli/test/assets.test.js",
+      "packages/cli/test/cli.test.js",
+      "packages/cli/test/context.test.js",
+      "packages/cli/test/contract.test.js",
+      "packages/cli/test/docker-build.test.js",
+      "packages/cli/test/release.test.js",
+      "packages/cli/test/spawn.test.js",
+      "packages/cli/test/spec.test.js",
+      "packages/cli/test/tool-codes.test.js",
+      "packages/http/src/client.test.ts",
+      "scripts/check-db-naming.test.js",
+      "scripts/check-pg-migrations.test.js",
+      "scripts/update-image-env.test.js",
+      "sdk/audit-services/src/audit.test.ts",
+      "sdk/file-services/src/files.test.ts",
+      "sdk/iam-services/src/auth.test.ts",
+      "sdk/iam-services/src/errors.test.ts",
+      "sdk/iam-services/src/http.test.ts",
+      "sdk/iam-services/src/tokens.test.ts",
+      "sdk/iam-services/src/users.test.ts",
+      "sdk/notification-services/src/announcements.test.ts",
+      "sdk/prue-services/src/prue.test.ts",
+      "tests/e2e/api/runner/run.e2e.test.ts"
+    ],
+    "java_test_source_files": [
+      "examples/java8-webapi/demo-shared/src/test/java/com/kudi/coder/demo/shared/ApiResponseTest.java",
+      "examples/java8-webapi/demo-shared/src/test/java/com/kudi/coder/demo/shared/JsonNamingTest.java",
+      "examples/java8-webapi/demo-webapp/src/test/java/io/digua/demowebapp/DemoApplicationSmokeTest.java",
+      "sdk/java/common/src/test/java/io/digua/sdk/common/HttpClientWrapperTest.java",
+      "sdk/java/common/src/test/java/io/digua/sdk/common/TokenCacheTest.java",
+      "sdk/java/digua-http-client/src/test/java/io/digua/sdk/httpclient/KudiHttpClientTest.java",
+      "sdk/java/digua-notification-sdk/src/test/java/io/digua/sdk/notificationsdk/NotificationServiceClientTest.java",
+      "sdk/java/digua-token-client-sdk/src/test/java/io/digua/sdk/token/TokenServerClientClientTest.java",
+      "sdk/java/digua-token-user-sdk/src/test/java/io/digua/sdk/token/TokenServerUserClientTest.java",
+      "sdk/java/digua-user-client-sdk/src/test/java/io/digua/sdk/user/UserServiceClientClientTest.java",
+      "sdk/java/digua-user-user-sdk/src/test/java/io/digua/sdk/user/UserServiceUserClientTest.java"
+    ],
+    "e2e_source_files": [
+      "tests/e2e/api/globalSetup.ts",
+      "tests/e2e/api/runner/run.e2e.test.ts",
+      "tests/e2e/api/vitest.config.ts",
+      "tests/e2e/shared/config.ts",
+      "tests/e2e/shared/data/cases.ts",
+      "tests/e2e/shared/db/reset.ts",
+      "tests/e2e/shared/health.ts",
+      "tests/e2e/shared/report/writer.ts"
+    ],
+    "counts_are_source_files_not_test_cases": true
+  },
+  "limitations": [
+    "Cargo --list compiles test targets but does not execute test bodies.",
+    "Rust test counts cover test names emitted by this Cargo invocation.",
+    "JavaScript/TypeScript and Java values are source-file counts, not test-case counts.",
+    "No L1-L5 classification is inferred from file names.",
+    "These timings measure build/discovery, not test execution performance."
+  ]
+}

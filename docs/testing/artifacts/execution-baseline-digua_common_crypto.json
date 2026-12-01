@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T09:39:38.327Z",
+  "commit": null,
+  "machine": {
+    "os": "win32",
+    "arch": "x64",
+    "node": "v26.13.1",
+    "env_used": {
+      "TEST_MYSQL_HOST": "127.0.0.1",
+      "TEST_MYSQL_PORT": "33306",
+      "TEST_PG_URL": "postgres://***@127.0.0.1:5434/coder",
+      "REDIS_URL": "redis://127.0.0.1:36379",
+      "CARGO_BUILD_JOBS": "4",
+      "RUST_TEST_THREADS": "default",
+      "RUST_BACKTRACE": null
+    }
+  },
+  "passes": 2,
+  "serial": true,
+  "results": [
+    {
+      "pass": 1,
+      "pkg": "digua_common_crypto",
+      "target": "digua_common_crypto",
+      "flavor": "lib",
+      "cargo_args": "test -p digua_common_crypto --lib",
+      "elapsed_ms": 550,
+      "exit_code": 0,
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    },
+    {
+      "pass": 1,
+      "pkg": "digua_common_crypto",
+      "target": "crypto_test",
+      "flavor": "test",
+      "cargo_args": "test -p digua_common_crypto --test crypto_test",
+      "elapsed_ms": 1386,
+      "exit_code": 0,
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    },
+    {
+      "pass": 2,
+      "pkg": "digua_common_crypto",
+      "target": "digua_common_crypto",
+      "flavor": "lib",
+      "cargo_args": "test -p digua_common_crypto --lib",
+      "elapsed_ms": 869,
+      "exit_code": 0,
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    },
+    {
+      "pass": 2,
+      "pkg": "digua_common_crypto",
+      "target": "crypto_test",
+      "flavor": "test",
+      "cargo_args": "test -p digua_common_crypto --test crypto_test",
+      "elapsed_ms": 1225,
+      "exit_code": 0,
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    }
+  ]
+}

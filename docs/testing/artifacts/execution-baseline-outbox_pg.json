@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T09:56:50.405Z",
+  "commit": null,
+  "machine": {
+    "os": "win32",
+    "arch": "x64",
+    "node": "v26.13.1",
+    "env_used": {
+      "TEST_MYSQL_HOST": "127.0.0.1",
+      "TEST_MYSQL_PORT": "33306",
+      "TEST_PG_URL": "postgres://***@127.0.0.1:5434/coder",
+      "REDIS_URL": "redis://127.0.0.1:36379",
+      "CARGO_BUILD_JOBS": "4",
+      "RUST_TEST_THREADS": "default",
+      "RUST_BACKTRACE": null
+    }
+  },
+  "passes": 1,
+  "serial": true,
+  "results": [
+    {
+      "pass": 1,
+      "pkg": "digua_common_event",
+      "target": "outbox_pg_test",
+      "flavor": "test",
+      "cargo_args": "test -p digua_common_event --test outbox_pg_test --features postgres",
+      "elapsed_ms": 628,
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0,
+      "result_line": "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+      "status": "ok"
+    }
+  ]
+}

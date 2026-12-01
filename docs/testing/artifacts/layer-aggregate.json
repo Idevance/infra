@@ -1,0 +1,55 @@
+{
+  "generated_at": "2026-12-01T10:47:19.617Z",
+  "layers": {
+    "L1": {
+      "targets": 95,
+      "ms": 452314,
+      "passed": 573,
+      "failed": 0,
+      "ignored": 2
+    },
+    "L4": {
+      "targets": 56,
+      "ms": 543343,
+      "passed": 370,
+      "failed": 10,
+      "ignored": 0
+    },
+    "L2": {
+      "targets": 9,
+      "ms": 22117,
+      "passed": 42,
+      "failed": 0,
+      "ignored": 0
+    },
+    "L3": {
+      "targets": 34,
+      "ms": 260864,
+      "passed": 111,
+      "failed": 4,
+      "ignored": 1
+    },
+    "L3/pg": {
+      "targets": 15,
+      "ms": 181035,
+      "passed": 98,
+      "failed": 0,
+      "ignored": 0
+    },
+    "L1/pg": {
+      "targets": 4,
+      "ms": 1687,
+      "passed": 56,
+      "failed": 0,
+      "ignored": 0
+    },
+    "L4/pg": {
+      "targets": 6,
+      "ms": 149361,
+      "passed": 60,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "unclassified": []
+}
