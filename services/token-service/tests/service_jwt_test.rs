@@ -229,11 +229,14 @@ async fn service_jwt_rejects_disabled_and_expired_tokens() {
     }
 }
 
-/// 启动 seed：SERVICE_BOOTSTRAP_FILE 未配置时用内置 dev 默认值灌入表。
+/// 启动 seed：显式 dev opt-in（`SeedConfig::dev_default()`）时用内置 dev
+/// 默认值灌入表（FIX1 起：无配置且未 opt-in → fail-closed 拒绝启动）。
 #[tokio::test]
 async fn seed_defaults_falls_back_to_built_in_dev_tokens() {
     let pool = crate::common::spawn_mysql().await;
-    let inserted = token_service::models::bootstrap_token::seed_bootstrap_tokens(&pool).await;
+    let cfg = token_service::models::bootstrap_token::SeedConfig::dev_default();
+    let inserted =
+        token_service::models::bootstrap_token::seed_bootstrap_tokens_with(&pool, &cfg).await;
     assert!(
         inserted.expect("seed") > 0,
         "should insert built-in defaults"
@@ -284,13 +287,14 @@ async fn seed_defaults_is_idempotent_and_does_not_overwrite_existing_owner() {
     .expect("insert pre-existing row");
 
     // 第一次 seed：只补插缺失的 owner
-    let first = token_service::models::bootstrap_token::seed_bootstrap_tokens(&pool)
+    let cfg = token_service::models::bootstrap_token::SeedConfig::dev_default();
+    let first = token_service::models::bootstrap_token::seed_bootstrap_tokens_with(&pool, &cfg)
         .await
         .expect("seed first");
     assert!(first > 0);
 
     // 第二次 seed：全部 owner 都已存在 → 0 插入（幂等）
-    let second = token_service::models::bootstrap_token::seed_bootstrap_tokens(&pool)
+    let second = token_service::models::bootstrap_token::seed_bootstrap_tokens_with(&pool, &cfg)
         .await
         .expect("seed second");
     assert_eq!(second, 0);
@@ -328,11 +332,13 @@ async fn seed_pairs_write_declared_identities() {
         "SELECT owner, token_hash FROM token_bootstrap_tokens ORDER BY owner"
     )
     .expect("query rows");
+    // FIX1：落库的是 SHA-256 摘要（不再是明文）。
+    use token_service::models::bootstrap_token as bt;
     assert_eq!(
         rows,
         vec![
-            ("svc-a".to_string(), "env-token-a".to_string()),
-            ("svc-b".to_string(), "env-token-b".to_string()),
+            ("svc-a".to_string(), bt::digest_token("env-token-a")),
+            ("svc-b".to_string(), bt::digest_token("env-token-b")),
         ]
     );
 }

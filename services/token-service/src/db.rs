@@ -136,6 +136,17 @@ pub const MIGRATIONS: &[Migration] = &[
         marker_table: "token_migration_v007_applied",
         rust_step: None,
     },
+    // V008（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：`token_bootstrap_tokens.token_hash`
+    // 从明文切换为 SHA-256 hex 摘要。数据转换需要逐行摘要计算（纯 SQL 无法
+    // 双方言一致地表达，且要求"已是摘要的行跳过"的状态感知），在 rust_step
+    // 实现；SQL 文件只建 marker 哨兵表。
+    Migration {
+        version: "V008",
+        sql_mysql: include_str!("../migrations/mysql/V008__bootstrap_token_digest.sql"),
+        sql_postgres: include_str!("../migrations/postgres/V008__bootstrap_token_digest.sql"),
+        marker_table: "token_migration_v008_applied",
+        rust_step: Some(RustMigrationStep::V008BootstrapTokenDigest),
+    },
 ];
 
 /// 需要状态感知逻辑的迁移步（WP-02-R2）。纯 SQL 无法在「分号切分 +
@@ -144,6 +155,8 @@ pub const MIGRATIONS: &[Migration] = &[
 pub enum RustMigrationStep {
     /// V005：重复检测 fail-closed + grant 主键三分支判定（双方言）。
     V005GrantPk,
+    /// V008：bootstrap token 明文 → SHA-256 摘要（幂等可重试）。
+    V008BootstrapTokenDigest,
 }
 
 /// 分发 Rust 迁移步。约定：失败即 `Err`（迁移停机、marker 不建立、正式数据
@@ -153,7 +166,53 @@ pub enum RustMigrationStep {
 pub async fn run_rust_step(pool: &DbPool, step: RustMigrationStep) -> Result<()> {
     match step {
         RustMigrationStep::V005GrantPk => v005_grant_pk_migration(pool).await,
+        RustMigrationStep::V008BootstrapTokenDigest => v008_digest_bootstrap_tokens(pool).await,
     }
+}
+
+/// V008（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：把 `token_bootstrap_tokens`
+/// 的存量明文 `token_hash` 就地转换为 SHA-256 hex 摘要。
+///
+/// 判别：64 位纯 hex → 视为已摘要（重试安全：逐行 UPDATE 自动提交，中断后
+/// 重跑时已转换行自然跳过）；否则视为明文 → `sha256_hex(原值)` 覆盖。
+/// 系统内 token 一律 40 位字母数字，判别可靠。
+///
+/// 不打印任何 token / 摘要值；只统计行数。迁移前库里的明文是唯一副本，
+/// 覆盖后无法从摘要回推——认证侧保留 pre-V008 明文行的兜底读
+///（`find_active_owner_by_token`），迁移失败/跳过的库仍可认证。
+/// 正确性由集成测试全链路验证（seed 明文 → 跑本步 → 原明文认证命中）。
+pub async fn v008_digest_bootstrap_tokens(pool: &DbPool) -> Result<()> {
+    let rows: Vec<(String, String)> = db_fetch_all!(
+        pool,
+        (String, String),
+        "SELECT owner, token_hash FROM token_bootstrap_tokens"
+    )?;
+    let mut converted = 0usize;
+    let mut already_digest = 0usize;
+    let now = chrono::Utc::now();
+    for (owner, token_hash) in rows {
+        if crate::models::bootstrap_token::is_sha256_digest(&token_hash) {
+            already_digest += 1;
+            continue;
+        }
+        let digest = crate::models::bootstrap_token::digest_token(&token_hash);
+        db_execute!(
+            pool,
+            "UPDATE token_bootstrap_tokens \
+             SET token_hash = ?, updated_at = ? WHERE owner = ?",
+            digest,
+            now,
+            owner
+        )?;
+        converted += 1;
+    }
+    tracing::info!(
+        converted,
+        already_digest,
+        "V008: token_bootstrap_tokens.token_hash converted to SHA-256 digests \
+         (values never logged)"
+    );
+    Ok(())
 }
 
 /// WP-02-R2：V005 状态感知迁移逻辑（双方言）。
@@ -440,7 +499,7 @@ mod tests {
         let versions: Vec<&str> = MIGRATIONS.iter().map(|m| m.version).collect();
         assert_eq!(
             versions,
-            vec!["V001", "V002", "V003", "V004", "V005", "V006", "V007"]
+            vec!["V001", "V002", "V003", "V004", "V005", "V006", "V007", "V008"]
         );
     }
 

@@ -122,6 +122,20 @@ foreach ($v in $requiredImage) {
     if (-not (Test-Path "env:$v")) { Write-Fatal "env var $v empty (set in .image.env)" }
 }
 
+# ── 服务身份 seed 预检（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1，fail-closed）────────
+$seedFile = Join-Path $Dir "config/token-service/service-bootstrap.json"
+if (-not (Test-Path $seedFile)) {
+    Write-Fatal ("service bootstrap seed file missing: $seedFile`n" +
+        "  -> copy config/token-service/service-bootstrap.json.example and fill strong random tokens`n" +
+        "     (iam/notification values must equal IAM_DEV_BT / NOTIFICATION_DEV_BT in .env)")
+}
+foreach ($v in @("SERVICE_BOOTSTRAP_TOKENS", "SERVICE_BOOTSTRAP_OWNERS")) {
+    if (Test-Path "env:$v") {
+        Write-Fatal ("legacy env $v is set but no longer read (superseded by SERVICE_BOOTSTRAP_FILE since PR #30)`n" +
+            "  -> migrate the CSV pairs 1:1 into $seedFile and remove both CSV envs from .env")
+    }
+}
+
 # ── 组装 docker compose 参数 ────────────────────────────────────────────────
 # 进程环境已由上面的 Load-EnvFile 注入（优先级高于 --env-file），这里只是兜底：
 # 让直接跑 `docker compose ... config` 时也能拿到同样的变量。

@@ -127,6 +127,20 @@ if ($WithLogs -eq 1) {
     }
 }
 
+# ── 服务身份 seed 预检（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1，fail-closed）────────
+$seedFile = Join-Path $Dir "config/token-service/service-bootstrap.json"
+if (-not (Test-Path $seedFile)) {
+    Write-Fatal ("service bootstrap seed file missing: $seedFile`n" +
+        "  -> copy config/token-service/service-bootstrap.json.example and fill strong random tokens`n" +
+        "     (iam/notification values must equal IAM_DEV_BT / NOTIFICATION_DEV_BT in .env)")
+}
+foreach ($v in @("SERVICE_BOOTSTRAP_TOKENS", "SERVICE_BOOTSTRAP_OWNERS")) {
+    if (Test-Path "env:$v") {
+        Write-Fatal ("legacy env $v is set but no longer read (superseded by SERVICE_BOOTSTRAP_FILE since PR #30)`n" +
+            "  -> migrate the CSV pairs 1:1 into $seedFile and remove both CSV envs from .env")
+    }
+}
+
 # ── 组装完整 docker compose 参数 ────────────────────────────────────────────
 $dockerArgs = @("-p", $Project)
 

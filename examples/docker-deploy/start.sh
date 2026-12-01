@@ -93,6 +93,23 @@ for v in IMAGE_API_GATEWAY IMAGE_TOKEN_SERVICE IMAGE_IAM_SERVICE \
   [[ -z "${!v:-}" ]] && die "env var $v empty (set in .image.env)"
 done
 
+# ── 服务身份 seed 预检（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1，fail-closed）────────
+# token-service 以 :ro 挂载 seed 文件（SERVICE_BOOTSTRAP_FILE），缺失即拒绝启动；
+# 这里提前拦截并给出明确的首次部署指引，而不是让容器起来后报配置错误。
+SEED_FILE="$DIR/config/token-service/service-bootstrap.json"
+if [[ ! -f "$SEED_FILE" ]]; then
+  die "service bootstrap seed file missing: $SEED_FILE
+  -> cp config/token-service/service-bootstrap.json.example config/token-service/service-bootstrap.json
+     then replace each token with a strong random value (iam/notification values
+     must equal IAM_DEV_BT / NOTIFICATION_DEV_BT in .env)"
+fi
+for v in SERVICE_BOOTSTRAP_TOKENS SERVICE_BOOTSTRAP_OWNERS; do
+  if [[ -n "${!v:-}" ]]; then
+    die "legacy env $v is set but no longer read (superseded by SERVICE_BOOTSTRAP_FILE since PR #30)
+  -> migrate the CSV pairs 1:1 into $SEED_FILE and remove both CSV envs from .env"
+  fi
+done
+
 # ── compose env 文件（手工执行 compose 时也能复现同一份展开） ────────────────
 # 进程环境已由上面的 load_env 注入（优先级高于 --env-file），这里只是兜底：
 # 让直接跑 `docker compose ... config` 时也能拿到同样的变量。

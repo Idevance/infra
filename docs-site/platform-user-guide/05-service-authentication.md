@@ -38,8 +38,9 @@ file-service 当前是明确的内部服务：`/file/*` 要求 `aud=file-service
 
 - 文件**存在**：启动时解析、校验、按 owner 幂等补插（已存在的 owner 不覆盖，rotate 过的 token 不受影响）。
 - 文件**不存在**：首次启动自动生成（默认 owner 清单 + 每服务一随机 secret）并完成 seed——部署方从文件读取 secret 分发给各服务，随后编辑文件即可追加业务服务（如 ai-pm），重启生效。
-- fail-closed：非法 JSON / 空 services / owner 重复或字符非法（1..=64 `[a-zA-Z0-9_-]`）/ token 为空 → **拒绝启动**；`SERVICE_BOOTSTRAP_FILE` 未设置 → 仅用内置 dev 默认值（仅限开发环境）。
-- secret 只落库哈希列、只写文件，不进日志；上线后轮换用管理面 API（`/v1/admin/bootstrap-tokens/{owner}/rotate`）——编辑文件对已 seed 过的 owner 不生效。
+- fail-closed（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1 起）：非法 JSON / 空 services / owner 重复或字符非法（1..=64 `[a-zA-Z0-9_-]`）/ token 为空 → **拒绝启动**；`SERVICE_BOOTSTRAP_FILE` 未设置且未显式设 `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT=true` → **拒绝启动**（内置 dev 默认值仅供 dev 栈显式 opt-in，绝不静默启用）。
+- secret 在库中只存 **SHA-256 摘要**（`token_hash` 列；V008 迁移起，存量明文行由迁移自动转换），明文只写 seed 文件、只在 create/rotate 响应出现一次，不进日志；上线后轮换用管理面 API（`/v1/admin/bootstrap-tokens/{owner}/rotate`）——编辑文件对已 seed 过的 owner 不生效。
+- 旧 CSV env（`SERVICE_BOOTSTRAP_TOKENS` / `SERVICE_BOOTSTRAP_OWNERS`）已下线：再设置会被拒绝启动并给出迁移指引，把 CSV 对 1:1 迁入 JSON 文件后删除两个 env。
 
 **运维红线（seed 文件）：**
 
@@ -58,6 +59,18 @@ file-service 当前是明确的内部服务：`/file/*` 要求 `aud=file-service
 ```
 
 grants 没有文件/env 通路（`SYSTEM_GRANTS` 为代码内置的 LMMS 内部链路，有意不可扩展）——新增授权必须走管理面留下审计记录，这是安全边界，不是缺失。
+
+**首批外部消费者授权矩阵**（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1，经管理面创建、逐条授权、无通配）：
+
+| Owner | Audience |
+|---|---|
+| `ai-pm` | `iam-service` |
+| `ai-pm` | `file-service` |
+| `ai-pm` | `audit-service` |
+| `ai-pm` | `notification-service` |
+| `artifact-service` | `file-service` |
+
+矩阵之外的 audience 一律 403（例如 `ai-pm → token-service`、`artifact-service → iam-service`）；撤销（disable）后立即生效。集成测试证据见 `services/token-service/tests/consumer_grant_matrix_test.rs`。
 
 所有管理 API 的确切请求 schema 以 `services/token-service/openapi.yaml` 为准。
 

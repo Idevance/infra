@@ -186,8 +186,8 @@ pub async fn validate_required_principals(pool: &DbPool) -> Result<(), String> {
             return Err(format!(
                 "P0 service-jwt grant principal '{owner}' (audience '{audience}') \
                  has no active bootstrap token; token-service refuses to start. \
-                 Configure SERVICE_BOOTSTRAP_TOKENS / SERVICE_BOOTSTRAP_OWNERS \
-                 or seed the principal before startup."
+                 Configure SERVICE_BOOTSTRAP_FILE (JSON seed file) so this \
+                 principal gets an active bootstrap token."
             ));
         }
         tracing::warn!(

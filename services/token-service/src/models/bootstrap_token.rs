@@ -5,6 +5,7 @@ use digua_common_db::{
 };
 use rand::distributions::Alphanumeric;
 use rand::Rng;
+use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 
 /// seed 用的一对 `(owner, 明文 token)`。
@@ -12,6 +13,97 @@ pub type SeedPair = (Cow<'static, str>, Cow<'static, str>);
 
 /// 服务身份 seed 文件的路径 env（JSON；缺失时自动生成）。
 pub const BOOTSTRAP_FILE_ENV: &str = "SERVICE_BOOTSTRAP_FILE";
+
+/// dev 回退开关 env（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）。
+///
+/// `SERVICE_BOOTSTRAP_FILE` 未设置时，token-service 默认**拒绝启动**
+///（fail-closed：绝不静默落到硬编码 dev 凭证）。仅 dev 栈可显式设
+/// `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT=true` 恢复内置默认值行为。
+pub const ALLOW_DEV_DEFAULT_ENV: &str = "SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT";
+
+/// 旧 CSV 配置 env（PR#30 已下线，仅用于检测并拒绝，见
+/// [`SeedConfig::from_lookup`]）。
+pub const LEGACY_TOKENS_ENV: &str = "SERVICE_BOOTSTRAP_TOKENS";
+/// 同上，owners 侧。
+pub const LEGACY_OWNERS_ENV: &str = "SERVICE_BOOTSTRAP_OWNERS";
+
+/// seed 来源配置（从进程 env 解析，或由测试直接构造——避免测试进程
+/// 竞争全局环境变量）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeedConfig {
+    /// `SERVICE_BOOTSTRAP_FILE` 的值（trim 后非空才算设置）。
+    pub file_path: Option<String>,
+    /// `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT=true`（显式允许内置 dev 默认值）。
+    pub allow_dev_default: bool,
+    /// 旧 CSV env（`SERVICE_BOOTSTRAP_TOKENS` / `SERVICE_BOOTSTRAP_OWNERS`）
+    /// 是否仍有非空值——设置即报错或告警，绝不再被读取。
+    pub legacy_csv_present: bool,
+}
+
+impl SeedConfig {
+    /// 从 env 取值闭包解析（生产传 `|k| std::env::var(k).ok()`；测试传
+    /// HashMap lookup，无进程级竞争）。
+    pub fn from_lookup(lookup: impl Fn(&str) -> Result<String, std::env::VarError>) -> Self {
+        let non_empty = |name: &str| {
+            lookup(name)
+                .ok()
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+        };
+        let file_path = lookup(BOOTSTRAP_FILE_ENV)
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        let allow_dev_default = lookup(ALLOW_DEV_DEFAULT_ENV)
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        Self {
+            file_path,
+            allow_dev_default,
+            legacy_csv_present: non_empty(LEGACY_TOKENS_ENV) || non_empty(LEGACY_OWNERS_ENV),
+        }
+    }
+
+    /// 测试辅助：内置 dev 默认值来源（等价 `ALLOW_DEV_DEFAULT=true` 且无文件）。
+    pub fn dev_default() -> Self {
+        Self {
+            file_path: None,
+            allow_dev_default: true,
+            legacy_csv_present: false,
+        }
+    }
+
+    /// 测试辅助：文件来源。
+    pub fn from_file(path: impl Into<String>) -> Self {
+        Self {
+            file_path: Some(path.into()),
+            allow_dev_default: false,
+            legacy_csv_present: false,
+        }
+    }
+}
+
+/// 明文 bootstrap token → 存储摘要（SHA-256 hex，64 字符）。
+///
+/// WP-LMMS-CONSUMER-BOOTSTRAP-FIX1：`token_hash` 列自 V008 起只存该摘要，
+/// 明文仅在 create / rotate / seed 的瞬间存在于内存（响应里返回一次）。
+/// 认证时对输入做同样的摘要再与列值等值比较——SHA-256 输出不可预测，
+/// SQL 索引等值匹配不泄漏可用于伪造凭据的信息（时序侧信道评估见
+/// 交付报告；无摘要前无法构造有意义的探测输入）。
+pub fn digest_token(plain: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(plain.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+/// 判断列值是否已是 SHA-256 hex 摘要（V008 数据迁移的判别依据）。
+///
+/// 系统内生成的 token 一律为 40 位字母数字（[`generate_token`]），永不可能
+/// 是 64 位纯 hex，故判别可靠；人为在 seed 文件里写 64 位 hex 字符串的
+/// 行会被当作已摘要而跳过迁移——文档已注明不要这样配置。
+pub fn is_sha256_digest(value: &str) -> bool {
+    value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit())
+}
 
 /// seed 文件条目。
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -28,11 +120,12 @@ struct BootstrapSeedFile {
 
 /// 内置 dev 默认 bootstrap token 对（owner → 明文 token）。
 ///
-/// 用途：**env 未配置时也能开箱跑通 dev 栈**——否则 `token_bootstrap_tokens`
-/// 表为空，所有业务服务调 `POST /tokens/service-jwt` 都会拿到 401。
+/// 用途：**仅当 `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT=true` 显式启用时**，
+/// 供 dev 栈开箱跑通（否则 `SERVICE_BOOTSTRAP_FILE` 未设置即拒绝启动）。
 /// 值与 `infrastructure/lmms-dev/.env` 的 dev 固定值保持一致。
 ///
-/// ⚠️ 仅限 dev。生产环境应通过 env 注入真 token 并覆盖本表。
+/// ⚠️ 仅限 dev。生产环境必须提供 `SERVICE_BOOTSTRAP_FILE`（fail-closed：
+/// 缺配置拒绝启动，绝不静默落到这里的硬编码 dev token）。
 pub const DEFAULT_DEV_BOOTSTRAP: &[(&str, &str)] = &[
     ("iam-service", "dev-bt-iam-service"),
     ("token-service", "dev-bt-token-service"),
@@ -47,8 +140,8 @@ pub const DEFAULT_DEV_BOOTSTRAP: &[(&str, &str)] = &[
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct BootstrapTokenRow {
     pub owner: String,
-    /// 当前阶段存**明文**；列名 token_hash 预留以便 Phase 3 rotate 上线时
-    /// 无痛切 SHA-256 —— 只改写入路径，列名 / 索引 / 查询 SQL 全部不变。
+    /// SHA-256 hex 摘要（V008 起；历史明文行由 V008 迁移转换，迁移前的
+    /// 旧行靠认证路径的明文兜底读保持可用）。
     pub token_hash: String,
     pub status: String,
     pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -60,16 +153,18 @@ pub struct BootstrapTokenRow {
 /// 根据明文 token 查出 owner（用于 service_jwt handler 校验）。
 ///
 /// 查询条件：
-///   1. token_hash 精确匹配（当前阶段 token_hash = 明文，未来切 sha256 后仍兼容）；
+///   1. token_hash 精确匹配（V008 起列值 = SHA-256(明文)，先按摘要查）；
 ///   2. status = 'active'；
 ///   3. expires_at IS NULL 或 expires_at > NOW()。
+///
+/// 兼容兜底：摘要未命中时再按原始输入查一次——覆盖「V008 迁移未跑 /
+/// `MIGRATIONS_REQUIRED=false`」的存量明文行，保证迁移失败不会留下无法
+/// 认证的状态。命中明文行打 warn 提示运维尽快完成迁移；两条路径都不得
+/// 在错误信息 / 日志中回显输入。
 pub async fn find_active_owner_by_token(
     pool: &DbPool,
     plain: &str,
 ) -> Result<Option<String>, sqlx::Error> {
-    // 当前阶段 token_hash 列直接存明文；Phase 3 rotate 上线时改传 sha256
-    let token_value = plain;
-
     let row: Option<(String,)> = db_fetch_optional!(
         pool,
         (String,),
@@ -77,9 +172,29 @@ pub async fn find_active_owner_by_token(
          WHERE token_hash = ? \
            AND status = 'active' \
            AND (expires_at IS NULL OR expires_at > NOW())",
-        token_value
+        digest_token(plain)
     )?;
-    Ok(row.map(|(owner,)| owner))
+    if let Some((owner,)) = row {
+        return Ok(Some(owner));
+    }
+
+    // Legacy 兜底：pre-V008 明文行。
+    let legacy: Option<(String,)> = db_fetch_optional!(
+        pool,
+        (String,),
+        "SELECT owner FROM token_bootstrap_tokens \
+         WHERE token_hash = ? \
+           AND status = 'active' \
+           AND (expires_at IS NULL OR expires_at > NOW())",
+        plain
+    )?;
+    if legacy.is_some() {
+        tracing::warn!(
+            "bootstrap token matched a pre-V008 plaintext row; \
+             run migrations (V008) to convert token_hash to SHA-256 digests"
+        );
+    }
+    Ok(legacy.map(|(owner,)| owner))
 }
 
 /// 解析 seed JSON 文本 → `(owner, token)` 列表（SERVICE_BOOTSTRAP_FILE）。
@@ -89,7 +204,7 @@ pub async fn find_active_owner_by_token(
 ///   - 非法 JSON / 空 services / owner 重复或字符非法 / token 为空 → Err，
 ///     调用方拒绝启动。绝不能回退到内置默认值——那会让生产环境静默用上
 ///     硬编码 dev token。
-fn parse_seed_file(text: &str) -> Result<Vec<SeedPair>, String> {
+pub fn parse_seed_file(text: &str) -> Result<Vec<SeedPair>, String> {
     let file: BootstrapSeedFile = serde_json::from_str(text)
         .map_err(|e| format!("bootstrap seed file is not valid JSON: {e}"))?;
 
@@ -150,68 +265,105 @@ fn generate_seed_file_text() -> String {
     serde_json::to_string_pretty(&file).expect("serialize bootstrap seed file")
 }
 
-/// 按 env 配置解析 seed 来源（`SERVICE_BOOTSTRAP_FILE`）。
+/// 按 [`SeedConfig`] 解析 seed 来源。
 ///
-/// - 未设置/为空 → 内置 dev 默认值（仅 dev；带 warn 日志）。
-/// - 设置了路径 → 文件缺失则生成（随机 secret）再读；文件存在直接读。
-///   读出来的内容交给 [`parse_seed_file`] 校验，任何问题向上返回错误。
-fn resolve_seed_source() -> Result<Vec<SeedPair>, String> {
-    let path = match std::env::var(BOOTSTRAP_FILE_ENV) {
-        Ok(p) if !p.trim().is_empty() => p.trim().to_string(),
-        _ => {
-            tracing::warn!(
-                "SERVICE_BOOTSTRAP_FILE not set; falling back to built-in dev defaults ({} owners)",
-                DEFAULT_DEV_BOOTSTRAP.len()
-            );
-            return Ok(DEFAULT_DEV_BOOTSTRAP
-                .iter()
-                .map(|(o, t)| (Cow::Borrowed(*o), Cow::Borrowed(*t)))
-                .collect());
+/// 策略（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1，fail-closed）：
+///   1. 旧 CSV env 仍有值且 `SERVICE_BOOTSTRAP_FILE` 未设置 → **Err 拒绝
+///      启动**（CSV 已不被读取，静默忽略会让存量部署无提示失效——必须给
+///      出迁移指引）；CSV 与 FILE 并存时以 FILE 为准并 warn 提示清理。
+///   2. `SERVICE_BOOTSTRAP_FILE` 设置 → 文件缺失则生成（随机 secret）再读；
+///      文件存在直接读。内容交 [`parse_seed_file`] 校验，问题向上返回。
+///   3. 未设置 FILE：
+///      - `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT=true` → 内置 dev 默认值（warn）；
+///      - 否则 **Err 拒绝启动**——绝不静默使用硬编码 dev 凭证。
+fn resolve_seed_source(cfg: &SeedConfig) -> Result<Vec<SeedPair>, String> {
+    if cfg.legacy_csv_present && cfg.file_path.is_none() {
+        return Err(format!(
+            "{LEGACY_TOKENS_ENV} / {LEGACY_OWNERS_ENV} are no longer read since PR #30 \
+             (JSON seed file instead). Set {BOOTSTRAP_FILE_ENV} to a JSON file \
+             `{{\"services\":[{{\"owner\":\"...\",\"token\":\"...\"}}]}}` — migrate the \
+             existing CSV pairs 1:1 into that file, then remove both CSV envs. \
+             Refusing to start so the change is visible instead of silently ignored."
+        ));
+    }
+    if cfg.legacy_csv_present {
+        tracing::warn!(
+            "{LEGACY_TOKENS_ENV}/{LEGACY_OWNERS_ENV} are set but no longer read \
+             (superseded by {BOOTSTRAP_FILE_ENV}); remove them from the deploy config"
+        );
+    }
+
+    let Some(path) = cfg.file_path.as_deref() else {
+        if !cfg.allow_dev_default {
+            return Err(format!(
+                "{BOOTSTRAP_FILE_ENV} is not set; refusing to fall back to built-in dev \
+                 credentials. Provide a JSON seed file via {BOOTSTRAP_FILE_ENV}, or set \
+                 {ALLOW_DEV_DEFAULT_ENV}=true explicitly in a dev deployment."
+            ));
         }
+        tracing::warn!(
+            "{BOOTSTRAP_FILE_ENV} not set; {ALLOW_DEV_DEFAULT_ENV}=true explicitly allows \
+             built-in dev defaults ({} owners) — dev only, never for production",
+            DEFAULT_DEV_BOOTSTRAP.len()
+        );
+        return Ok(DEFAULT_DEV_BOOTSTRAP
+            .iter()
+            .map(|(o, t)| (Cow::Borrowed(*o), Cow::Borrowed(*t)))
+            .collect());
     };
 
-    let text = match std::fs::read_to_string(&path) {
+    let text = match std::fs::read_to_string(path) {
         Ok(text) => {
             tracing::info!(
-                path = %path,
-                "SERVICE_BOOTSTRAP_FILE found; seeding service identities from it"
+                path,
+                "{BOOTSTRAP_FILE_ENV} found; seeding service identities from it"
             );
             text
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let generated = generate_seed_file_text();
-            std::fs::write(&path, &generated).map_err(|e| {
+            std::fs::write(path, &generated).map_err(|e| {
                 format!(
-                    "SERVICE_BOOTSTRAP_FILE `{path}` does not exist and could not be \
+                    "{BOOTSTRAP_FILE_ENV} `{path}` does not exist and could not be \
                      generated: {e}"
                 )
             })?;
             tracing::info!(
-                path = %path,
-                "SERVICE_BOOTSTRAP_FILE missing; generated seed file with random tokens \
-                 — distribute each token to its service, then restart is NOT required \
+                path,
+                "{BOOTSTRAP_FILE_ENV} missing; generated seed file with random tokens \
+                 — distribute each token to its service, restart NOT required \
                  (already seeded from the generated file)"
             );
             generated
         }
         Err(e) => {
-            return Err(format!("SERVICE_BOOTSTRAP_FILE `{path}` unreadable: {e}"));
+            return Err(format!("{BOOTSTRAP_FILE_ENV} `{path}` unreadable: {e}"));
         }
     };
 
-    parse_seed_file(&text).map_err(|e| format!("SERVICE_BOOTSTRAP_FILE `{path}`: {e}"))
+    parse_seed_file(&text).map_err(|e| format!("{BOOTSTRAP_FILE_ENV} `{path}`: {e}"))
 }
 
-/// 启动时 seed：按 env 配置（`SERVICE_BOOTSTRAP_FILE` / dev 默认值）把
+/// 启动时 seed：按进程 env（[`SeedConfig::from_lookup`]）解析来源并把
 /// `(owner, token)` 对写入表。
 ///
 /// 语义：**按 owner 补插**——表里没有该 owner 才 INSERT，已有的行不动。
 /// 这样既能首次灌入默认数据，又不会覆盖运维已 rotate 过的 token。
 ///
 /// 幂等：重复启动不会重复插入（owner 是主键 + 先查后插）。
-/// 返回实际插入行数。
+/// 返回实际插入行数。配置错误（含 fail-closed 拒绝）以 `sqlx::Error::Protocol`
+/// 上抛，调用方 expect 即拒绝启动，错误信息可读。
 pub async fn seed_bootstrap_tokens(pool: &DbPool) -> Result<u64, sqlx::Error> {
-    let pairs = resolve_seed_source().map_err(|e| {
+    let cfg = SeedConfig::from_lookup(|k| std::env::var(k));
+    seed_bootstrap_tokens_with(pool, &cfg).await
+}
+
+/// 测试 / 工具入口：显式传入 [`SeedConfig`]（避免测试竞争进程 env）。
+pub async fn seed_bootstrap_tokens_with(
+    pool: &DbPool,
+    cfg: &SeedConfig,
+) -> Result<u64, sqlx::Error> {
+    let pairs = resolve_seed_source(cfg).map_err(|e| {
         // 用一个可还原的 sqlx 错误承载配置错误，调用方 expect 时能拿到 msg
         sqlx::Error::Protocol(format!("bootstrap token config invalid: {e}"))
     })?;
@@ -237,7 +389,7 @@ pub async fn seed_pairs(pool: &DbPool, pairs: Vec<SeedPair>) -> Result<u64, sqlx
             "INSERT INTO token_bootstrap_tokens (owner, token_hash, status) \
              VALUES (?, ?, 'active')",
             owner.as_ref(),
-            token.as_ref()
+            digest_token(token.as_ref())
         )?;
         inserted += 1;
     }
@@ -490,7 +642,7 @@ pub async fn create_tx(
         "INSERT INTO token_bootstrap_tokens (owner, token_hash, status, expires_at) \
          VALUES (?, ?, 'active', ?)",
         owner,
-        plain,
+        digest_token(plain),
         &expires_at
     );
     match res {
@@ -536,15 +688,27 @@ pub async fn rotate_tx(
             &existing.token_hash,
             &old_expiry
         )?;
+    } else {
+        // grace=0 = 立即失效：正式行旧摘要下面的 UPDATE 直接覆盖，同时必须
+        // 清掉上一轮 grace 遗留的 `#old` 行——否则"立即失效"的旧 token 仍可
+        // 通过遗留行认证到它自己的过期时刻（语义缝隙，FIX1 修复）。
+        let grace_owner = format!("{owner}#old");
+        db_tx_execute!(
+            tx,
+            "DELETE FROM token_bootstrap_tokens WHERE owner = ?",
+            &grace_owner
+        )?;
     }
 
-    // 正式行换成新 token，清掉 expires_at（永久有效）。
+    // 正式行换成新 token（存摘要），清掉 expires_at（永久有效）。
+    // 旧摘要已在宽限分支原样搬去 `#old` 行（本函数生成的摘要/迁移后的
+    // 摘要都是 SHA-256 hex；pre-V008 明文行搬的也是原值，认证兜底可读）。
     db_tx_execute!(
         tx,
         "UPDATE token_bootstrap_tokens \
          SET token_hash = ?, expires_at = NULL, status = 'active', updated_at = ? \
          WHERE owner = ?",
-        &new_plain,
+        digest_token(&new_plain),
         now,
         owner
     )?;
@@ -694,5 +858,119 @@ mod tests {
         };
         assert_eq!(s.actor_type(), "service");
         assert_eq!(s.actor_id(), "ops-service");
+    }
+
+    // ── WP-LMMS-CONSUMER-BOOTSTRAP-FIX1：摘要化 + seed 策略 ────────────────
+
+    #[test]
+    fn digest_token_matches_known_sha256_vector() {
+        // 已知向量 sha256("abc") =
+        assert_eq!(
+            digest_token("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        // 确定性
+        assert_eq!(digest_token("tok-a"), digest_token("tok-a"));
+        // 64 hex 字符
+        let d = digest_token("tok-a");
+        assert_eq!(d.len(), 64);
+        assert!(d.chars().all(|c| c.is_ascii_hexdigit()));
+        // 摘要永不等于明文
+        assert_ne!(digest_token("dev-bt-iam-service"), "dev-bt-iam-service");
+    }
+
+    #[test]
+    fn is_sha256_digest_discriminates_plaintext() {
+        assert!(is_sha256_digest(&digest_token("whatever")));
+        assert!(!is_sha256_digest("dev-bt-iam-service")); // 40 位明文 token
+        assert!(!is_sha256_digest("")); // 空
+        assert!(!is_sha256_digest(&"a".repeat(63))); // 63 位
+        assert!(!is_sha256_digest(&"g".repeat(64))); // 非 hex 字符
+        assert!(!is_sha256_digest(&"a".repeat(65))); // 65 位
+    }
+
+    fn lookup<'a>(
+        pairs: &'a [(&'a str, &'a str)],
+    ) -> impl Fn(&str) -> Result<String, std::env::VarError> + 'a {
+        move |k| {
+            for (name, value) in pairs {
+                if *name == k {
+                    return Ok((*value).to_string());
+                }
+            }
+            Err(std::env::VarError::NotPresent)
+        }
+    }
+
+    #[test]
+    fn seed_policy_no_config_no_dev_optin_refuses() {
+        let cfg = SeedConfig::from_lookup(lookup(&[]));
+        let err = resolve_seed_source(&cfg).expect_err("must refuse startup");
+        assert!(err.contains(ALLOW_DEV_DEFAULT_ENV), "err: {err}");
+    }
+
+    #[test]
+    fn seed_policy_dev_optin_yields_builtin_defaults() {
+        let cfg = SeedConfig::from_lookup(lookup(&[(ALLOW_DEV_DEFAULT_ENV, "true")]));
+        let pairs = resolve_seed_source(&cfg).expect("dev opt-in must resolve");
+        assert_eq!(pairs.len(), DEFAULT_DEV_BOOTSTRAP.len());
+    }
+
+    #[test]
+    fn seed_policy_legacy_csv_without_file_refuses_with_migration_hint() {
+        let cfg = SeedConfig::from_lookup(lookup(&[(LEGACY_TOKENS_ENV, "tok-a,tok-b")]));
+        let err = resolve_seed_source(&cfg).expect_err("must refuse startup");
+        assert!(err.contains(LEGACY_TOKENS_ENV), "err: {err}");
+        assert!(err.contains(BOOTSTRAP_FILE_ENV), "err must guide migration");
+    }
+
+    #[test]
+    fn seed_policy_legacy_csv_with_file_warns_but_uses_file() {
+        let dir = std::env::temp_dir().join(format!("bt-seed-pol-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join("csv-with-file.json");
+        std::fs::write(&path, r#"{"services":[{"owner":"ai-pm","token":"tok"}]}"#)
+            .expect("write seed");
+        let path_str = path.to_string_lossy().to_string();
+        let cfg = SeedConfig::from_lookup(lookup(&[
+            (LEGACY_TOKENS_ENV, "tok-a"),
+            (LEGACY_OWNERS_ENV, "old-owner"),
+            (BOOTSTRAP_FILE_ENV, &path_str),
+        ]));
+        let pairs = resolve_seed_source(&cfg).expect("file wins over legacy csv");
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].0.as_ref(), "ai-pm");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn seed_policy_file_without_dev_optin_reads_file() {
+        let dir = std::env::temp_dir().join(format!("bt-seed-pol2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join("file-only.json");
+        std::fs::write(
+            &path,
+            r#"{"services":[{"owner":"artifact-service","token":"tok"}]}"#,
+        )
+        .expect("write seed");
+        let path_str = path.to_string_lossy().to_string();
+        let cfg = SeedConfig::from_lookup(lookup(&[(BOOTSTRAP_FILE_ENV, &path_str)]));
+        let pairs = resolve_seed_source(&cfg).expect("file mode needs no dev opt-in");
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].0.as_ref(), "artifact-service");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn seed_policy_empty_values_count_as_unset() {
+        // 空 / 空白值等价于未设置：不触发 CSV 检测、不触发 dev 回退。
+        let cfg = SeedConfig::from_lookup(lookup(&[
+            (LEGACY_TOKENS_ENV, "  "),
+            (BOOTSTRAP_FILE_ENV, " "),
+        ]));
+        assert!(!cfg.legacy_csv_present);
+        assert_eq!(cfg.file_path, None);
+        let err = resolve_seed_source(&cfg).expect_err("must refuse startup");
+        assert!(err.contains(ALLOW_DEV_DEFAULT_ENV), "err: {err}");
     }
 }
