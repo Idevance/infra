@@ -48,6 +48,15 @@ function Write-Fatal {
     exit 10
 }
 
+# ── env 配置判定（WP-LMMS-CONSUMER-BOOTSTRAP-FIX2 P2-02，与 start.sh 一致）──
+# 统一语义：未设置 / 已设置但空串 → 未配置（$false）；非空 → 已配置（$true）。
+# （旧实现 Test-Path "env:$v" 对"存在但为空"返回 True，与 Bash 的空判不一致。）
+function Test-EnvConfigured {
+    param([string]$Name)
+    $val = [Environment]::GetEnvironmentVariable($Name)
+    return ($null -ne $val -and $val.Length -gt 0)
+}
+
 # ── 基础文件校验 ─────────────────────────────────────────────────────────────
 if (-not (Test-Path "$Dir/$Base.yml")) {
     Write-Fatal "$Base.yml not found next to start.ps1"
@@ -103,8 +112,8 @@ $requiredEnv = @(
     "PRUE_DEV_BT", "GATEWAY_DEV_BT", "FILE_DEV_BT"
 )
 foreach ($v in $requiredEnv) {
-    if (-not (Test-Path "env:$v")) { Write-Fatal "env var $v empty (set in .env)" }
-    if ((Get-Item "env:$v").Value -eq "__SET_BY_OPS__") {
+    if (-not (Test-EnvConfigured $v)) { Write-Fatal "env var $v empty (set in .env)" }
+    if (([Environment]::GetEnvironmentVariable($v)) -eq "__SET_BY_OPS__") {
         Write-Fatal "env var $v still __SET_BY_OPS__ placeholder"
     }
 }
@@ -117,11 +126,11 @@ $requiredImage = @(
     "IMAGE_OTEL_COLLECTOR", "IMAGE_JAEGER", "IMAGE_NGINX"
 )
 foreach ($v in $requiredImage) {
-    if (-not (Test-Path "env:$v")) { Write-Fatal "env var $v empty (set in .image.env)" }
+    if (-not (Test-EnvConfigured $v)) { Write-Fatal "env var $v empty (set in .image.env)" }
 }
 if ($WithLogs -eq 1) {
     foreach ($v in @("IMAGE_LOKI", "IMAGE_PROMTAIL")) {
-        if (-not (Test-Path "env:$v")) {
+        if (-not (Test-EnvConfigured $v)) {
             Write-Fatal "env var $v empty (set in .image.env; needed by -Logs)"
         }
     }
@@ -132,10 +141,35 @@ $seedFile = Join-Path $Dir "config/token-service/service-bootstrap.json"
 if (-not (Test-Path $seedFile)) {
     Write-Fatal ("service bootstrap seed file missing: $seedFile`n" +
         "  -> copy config/token-service/service-bootstrap.json.example and fill strong random tokens`n" +
-        "     (iam/notification values must equal IAM_DEV_BT / NOTIFICATION_DEV_BT in .env)")
+        "     (iam/notification values must equal IAM_DEV_BT / NOTIFICATION_DEV_BT in .env)`n" +
+        "     rules: see config/token-service/README.md")
 }
+
+# ── seed 内容预检（FIX2，fail-fast 早失败）───────────────────────────────────
+# 权威校验在 token-service 启动时（is_placeholder_token / parse_seed_file）；
+# 这里用同一清单做部署前置拦截。消息绝不回显 token 值。
+$seedJson = Get-Content $seedFile -Raw
+$tokenValues = @([regex]::Matches($seedJson, '"token"\s*:\s*"([^"]*)"') |
+    ForEach-Object { $_.Groups[1].Value })
+$placeholderFound = $tokenValues | Where-Object {
+    $_ -match '(?i)^change_me' -or $_ -ieq '__SET_BY_OPS__'
+}
+if ($placeholderFound) {
+    Write-Fatal ("service bootstrap seed file still contains a placeholder token`n" +
+        "  -> replace every token with an independently generated strong random value`n" +
+        "     (see config/token-service/README.md)")
+}
+$sharedToken = $tokenValues | Group-Object | Where-Object { $_.Count -gt 1 }
+if ($sharedToken) {
+    Write-Fatal ("service bootstrap seed file has multiple owners sharing one token`n" +
+        "  -> every owner must use its own independently generated secret`n" +
+        "     (see config/token-service/README.md)")
+}
+
 foreach ($v in @("SERVICE_BOOTSTRAP_TOKENS", "SERVICE_BOOTSTRAP_OWNERS")) {
-    if (Test-Path "env:$v") {
+    # 语义（与 start.sh / token-service SeedConfig 一致）：
+    # 未设置、已设置但空串 → 未配置（放行）；非空 → 已配置（拒绝）。
+    if (Test-EnvConfigured $v) {
         Write-Fatal ("legacy env $v is set but no longer read (superseded by SERVICE_BOOTSTRAP_FILE since PR #30)`n" +
             "  -> migrate the CSV pairs 1:1 into $seedFile and remove both CSV envs from .env")
     }
