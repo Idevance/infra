@@ -25,8 +25,7 @@ TokenStore 与 OAuthClientStore 保持两个独立接口；不得合并成万能
 
     use async_trait::async_trait;
     use chrono::{DateTime, Utc};
-    use crate::models::oauth_client::Client;
-    use crate::service::oauth_client_svc::ClientView;
+    use crate::models::oauth_client::{Client, ClientView};
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct OAuthClientListQuery {
@@ -74,7 +73,7 @@ TokenStore 与 OAuthClientStore 保持两个独立接口；不得合并成万能
 - count_clients 对应当前 SELECT COUNT(*)；不把 seed 的四次 insert 合并为事务。
 - replace 对应当前 update 的完整字段写回，不能擅自改成动态 patch SQL 或乐观锁。
 - update_secret_hash 只接收哈希；随机 secret 生成和 hash 算法仍属于 service。
-- list 返回不含 secret hash 的 ClientView，避免列表接口扩大敏感字段暴露。
+- ClientView 应从 service 模块移至 models::oauth_client（或由 store 模块定义独立的 list item），避免 Store 反向依赖 service 层；它不含 secret hash，避免列表接口扩大敏感字段暴露。
 - Store 不负责 HTTP、JWT、授权判断、secret 生成、默认客户端配置定义或审计。
 - 不增加批量写、事务句柄、通用查询 builder、跨域 Store 或 Repository Manager。
 
