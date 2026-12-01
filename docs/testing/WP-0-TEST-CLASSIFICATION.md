@@ -20,7 +20,7 @@
 
 **核对**：L1 573 + L2 42 + L3 111 + L4 370 = 1096 通过（默认臂实测）。发现清单 1130 与执行口径的差异 = doc 10（未执行）+ 失败/忽略 17 + 若干零用例空 target（PG/feature 门控空壳与 dump bins 无用例可计）。
 
-## 2. L1 — Pure Unit（95 targets，573 用例）
+## 2. L1 — Pure Unit（aggregate: 95 targets，573 用例；以下列代表性成员）
 
 构成：**全部 30 个 lib targets + 19 个 bin targets 内嵌测试**（内嵌测试整体 L1 为主），加 46 个纯逻辑集成测试 target（libs 27 + services 19）。
 
