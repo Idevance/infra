@@ -37,7 +37,9 @@
 
 | env | 默认 | 说明 |
 |-----|------|------|
-| `SERVICE_BOOTSTRAP_TOKENS` | 空 | 逗号分隔 bootstrap token，空则 `POST /tokens/service-jwt` 拒绝所有调用方 |
+| `SERVICE_BOOTSTRAP_FILE` | 空 | 服务身份 JSON seed 文件路径：`{"services":[{"owner","token"}]}`。缺失时自动生成（随机 40 位 secret）。落库 SHA-256 摘要（V008），明文不进 DB |
+| `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT` | `false` | `true` = 显式允许 FILE 未设置时回退内置 dev 默认值。**默认 false = fail-closed**：FILE 未设置且未 opt-in → 拒绝启动 |
+| （已下线）`SERVICE_BOOTSTRAP_TOKENS` / `SERVICE_BOOTSTRAP_OWNERS` | — | PR#30 起不再读取；检测到非空值即拒绝启动并给出迁移指引 |
 | `TENANT_ID` | `1` | 租户 ID |
 | `SWAGGER_ENABLED` | `true` | Swagger UI 开关 |
 | `CONFIG_SERVICE_URL` | 空 | 可选：远程配置中心地址（fetch 失败降级为无 remote） |
@@ -58,6 +60,10 @@
 | 5 个敏感字段任一为空 | panic：`token-service config missing required fields after env merge: ...` |
 | yaml 不存在 | 降级为 `Config::default()` → 仅靠 env → validate 把关敏感字段 |
 | `TOKEN_SERVER_PORT` 写错 | 数字解析失败 `warn` 后保持 yaml 值（不再 panic）|
+| `SERVICE_BOOTSTRAP_FILE` 未设置且未 opt-in dev 默认 | **拒绝启动**（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1：绝不静默用硬编码 dev 凭证） |
+| `SERVICE_BOOTSTRAP_FILE` 内容非法（JSON/重复 owner/空 token） | **拒绝启动** |
+| 旧 CSV env（`SERVICE_BOOTSTRAP_TOKENS`/`OWNERS`）非空且 FILE 未设置 | **拒绝启动** + 迁移指引（CSV 对 1:1 迁入 JSON 文件） |
+| 存量明文 token（V008 迁移前） | 迁移 V008 就地转 SHA-256 摘要；迁移未跑时认证走明文兜底读（warn），升级期间不掉认证 |
 
 ## 6. 2026-07 变更：告别自动 env 绑定
 

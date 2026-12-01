@@ -114,3 +114,6 @@ keystore.json.lock
 
 # local e2e artifacts (never commit)
 .tmp-e2e/
+
+# service identity bootstrap seed (real tokens — never commit; templates are *.json.example)
+examples/*/config/token-service/service-bootstrap.json

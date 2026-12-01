@@ -71,6 +71,13 @@ impl MigrationState for TokenMigrationState {
                 name: "bootstrap_token_audit",
                 marker_table: "token_migration_v007_applied",
             },
+            // V008 把 token_bootstrap_tokens.token_hash 转为 SHA-256 摘要
+            //（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1，数据转换在 rust_step）。
+            MigrationDescriptor {
+                version: "V008",
+                name: "bootstrap_token_digest",
+                marker_table: "token_migration_v008_applied",
+            },
         ]
     }
 }
@@ -135,11 +142,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn token_has_seven_migrations() {
+    fn token_has_eight_migrations() {
         let s = TokenMigrationState;
         assert_eq!(s.service_name(), "token-service");
         assert_eq!(s.dialect(), "mysql");
-        assert_eq!(s.migrations().len(), 7);
+        assert_eq!(s.migrations().len(), 8);
         assert_eq!(s.migrations()[0].version, "V001");
         assert_eq!(s.migrations()[0].marker_table, "token_oauth_clients");
         assert_eq!(s.migrations()[1].version, "V002");
@@ -171,6 +178,11 @@ mod tests {
         assert_eq!(
             s.migrations()[6].marker_table,
             "token_migration_v007_applied"
+        );
+        assert_eq!(s.migrations()[7].version, "V008");
+        assert_eq!(
+            s.migrations()[7].marker_table,
+            "token_migration_v008_applied"
         );
     }
 

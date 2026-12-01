@@ -43,8 +43,9 @@
 | TOKEN_DEFAULT_RESOURCE_TTL_SEC | 300 | resource token 默认 TTL |
 | SWAGGER_ENABLED | true | 是否挂 SwaggerUi |
 | RUST_LOG | info | 日志级别 |
-| SERVICE_BOOTSTRAP_TOKENS | 空 | 各业务服务的逗号分隔 bootstrap token。**可选**——与 OWNERS 都为空时回退到内置 dev 默认值（`models::bootstrap_token::DEFAULT_DEV_BOOTSTRAP`） |
-| SERVICE_BOOTSTRAP_OWNERS | 空 | 与 SERVICE_BOOTSTRAP_TOKENS 等长、顺序一一对应的服务名。seed 时写入 `token_bootstrap_tokens.owner`，JWT 的 `sub` 即该值。**长度不一致或缺失 → token-service 拒绝启动**（fail-closed，不回退 dev 默认值） |
+| SERVICE_BOOTSTRAP_FILE | 空 | 服务身份 JSON seed 文件路径：`{"services":[{"owner","token"}]}`。文件缺失时自动生成（随机 40 位 secret）。seed 落库的是 **SHA-256 摘要**（V008 起），明文只在 seed/create/rotate 响应里出现一次。WP-LMMS-CONSUMER-BOOTSTRAP-FIX1 |
+| SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT | false | `true` 时显式允许 `SERVICE_BOOTSTRAP_FILE` 未设置时回退到内置 dev 默认值（`DEFAULT_DEV_BOOTSTRAP`）。**FIX1 起默认 false = fail-closed**：未设置 FILE 且未 opt-in → 拒绝启动。仅 dev 栈显式启用 |
+| （已下线）SERVICE_BOOTSTRAP_TOKENS / SERVICE_BOOTSTRAP_OWNERS | — | PR#30 起不再读取。**FIX1 起检测到非空值即拒绝启动**并给出迁移指引（CSV 对 1:1 迁入 JSON seed 文件） |
 | TOKEN_SERVICE_JWT_GRANT_ADMINS | 空 | 可调用 `/admin/service-jwt-grants*` 管理面的 **service-jwt 主体清单**（canonical bootstrap owner，逗号分隔，`#old` 归一）。**空 = fail-closed**：任何 service-jwt 调管理面都 403（Web UI 的 user-jwt + 权限码入口不受影响）。WP-LMMS-SERVICE-JWT-AUDIENCE-ADMIN-02 P1-01 |
 | TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS | 空 | 可调用 `/admin/bootstrap-tokens*` 管理面的 **service-jwt 主体清单**（canonical bootstrap owner，逗号分隔，`#old` 归一）。与 grant 清单**完全独立**、互不回退。**空 = fail-closed**：任何 service-jwt 调管理面都 403（Web UI 的 user-jwt + 权限码入口不受影响）。WP-LMMS-SERVICE-AUTH-FIX1 |
 
@@ -139,15 +140,15 @@
 | 列 | 说明 |
 |---|---|
 | `owner` | 主键。服务名（`iam-service` 等），JWT 的 `sub` 即此值 |
-| `token_hash` | 当前存**明文**；列名预留以便后续切 SHA-256（只改写入路径，索引与查询 SQL 不变） |
+| `token_hash` | **SHA-256 hex 摘要**（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1 / V008 迁移起；V008 把存量明文行就地转换，认证侧保留 pre-V008 明文行兜底读）。数据库不存明文 token |
 | `status` | `active` / `disabled`；非 active 一律拒绝 |
 | `expires_at` | 可空。NULL = 永久；非空且已过期则拒绝 |
 | `last_used_at` | 最近命中时间（预留给运维审计） |
 
-启动时自动 seed（`models/bootstrap_token.rs::seed_defaults`）：
+启动时自动 seed（`models/bootstrap_token.rs::seed_bootstrap_tokens`）：
 
-- **来源优先级**：`SERVICE_BOOTSTRAP_TOKENS` + `SERVICE_BOOTSTRAP_OWNERS` 两个 env CSV → 内置 dev 默认值 `DEFAULT_DEV_BOOTSTRAP`（两个 env 都为空时才用）。
-- **fail-closed**：env 提供了 tokens 但 owners 缺失 / 两列长度不一致 → **拒绝启动**（`sqlx::Error::Protocol`）。绝不回退到内置默认值——否则生产环境会静默用上硬编码 dev token。
+- **来源优先级（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1 起）**：`SERVICE_BOOTSTRAP_FILE`（JSON 文件；缺失自动生成随机 secret）→ 内置 dev 默认值（**仅当** `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT=true` 显式 opt-in）。
+- **fail-closed**：FILE 未设置且未 opt-in → **拒绝启动**；非法 JSON / 空 services / owner 重复或字符非法 / token 为空 → **拒绝启动**（`sqlx::Error::Protocol`）。旧 CSV env 非空且 FILE 未设置 → 拒绝启动并给出迁移指引。绝不静默回退到硬编码 dev token。
 - **语义**：按 `owner` 补插——表里没有该 owner 才 INSERT，已有的行不动。因此幂等（重复启动不重复插），也不会覆盖运维已 rotate 过的 token。
 - 新增服务时的完整步骤见 `docs-site/guides/service-to-service-auth.md`「新增一个服务时怎么加 token」。
 

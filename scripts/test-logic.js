@@ -170,6 +170,10 @@ const INFRA_TEST_FILES = new Set([
   'mysql_grant_unique_test',
   'pg_roundtrip_test',
   'pg_grant_unique_test',
+  // WP-LMMS-CONSUMER-BOOTSTRAP-FIX1：共享 MySQL（seed 配置/摘要认证/V008 迁移/grant 矩阵）
+  'bootstrap_seed_config_test',
+  'bootstrap_digest_auth_test',
+  'consumer_grant_matrix_test',
 ]);
 
 // 必须清除的基础设施 env（存在即可能让"纯"测试意外连真实服务）。

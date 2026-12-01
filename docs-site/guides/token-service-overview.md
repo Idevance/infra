@@ -239,7 +239,7 @@ iam-service 启动时也从 token-service 拉取 JWKS（`main.rs:45-53`），用
 | `TOKEN_JWT_PUBLIC_KEY_PATH` | RS256 公钥文件路径 |
 | `TOKEN_ISSUER` | JWT `iss` claim |
 | `TOKEN_USER_SERVICE_URL` | iam-service 地址（查询用户 claims） |
-| `SERVICE_BOOTSTRAP_TOKENS` | 逗号分隔的 bootstrap token（service-jwt 签发用） |
+| `SERVICE_BOOTSTRAP_FILE` | 服务身份 JSON seed 文件路径（service-jwt 签发用；落库 SHA-256 摘要，未设置时 fail-closed 拒绝启动，见 token-service-env 指南） |
 
 ### 可选环境变量
 

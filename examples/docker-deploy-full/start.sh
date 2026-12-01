@@ -95,6 +95,23 @@ if [[ "$WITH_LOGS" == "1" ]]; then
   done
 fi
 
+# ── 服务身份 seed 预检（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1，fail-closed）────────
+# token-service 以 :ro 挂载 seed 文件（SERVICE_BOOTSTRAP_FILE），缺失即拒绝启动；
+# 这里提前拦截并给出明确的首次部署指引，而不是让容器起来后报配置错误。
+SEED_FILE="$DIR/config/token-service/service-bootstrap.json"
+if [[ ! -f "$SEED_FILE" ]]; then
+  die "service bootstrap seed file missing: $SEED_FILE
+  -> cp config/token-service/service-bootstrap.json.example config/token-service/service-bootstrap.json
+     then replace each token with a strong random value (iam/notification values
+     must equal IAM_DEV_BT / NOTIFICATION_DEV_BT in .env)"
+fi
+for v in SERVICE_BOOTSTRAP_TOKENS SERVICE_BOOTSTRAP_OWNERS; do
+  if [[ -n "${!v:-}" ]]; then
+    die "legacy env $v is set but no longer read (superseded by SERVICE_BOOTSTRAP_FILE since PR #30)
+  -> migrate the CSV pairs 1:1 into $SEED_FILE and remove both CSV envs from .env"
+  fi
+done
+
 # ── compose env 文件（手工执行 compose 时也能复现同一份展开） ────────────────
 COMPOSE_ENV_ARGS=()
 for f in "$DIR/.env" "$DIR/.env.prod" "$IMAGE_ENV"; do

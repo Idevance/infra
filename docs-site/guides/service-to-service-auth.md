@@ -37,15 +37,15 @@ token-service 把 bootstrap token 持久化到 **`token_bootstrap_tokens`** 表�
 | 列 | 说明 |
 |---|---|
 | `owner` | 主键。服务名，签出的 JWT 的 `sub` 即此值 |
-| `token_hash` | 当前存明文；列名预留以便后续切 SHA-256 |
+| `token_hash` | **SHA-256 hex 摘要**（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1 / V008 迁移起；库中不存明文 token） |
 | `status` | `active` / `disabled`；非 active 一律拒绝 |
 | `expires_at` | 可空。NULL = 永久 |
 | `last_used_at` | 最近命中时间（预留运维审计） |
 
-启动时自动 seed（`models/bootstrap_token.rs::seed_defaults`）：
+启动时自动 seed（`models/bootstrap_token.rs::seed_bootstrap_tokens`）：
 
-- **来源优先级**：env `SERVICE_BOOTSTRAP_TOKENS` + `SERVICE_BOOTSTRAP_OWNERS` → 内置 dev 默认值 `DEFAULT_DEV_BOOTSTRAP`（两个 env 都为空时才用）。
-- **fail-closed**：env 提供了 tokens 但 owners 缺失 / 长度不匹配 → **token-service 拒绝启动**，不会静默回退到内置默认值（那会让生产环境用上硬编码 dev token）。
+- **来源优先级（FIX1 起）**：`SERVICE_BOOTSTRAP_FILE`（JSON 文件：`{"services":[{"owner","token"}]}`；文件缺失自动生成随机 secret）→ 内置 dev 默认值（**仅当** `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT=true` 显式 opt-in）。
+- **fail-closed**：FILE 未设置且未 opt-in → **拒绝启动**；seed 文件内容非法（JSON / 重复 owner / 空 token）→ **拒绝启动**；旧 CSV env（`SERVICE_BOOTSTRAP_TOKENS` / `SERVICE_BOOTSTRAP_OWNERS`）非空且 FILE 未设置 → **拒绝启动** + 迁移指引。绝不静默回退到硬编码 dev token。
 - **幂等 + 不覆盖**：按 `owner` 补插——表里已有该 owner 则不动。因此运维 rotate 过的 token 不会被重启冲掉。
 
 ### 新增一个服务时怎么加 token
@@ -58,18 +58,14 @@ INSERT INTO token_bootstrap_tokens (owner, token_hash, status)
 VALUES ('my-new-service', 'dev-bt-my-new-service', 'active');
 ```
 
-**B. 改配置 + 重启 token-service**（正式做法）
-1. `services/token-service/src/models/bootstrap_token.rs` 的 `DEFAULT_DEV_BOOTSTRAP` 加一行 `("my-new-service", "dev-bt-my-new-service")`
-2. `infrastructure/lmms-dev/.env`（及 `.env.example`、`.env.postgres.example`）加两项，**两个 CSV 必须同时改且等长、顺序一一对应**：
-   ```bash
-   MY_NEW_DEV_BT=dev-bt-my-new-service
-   SERVICE_BOOTSTRAP_TOKENS=...,dev-bt-my-new-service
-   SERVICE_BOOTSTRAP_OWNERS=...,my-new-service
-   ```
-3. 业务服务自己的 env 加 `SERVICE_BOOTSTRAP_TOKEN: "${MY_NEW_DEV_BT}"`（docker-compose + `.env`）
-4. 重启 token-service（seed 生效）+ 重启新服务
+**B. 写 seed JSON 文件 + 重启 token-service**（正式做法，WP-LMMS-CONSUMER-BOOTSTRAP-FIX1 起）
+1. 编辑 dev 栈 seed 文件 `services/token-service/config/service-bootstrap.json`（lmms-dev compose 已挂载），加一行 `{"owner": "my-new-service", "token": "dev-bt-my-new-service"}`；生产部署单元编辑各自 `config/token-service/service-bootstrap.json`（模板在仓库 `*.json.example`）。
+   - 生产/正式环境 token 用强随机值；`DEFAULT_DEV_BOOTSTRAP` 仅 dev opt-in 后作为兜底，不需要为新服务改代码。
+2. 业务服务自己的 env 加 `SERVICE_BOOTSTRAP_TOKEN: "${MY_NEW_DEV_BT}"`（docker-compose + `.env`），值与 seed 文件中该 owner 的 token 一致。
+3. 重启 token-service（seed 按 owner 幂等补插）+ 重启新服务。
+4. 在管理面为该 owner 创建 audience grant（没有 grant 时 service-jwt 签发面 403）。
 
-> ⚠️ 只改 `SERVICE_BOOTSTRAP_TOKENS` 而漏改 `SERVICE_BOOTSTRAP_OWNERS`（或长度不等）→ token-service 拒绝启动。这是刻意的 fail-closed。
+> ⚠️ 旧 CSV env（`SERVICE_BOOTSTRAP_TOKENS` / `SERVICE_BOOTSTRAP_OWNERS`）已下线且检测到即拒绝启动——存量部署升级时把 CSV 对 1:1 迁入 seed JSON 后删除两个 env。
 
 ### 管理端点（Phase 3）
 
@@ -146,8 +142,8 @@ curl -X POST http://api-gateway:3000/v1/admin/bootstrap-tokens/iam-service/rotat
 | `JWKS_URL` | No | `http://token-service:8082/.well-known/jwks.json` | JWKS endpoint |
 | `TOKEN_SERVICE_URL` | No | `http://token-service:8082` | token-service base URL |
 | `TENANT_ID` | No | `1` | Default tenant for service-jwt claims |
-| `SERVICE_BOOTSTRAP_TOKENS` | token-service only | 内置 dev 默认值 | Comma-separated accepted tokens（seed 用） |
-| `SERVICE_BOOTSTRAP_OWNERS` | token-service only | 内置 dev 默认值 | 与上面等长、顺序一一对应的 owner 列表 |
+| `SERVICE_BOOTSTRAP_FILE` | token-service only | 未设置（fail-closed 拒绝启动） | JSON seed 文件路径（`{"services":[{"owner","token"}]}`）；落库 SHA-256 摘要 |
+| `SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT` | token-service only | `false` | `true` = 显式允许内置 dev 默认值（仅 dev） |
 
 ## Error Handling
 

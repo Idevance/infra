@@ -104,8 +104,12 @@ services:
     environment:
       <<: *consul-env
       SERVICE_PORT: "8082"
-      SERVICE_BOOTSTRAP_TOKENS: "${SERVICE_BOOTSTRAP_TOKENS}"
-      SERVICE_BOOTSTRAP_OWNERS: "${SERVICE_BOOTSTRAP_OWNERS:-}"
+      # WP-LMMS-CONSUMER-BOOTSTRAP-FIX1：服务身份 seed 走 JSON 文件
+      #（SERVICE_BOOTSTRAP_FILE；旧 CSV env SERVICE_BOOTSTRAP_TOKENS/OWNERS
+      # 已下线，再设置会被 token-service 拒绝启动并给出迁移指引）。
+      SERVICE_BOOTSTRAP_FILE: /app/bootstrap/service-bootstrap.json
+      # fail-closed 默认：文件缺失时拒绝启动（start.sh 会预检宿主机文件）。
+      SERVICE_BOOTSTRAP_ALLOW_DEV_DEFAULT: "false"
       TENANT_ID: "${TENANT_ID}"
       SWAGGER_ENABLED: "true"
       SERVICE_NAME: "token-service"
@@ -119,6 +123,10 @@ services:
       # persistence). First boot generates keystore.json here; later boots
       # load it — existing JWTs keep verifying across restarts/upgrades.
       - token-keys:/app/keys
+      # 服务身份 seed 文件：宿主机维护（:ro），首次部署按
+      # config/token-service/service-bootstrap.json.example 生成真值。
+      # start.sh 预检文件存在，缺失直接拒绝启动（fail-closed）。
+      - ./config/token-service/service-bootstrap.json:/app/bootstrap/service-bootstrap.json:ro
     networks:
       - superpowers
 

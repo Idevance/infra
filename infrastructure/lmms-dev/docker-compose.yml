@@ -98,9 +98,11 @@ services:
       <<: *consul-env
       SERVICE_PORT: "8082"
       # ── 直接读取（main.rs 中硬编码读取，非 TOKEN_ 前缀） ──
-      # 服务身份改用 JSON 文件 seed：挂载卷 + SERVICE_BOOTSTRAP_FILE
-      #（文件缺失时首次启动自动生成，见 docs-site/platform-user-guide 05 §5.2.1）。
-      # SERVICE_BOOTSTRAP_FILE: /app/config/service-bootstrap.json
+      # 服务身份 JSON 文件 seed（WP-LMMS-CONSUMER-BOOTSTRAP-FIX1）：
+      # dev 用仓库内 dev-only 文件（值 = 内置 dev 默认，明确标记非生产）。
+      # FIX1 起 SERVICE_BOOTSTRAP_FILE 未设置且未显式
+      # ALLOW_DEV_DEFAULT=true → token-service 拒绝启动（fail-closed）。
+      SERVICE_BOOTSTRAP_FILE: /app/config/service-bootstrap.json
       TENANT_ID: "${TENANT_ID}"
       SWAGGER_ENABLED: "true"
       SERVICE_NAME: "token-service"
