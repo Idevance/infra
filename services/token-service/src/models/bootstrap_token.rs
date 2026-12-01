@@ -99,10 +99,50 @@ pub fn digest_token(plain: &str) -> String {
 /// 判断列值是否已是 SHA-256 hex 摘要（V008 数据迁移的判别依据）。
 ///
 /// 系统内生成的 token 一律为 40 位字母数字（[`generate_token`]），永不可能
-/// 是 64 位纯 hex，故判别可靠；人为在 seed 文件里写 64 位 hex 字符串的
-/// 行会被当作已摘要而跳过迁移——文档已注明不要这样配置。
+/// 是 64 位纯 hex，故判别可靠；seed 文件里的 64 位 hex 明文由
+/// [`parse_seed_file`] 的格式校验直接拒绝（FIX2 P1-01），不会流入表里。
 pub fn is_sha256_digest(value: &str) -> bool {
     value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// seed token 的**未替换占位值**检测（WP-LMMS-CONSUMER-BOOTSTRAP-FIX2 P1-01）。
+///
+/// 集中化真相源：规则只在本函数维护一份，Bash / PowerShell 启动脚本
+/// **不重复实现**（脚本只做文件存在性预检 + 首次部署指引，内容校验由
+/// token-service 启动时 fail-closed 兜底）。
+///
+/// 覆盖仓库实际使用的两类模板占位约定：
+/// - `CHANGE_ME` 前缀（大小写不敏感）——`service-bootstrap.json.example`
+///   用的 `CHANGE_ME_strong_random_40chars` 及部署人员可能写出的其他变体；
+/// - `__SET_BY_OPS__`（精确、大小写不敏感）——`.env.example` 的占位约定。
+///
+/// ⚠️ 刻意**不**匹配 `dev-bt-*`：那是 `ALLOW_DEV_DEFAULT=true` 路径的合法
+/// dev token，不是占位值（不得误判）。
+pub fn is_placeholder_token(token: &str) -> bool {
+    let lower = token.trim().to_ascii_lowercase();
+    lower.starts_with("change_me") || lower == "__set_by_ops__"
+}
+
+/// seed token 的格式要求（FIX2 P1-01；错误原因供上层拼 owner 前缀）。
+///
+/// - 禁止空白 / 控制字符：随机 secret 不会包含，出现即配置错误；
+/// - 长度 ≤ 256：防误粘贴整段文档；
+/// - 禁止 64 位纯 hex：V008 起列值即 SHA-256 hex 摘要，这样的"明文"会被
+///   [`is_sha256_digest`] 永久判为已摘要——存进去就无法通过认证。
+fn validate_seed_token_format(token: &str) -> Result<(), &'static str> {
+    if token.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("token contains whitespace or control characters");
+    }
+    if token.len() > 256 {
+        return Err("token exceeds 256 characters");
+    }
+    if is_sha256_digest(token) {
+        return Err(
+            "token is 64 hex chars, which collides with the stored SHA-256 digest \
+             format and could never authenticate — generate a different random value",
+        );
+    }
+    Ok(())
 }
 
 /// seed 文件条目。
@@ -201,15 +241,23 @@ pub async fn find_active_owner_by_token(
 ///
 /// 结构：`{"services": [{"owner": "...", "token": "..."}, ...]}`。
 /// 策略（**fail-closed**，与旧 CSV env 一致）：
-///   - 非法 JSON / 空 services / owner 重复或字符非法 / token 为空 → Err，
-///     调用方拒绝启动。绝不能回退到内置默认值——那会让生产环境静默用上
-///     硬编码 dev token。
+///   - 非法 JSON / 空 services / owner 重复或字符非法 → Err；
+///   - token：空 / 全空白 / 未替换占位值（[`is_placeholder_token`]）/
+///     格式不合法（[`validate_seed_token_format`]）/
+///     **多个 owner 复用同一 token**（按实际 token 值判重，FIX2 P1-01）
+///     → Err，调用方拒绝启动；
+///   - 错误信息只指出涉及 owner 与错误类型，**绝不回显 token 值 / 摘要**。
+///   - 绝不能回退到内置默认值——那会让生产环境静默用上硬编码 dev token。
 pub fn parse_seed_file(text: &str) -> Result<Vec<SeedPair>, String> {
     let file: BootstrapSeedFile = serde_json::from_str(text)
         .map_err(|e| format!("bootstrap seed file is not valid JSON: {e}"))?;
 
     let mut pairs: Vec<SeedPair> = Vec::with_capacity(file.services.len());
     let mut seen = std::collections::BTreeSet::new();
+    // FIX2 P1-01：按实际 token 值判重（不是只比 owner）——两个 owner 共用
+    // 一个 token 时，任一处泄漏即两个身份同时沦陷，且审计无法区分调用方。
+    // token 值 → 首个 owner（错误信息只点名 owner，绝不回显 token）。
+    let mut seen_tokens = std::collections::HashMap::new();
     for entry in &file.services {
         let owner = entry.owner.trim();
         if owner.is_empty() {
@@ -229,6 +277,26 @@ pub fn parse_seed_file(text: &str) -> Result<Vec<SeedPair>, String> {
                 "bootstrap seed file has an empty token for owner `{owner}`"
             ));
         }
+        if is_placeholder_token(token) {
+            return Err(format!(
+                "bootstrap seed file owner `{owner}` uses an unreplaced placeholder \
+                 token — replace every template/example value with an independently \
+                 generated strong random secret before deploying"
+            ));
+        }
+        if let Err(reason) = validate_seed_token_format(token) {
+            return Err(format!(
+                "bootstrap seed file owner `{owner}` has an invalid token: {reason}"
+            ));
+        }
+        if let Some(first_owner) = seen_tokens.get(token) {
+            return Err(format!(
+                "bootstrap seed file has a duplicate token shared by owners \
+                 `{first_owner}` and `{owner}` — every owner must use its own \
+                 independently generated secret"
+            ));
+        }
+        seen_tokens.insert(token.to_string(), owner.to_string());
         pairs.push((Cow::Owned(owner.to_string()), Cow::Owned(token.to_string())));
     }
     if pairs.is_empty() {
@@ -372,6 +440,11 @@ pub async fn seed_bootstrap_tokens_with(
 
 /// 把 `(owner, token)` 对按 owner 幂等写入表（[`seed_bootstrap_tokens`] 的
 /// 主体；独立成函数供测试与文件/默认值两条来源路径复用）。
+///
+/// ⚠️ 本函数是**纯写入器**，不做 seed 配置校验（唯一性 / 占位值 / 格式
+/// 都在 [`parse_seed_file`]）。生产入口唯一：
+/// `main.rs → seed_bootstrap_tokens(_with) → resolve_seed_source → 这里`，
+/// 全程经过校验；直接调用本函数（绕过校验）仅限测试。
 pub async fn seed_pairs(pool: &DbPool, pairs: Vec<SeedPair>) -> Result<u64, sqlx::Error> {
     let mut inserted = 0u64;
     for (owner, token) in pairs {
@@ -803,6 +876,112 @@ mod tests {
         let empty_token = r#"{"services":[{"owner":"ai-pm","token":"   "}]}"#;
         let err = parse_seed_file(empty_token).expect_err("must reject");
         assert!(err.contains("empty token"), "err: {err}");
+    }
+
+    // ── FIX2 P1-01：token 唯一性 / 占位值 / 格式（fail-closed 强化）─────────
+
+    #[test]
+    fn parse_seed_file_rejects_duplicate_token_across_owners() {
+        // 两个 owner 复用同一 token 值 → 拒绝；错误信息点名双方 owner 但
+        // 绝不回显 token 值。
+        let text = r#"{"services":[
+            {"owner":"ai-pm","token":"same-secret-value"},
+            {"owner":"artifact-service","token":"same-secret-value"}
+        ]}"#;
+        let err = parse_seed_file(text).expect_err("duplicate token must be rejected");
+        assert!(err.contains("duplicate token"), "err: {err}");
+        assert!(err.contains("ai-pm"), "err must name first owner: {err}");
+        assert!(
+            err.contains("artifact-service"),
+            "err must name second owner: {err}"
+        );
+        assert!(
+            !err.contains("same-secret-value"),
+            "error must not echo the token value: {err}"
+        );
+    }
+
+    #[test]
+    fn parse_seed_file_accepts_distinct_tokens_for_every_owner() {
+        let text = r#"{"services":[
+            {"owner":"ai-pm","token":"tok-a"},
+            {"owner":"artifact-service","token":"tok-b"},
+            {"owner":"notification-service","token":"tok-c"}
+        ]}"#;
+        let pairs = parse_seed_file(text).expect("distinct tokens are valid");
+        assert_eq!(pairs.len(), 3);
+    }
+
+    #[test]
+    fn parse_seed_file_rejects_change_me_placeholders() {
+        for placeholder in [
+            "CHANGE_ME",
+            "CHANGE_ME_strong_random_40chars",
+            "change_me_fix_me",
+            "Change_Me_Please",
+            "  CHANGE_ME  ", // trim 后命中
+        ] {
+            let text = format!(r#"{{"services":[{{"owner":"ai-pm","token":"{placeholder}"}}]}}"#);
+            let err = parse_seed_file(&text).expect_err("placeholder must be rejected");
+            assert!(
+                err.contains("placeholder"),
+                "`{placeholder}` must be flagged: {err}"
+            );
+            assert!(
+                !err.contains(placeholder.trim()),
+                "error must not echo the token value: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_seed_file_rejects_set_by_ops_placeholder() {
+        let text = r#"{"services":[{"owner":"ai-pm","token":"__SET_BY_OPS__"}]}"#;
+        let err = parse_seed_file(text).expect_err("placeholder must be rejected");
+        assert!(err.contains("placeholder"), "err: {err}");
+    }
+
+    #[test]
+    fn placeholder_detection_spares_dev_default_tokens() {
+        // dev 合法 token 不是占位值（ALLOW_DEV_DEFAULT 路径继续可用）。
+        for (owner, token) in DEFAULT_DEV_BOOTSTRAP {
+            assert!(
+                !is_placeholder_token(token),
+                "dev token for {owner} must not be flagged as placeholder"
+            );
+        }
+        assert!(!is_placeholder_token("dev-bt-iam-service"));
+        assert!(is_placeholder_token("change_me"));
+        assert!(is_placeholder_token("__set_by_ops__"));
+    }
+
+    #[test]
+    fn parse_seed_file_rejects_64hex_and_whitespace_tokens() {
+        // 64 位纯 hex = 与存储摘要格式冲突（is_sha256_digest 判别），存进去
+        // 就永远无法认证 → fail-closed 拒绝。
+        let hex_token = "a".repeat(64);
+        let text = format!(r#"{{"services":[{{"owner":"ai-pm","token":"{hex_token}"}}]}}"#);
+        let err = parse_seed_file(&text).expect_err("64-hex token must be rejected");
+        assert!(err.contains("invalid token"), "err: {err}");
+
+        // 含空白字符的 token → 拒绝。
+        let spaced = r#"{"services":[{"owner":"ai-pm","token":"bad token with spaces"}]}"#;
+        let err = parse_seed_file(spaced).expect_err("must reject");
+        assert!(err.contains("whitespace"), "err: {err}");
+    }
+
+    #[test]
+    fn placeholder_example_file_is_rejected_as_production_config() {
+        // 与 examples/*/config/token-service/service-bootstrap.json.example
+        // 同内容的模板文件必须被拒绝（部署人员原样 cp 后不能静默生效）。
+        let example = r#"{
+  "services": [
+    { "owner": "iam-service", "token": "CHANGE_ME_strong_random_40chars" },
+    { "owner": "token-service", "token": "CHANGE_ME_strong_random_40chars" }
+  ]
+}"#;
+        let err = parse_seed_file(example).expect_err("template must be rejected");
+        assert!(err.contains("placeholder"), "err: {err}");
     }
 
     #[test]
