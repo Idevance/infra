@@ -414,3 +414,92 @@ async fn backend_error_maps_to_sanitized_internal_db_error() {
     assert_eq!(err_get.code(), "DB_ERR");
     assert_eq!(err_get.kind(), ErrorKind::Internal);
 }
+
+/// (filename, filter, matches) triplets probing the SQL LIKE wildcard
+/// semantics that `InMemoryFileMetadataStore` must mirror for the
+/// production predicate `filename LIKE '%{filter}%'`.
+///
+/// Expectations below were verified empirically against real MySQL 8.0 and
+/// PostgreSQL 16 (`SELECT '<filename>' LIKE '%<filter>%'`), NOT invented.
+///
+/// Note on `(alpha.txt, a_t)`: it matches, because `alpha.txt` contains the
+/// substring `a.t` (`a` + any char + `t`); SQL `_` is a single-character
+/// wildcard, not a literal underscore. It is kept here as a deliberate
+/// regression guard against reintroducing literal-substring `str::contains`
+/// semantics.
+const LIKE_CASES: &[(&str, &str, bool)] = &[
+    // Literal substring (no wildcards in filter).
+    ("report_2026.pdf", "report_2026", true),
+    // `_` as a single-character wildcard.
+    ("reportA2026.pdf", "report_2026", true),
+    // `_` requires exactly one character between "report" and "2026".
+    ("report2026.pdf", "report_2026", false),
+    // `%` matches everything (non-NULL), including the empty remainder.
+    ("alpha.txt", "%", true),
+    ("alpha.txt", "a%", true),
+    ("alpha.txt", "%txt", true),
+    ("alpha.txt", "a%txt", true),
+    // Consecutive `%` collapse to a single `%`.
+    ("alpha.txt", "a%%txt", true),
+    // `a_t` = a + exactly one char + t: "a.t" inside alpha.txt matches.
+    ("alpha.txt", "a_t", true),
+    // `_` cannot span the end of the string.
+    ("alpha.txt", "xt_", false),
+    // UTF-8: `_`/`%` operate on characters, not bytes.
+    ("季度报告.pdf", "报_", true),
+    ("季度报告.pdf", "报%%", true),
+    // `_` after 告 eats the `.`, then the literal `.` would need `p`.
+    ("季度报告.pdf", "告_.", false),
+];
+
+#[tokio::test]
+async fn sql_like_wildcard_semantics_matches_production_sql() {
+    for (filename, filter, expected) in LIKE_CASES {
+        let store =
+            InMemoryFileMetadataStore::with_files([make_file("f", 1, 1, Some("u"), filename)]);
+        let page = query_files_with_store(
+            &store,
+            query_with(None, None, Some(filter), None, None),
+            &TenantScope::Single(1),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("query with filter `{filter}` must not error: {e}"));
+        assert_eq!(
+            page.total as usize,
+            usize::from(*expected),
+            "filename `{filename}` vs filter `{filter}`: expected match={expected}"
+        );
+        assert_eq!(page.items.len(), page.total as usize, "COUNT == items");
+    }
+}
+
+#[tokio::test]
+async fn sql_like_case_sensitivity_documented_gap() {
+    // InMemory is case-sensitive. This matches PostgreSQL LIKE but NOT
+    // MySQL's default *_ai_ci collations (where LIKE is case-insensitive) —
+    // InMemory case behavior therefore does not represent production
+    // collations; see the dialect-gap notes on `sql_like_contains` and the
+    // contract test file. This test only pins the InMemory behavior itself.
+    let store =
+        InMemoryFileMetadataStore::with_files([make_file("f", 1, 1, Some("u"), "alpha.txt")]);
+    let upper = query_files_with_store(
+        &store,
+        query_with(None, None, Some("ALPHA"), None, None),
+        &TenantScope::Single(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        upper.total, 0,
+        "case-sensitive: ALPHA must not match alpha.txt"
+    );
+
+    let exact = query_files_with_store(
+        &store,
+        query_with(None, None, Some("alpha"), None, None),
+        &TenantScope::Single(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(exact.total, 1);
+}

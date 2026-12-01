@@ -4,6 +4,67 @@ use async_trait::async_trait;
 use digua_jwt_ctx::TenantScope;
 use std::sync::{Arc, RwLock};
 
+/// Emulate the production SQL predicate `filename LIKE '%{filter}%'`
+/// (see `push_file_filters!` in `sql.rs`) for the `%` and `_` wildcards:
+/// - `%` matches zero or more characters, including consecutive `%`,
+/// - `_` matches exactly one character — a Unicode scalar value, mirroring
+///   the per-character (not per-byte) semantics of utf8mb4 / PostgreSQL
+///   LIKE,
+/// - every other character matches literally.
+///
+/// Implemented as an O(len(filename) × len(filter)) dynamic program with
+/// O(len(filter)) working memory; no recursion, so no exponential
+/// backtracking on pathological patterns.
+///
+/// Documented dialect gaps (NOT emulated, see contract tests):
+/// - Backslash: MySQL (when `NO_BACKSLASH_ESCAPES` is disabled, the default)
+///   and PostgreSQL both treat `\` as the default LIKE escape character
+///   (verified empirically on MySQL 8.0 / PG 16). This matcher treats `\`
+///   as a literal character; filters containing `\` are outside the
+///   InMemory contract.
+/// - Case sensitivity: this matcher is case-sensitive, which matches
+///   PostgreSQL LIKE but NOT MySQL's default `*_ai_ci` collations, where
+///   LIKE is case-insensitive. InMemory case behavior does not represent
+///   production collations.
+fn sql_like_contains(filename: &str, filter: &str) -> bool {
+    let mut pattern: Vec<char> = Vec::with_capacity(filter.chars().count() + 2);
+    pattern.push('%');
+    pattern.extend(filter.chars());
+    pattern.push('%');
+    let text: Vec<char> = filename.chars().collect();
+    like_match(&text, &pattern)
+}
+
+/// Classic single-width DP over `(text prefix, pattern prefix)` states:
+/// `dp[j] == true` iff `text[..i]` matches `pattern[..j]`. Rolled row by row
+/// over the text with only one `Vec<bool>` alive per step.
+fn like_match(text: &[char], pattern: &[char]) -> bool {
+    let m = pattern.len();
+    // Row i=0: the empty text matches only a (possibly empty) leading run of '%'.
+    let mut dp: Vec<bool> = {
+        let mut row = vec![false; m + 1];
+        row[0] = true;
+        for j in 1..=m {
+            row[j] = row[j - 1] && pattern[j - 1] == '%';
+        }
+        row
+    };
+    for &tc in text {
+        let mut next = vec![false; m + 1];
+        // Empty pattern never matches a non-empty text.
+        next[0] = dp[0] && m > 0 && pattern[0] == '%';
+        for (j, &pc) in pattern.iter().enumerate() {
+            next[j + 1] = match pc {
+                '%' => next[j] || dp[j + 1],
+                '_' => dp[j],
+                c => dp[j] && tc == c,
+            };
+        }
+        dp = next;
+    }
+    dp[m]
+}
+
 /// Test-only in-memory implementation of `FileMetadataStore`.
 ///
 /// Compiled only under `#[cfg(any(test, feature = "test-kit"))]` so it never
@@ -114,8 +175,8 @@ impl FileMetadataStore for InMemoryFileMetadataStore {
                             return false;
                         }
                     }
-                    if let Some(substr) = filename_filter {
-                        if !row.filename.contains(substr) {
+                    if let Some(pattern) = filename_filter {
+                        if !sql_like_contains(&row.filename, pattern) {
                             return false;
                         }
                     }

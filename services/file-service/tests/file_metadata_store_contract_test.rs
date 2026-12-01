@@ -293,3 +293,151 @@ async fn contract_mysql_file_metadata_store() {
     let store = SqlFileMetadataStore::new(digua_common_db::DbPool::Mysql(handle.pool));
     assert_file_metadata_store_contract(&store).await;
 }
+
+/// Dedicated LIKE-wildcard dataset so the wildcard tests below assert
+/// deliberate filenames instead of relying on coincidental hits in
+/// `contract_dataset` (whose plain `alpha.txt` / `beta.txt` rows would
+/// satisfy `%` queries trivially).
+///
+/// Expectations were verified empirically against real MySQL 8.0 and
+/// PostgreSQL 16 with `SELECT '<filename>' LIKE '%<filter>%'` before being
+/// encoded here.
+fn like_dataset() -> Vec<FileInfo> {
+    let mut rows = Vec::new();
+    let mut push =
+        |id: &str, minute: i64, tenant_id: i64, user_id: Option<&str>, filename: &str| {
+            let ts = base_time() + Duration::minutes(minute);
+            rows.push(FileInfo {
+                id: id.to_string(),
+                filename: filename.to_string(),
+                content_type: Some("text/plain".to_string()),
+                size: 100 + minute,
+                hash: Some(format!("hash-{id}")),
+                storage_path: format!("contract/{id}"),
+                tenant_id,
+                user_id: user_id.map(str::to_string),
+                is_temporary: false,
+                expires_at: None,
+                created_at: ts,
+                updated_at: ts,
+                url: String::new(),
+            });
+        };
+
+    // Tenant 1: wildcard-semantics filenames (minutes 1..=5).
+    push("l-report-lit", 1, 1, Some("u1"), "report_2026.pdf");
+    push("l-report-wc", 2, 1, Some("u1"), "reportA2026.pdf");
+    push("l-report-none", 3, 1, Some("u1"), "report2026.pdf");
+    push("l-alpha", 4, 1, Some("u1"), "alpha.txt");
+    push("l-utf8", 5, 1, Some("u1"), "季度报告.pdf");
+    // Tenant 2: proves Single(1) LIKE queries stay tenant-scoped.
+    push("l-t2", 20, 2, Some("u2"), "other_tenant_alpha.txt");
+    rows
+}
+
+/// Shared LIKE-wildcard contract asserting that `%` / `_` are treated as SQL
+/// wildcards (not literal characters) and that COUNT == items under tenant
+/// scope, on top of any `FileMetadataStore` implementation.
+///
+/// Filters deliberately avoid case-sensitive expectations: MySQL's default
+/// `*_ai_ci` collations make LIKE case-insensitive while PostgreSQL and the
+/// InMemory store are case-sensitive, so case behavior is NOT part of the
+/// store contract (documented dialect gap).
+async fn assert_like_wildcard_contract<S: FileMetadataStore + Sync>(store: &S) {
+    let t1 = TenantScope::Single(1);
+    let ct = TenantScope::CrossTenant;
+
+    // 1. `%` is a wildcard matching every (non-NULL) filename, and tenant
+    //    scope still applies: Single(1) sees 5 rows, CrossTenant sees all 6.
+    let pct = query_files_with_store(store, q(None, None, Some("%"), None, None), &t1)
+        .await
+        .unwrap();
+    assert_eq!(
+        (pct.total, pct.items.len()),
+        (5, 5),
+        "`%` must match all tenant-1 rows"
+    );
+    assert!(pct.items.iter().all(|f| f.tenant_id == 1));
+    assert!(
+        !pct.items.iter().any(|f| f.id == "l-t2"),
+        "Single(1) must not leak the tenant-2 row"
+    );
+
+    let pct_all = query_files_with_store(store, q(None, None, Some("%"), None, None), &ct)
+        .await
+        .unwrap();
+    assert_eq!(pct_all.total, 6, "`%` under CrossTenant matches all 6 rows");
+    assert!(pct_all.items.iter().any(|f| f.id == "l-t2"));
+
+    // 2. `_` is a single-character wildcard: every seeded filename is
+    //    non-empty, so all 5 tenant-1 rows match, same as `%` here.
+    let under = query_files_with_store(store, q(None, None, Some("_"), None, None), &t1)
+        .await
+        .unwrap();
+    assert_eq!(
+        (under.total, under.items.len()),
+        (5, 5),
+        "`_` must match all non-empty names"
+    );
+
+    // 3. `report_2026` (one `_`): matches report_2026.pdf and
+    //    reportA2026.pdf (the `_` spans `A`), but NOT report2026.pdf.
+    let rep = query_files_with_store(store, q(None, None, Some("report_2026"), None, None), &t1)
+        .await
+        .unwrap();
+    assert_eq!((rep.total, rep.items.len()), (2, 2));
+    let ids: HashSet<_> = rep.items.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, HashSet::from(["l-report-lit", "l-report-wc"]));
+
+    // 4. Combined literal + wildcard filter `p_f` (p + one char + f):
+    //    matches the three report*.pdf rows via their `.pdf` tail and
+    //    季度报告.pdf via `.pdf`, but not alpha.txt (no `f` at all).
+    let combined = query_files_with_store(store, q(None, None, Some("p_f"), None, None), &t1)
+        .await
+        .unwrap();
+    assert_eq!((combined.total, combined.items.len()), (4, 4));
+    assert!(!combined.items.iter().any(|f| f.id == "l-alpha"));
+
+    // 5. UTF-8 filter with `_`: `报_` matches 季度报告.pdf via `报告`.
+    let utf8 = query_files_with_store(store, q(None, None, Some("报_"), None, None), &t1)
+        .await
+        .unwrap();
+    assert_eq!((utf8.total, utf8.items.len()), (1, 1));
+    assert_eq!(utf8.items[0].id, "l-utf8");
+}
+
+#[tokio::test]
+async fn contract_inmemory_like_wildcards() {
+    let store = InMemoryFileMetadataStore::with_files(like_dataset());
+    assert_like_wildcard_contract(&store).await;
+}
+
+#[tokio::test]
+async fn contract_mysql_like_wildcards() {
+    let handle = common::spawn_mysql().await;
+    for row in like_dataset() {
+        sqlx::query(
+            r#"INSERT INTO file_files
+               (id, filename, content_type, size, hash, storage_path, tenant_id, user_id, is_temporary, expires_at, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+        )
+        .bind(&row.id)
+        .bind(&row.filename)
+        .bind(&row.content_type)
+        .bind(row.size)
+        .bind(&row.hash)
+        .bind(&row.storage_path)
+        .bind(row.tenant_id)
+        .bind(&row.user_id)
+        .bind(row.is_temporary)
+        .bind(row.expires_at)
+        .bind(row.created_at)
+        .bind(row.updated_at)
+        .execute(&handle.pool)
+        .await
+        .expect("seed like contract file row into mysql");
+    }
+
+    let store = SqlFileMetadataStore::new(digua_common_db::DbPool::Mysql(handle.pool));
+    assert_like_wildcard_contract(&store).await;
+}
