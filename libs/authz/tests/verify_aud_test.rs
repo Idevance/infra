@@ -103,7 +103,10 @@ async fn bad_signature_returns_401() {
     let app = make_app("iam-service");
     let mut token = make_token("iam-service");
     let parts: Vec<&str> = token.split('.').collect();
-    let new_sig = format!("A{}", &parts[2][1..]);
+    // 确定性翻转（同 jwt-ctx af37ba4b 手法）：替换字符必须**不同于原首字符**，
+    // 否则（原首字符恰为 'A'，概率 1/64）签名未变、token 仍合法，测试偶发红。
+    let flip = if parts[2].starts_with('A') { "B" } else { "A" };
+    let new_sig = format!("{}{}", flip, &parts[2][1..]);
     token = format!("{}.{}.{}", parts[0], parts[1], new_sig);
     let req = Request::builder()
         .uri("/")
