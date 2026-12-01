@@ -1,0 +1,42 @@
+name: WP-0 Test Inventory
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/test-inventory.js'
+      - '.github/workflows/test-inventory.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wp0-test-inventory-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inventory:
+    name: Discover test inventory (no test bodies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Install SQLite build dependency
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Generate inventory and three discovery timings
+        run: node scripts/test-inventory.js
+      - name: Upload inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp0-test-inventory
+          path: artifacts/test-inventory/
+          if-no-files-found: error
+          retention-days: 30
