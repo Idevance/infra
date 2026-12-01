@@ -135,6 +135,9 @@ fn validate_seed_token_format(token: &str) -> Result<(), &'static str> {
     if !(6..=256).contains(&length) {
         return Err("token length must be between 6 and 256 characters");
     }
+    if is_sha256_digest(token) {
+        return Err("token uses the reserved sha256: digest prefix");
+    }
     Ok(())
 }
 
@@ -1006,6 +1009,13 @@ mod tests {
         let hex_token = "a".repeat(64);
         let text = format!(r#"{{"services":[{{"owner":"ai-pm","token":"{hex_token}"}}]}}"#);
         assert!(parse_seed_file(&text).is_ok(), "64-hex plaintext is valid");
+
+        let reserved = format!(
+            r#"{{"services":[{{"owner":"ai-pm","token":"sha256:{}"}}]}}"#,
+            "a".repeat(64)
+        );
+        let err = parse_seed_file(&reserved).expect_err("digest namespace is reserved");
+        assert!(err.contains("reserved sha256"), "err: {err}");
 
         let six = r#"{"services":[{"owner":"ai-pm","token":"123456"}]}"#;
         assert!(parse_seed_file(six).is_ok(), "six-character token is valid");
