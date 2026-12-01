@@ -117,9 +117,9 @@ async fn all_rows_sorted(pool: &token_service::db::DbPool) -> Vec<(String, Strin
 }
 
 /// 直接观测 PostgreSQL pg_stat_activity.wait_event_type=Lock；不把任务未完成误当成锁等待。
-async fn wait_for_db_lock_wait(
+async fn wait_for_db_lock_wait<T>(
     pool: &token_service::db::DbPool,
-    handle: &tokio::task::JoinHandle<impl Sized>,
+    handle: &tokio::task::JoinHandle<T>,
 ) {
     let pg = pool.as_postgres().expect("PostgreSQL pool");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
