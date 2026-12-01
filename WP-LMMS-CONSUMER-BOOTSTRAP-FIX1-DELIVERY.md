@@ -183,21 +183,23 @@ testcontainers 本机不可用；test:logic 白名单明确不执行它们）；
 CI（`test-services` / `test-services-postgres`）全部通过。本 PR 未触碰
 audit-service 与 libs/common-event。
 
-CI（GitHub Actions，全部运行于 `97ca47f0`，与本地 HEAD 逐字一致；
-PR #38 checks 2026-12-01 实测）：
+CI（GitHub Actions；PR #38 checks 2026-12-01 实测。**最终 HEAD `0dc9582c` 轮：
+13/13 job pass + 5 workflow success**（最长 test-logic 4m31s / validate 2m52s，
+docs-only commit）；前一轮代码 tip `97ca47f0` 同样 13/13 pass（最长 5m43s）：
 
-| Workflow / job | 结果 |
+| Workflow / job（0dc9582c 轮实测） | 结果 |
 |---|---|
-| Core Rust Crate Tests（test-common-error / test-mysql / test-postgres / test-sqlite） | ✅ pass（25s / 1m0s / 50s / 28s） |
-| test-services | ✅ pass（2m33s） |
-| test-services-postgres (iam / rest / token) | ✅ pass（3m10s / 3m30s / 2m36s） |
-| Logic Tests (no infra)（test-logic / generate-and-check） | ✅ pass（4m32s / 1m0s） |
+| Core Rust Crate Tests（test-common-error / test-mysql / test-postgres / test-sqlite） | ✅ pass（23s / 1m0s / 1m8s / 29s） |
+| test-services | ✅ pass（2m38s） |
+| test-services-postgres (iam / rest / token) | ✅ pass（2m56s / 3m25s / 2m59s） |
+| Logic Tests (no infra)（test-logic / generate-and-check） | ✅ pass（4m31s / 57s） |
 | OpenAPI Generation Validation | ✅ pass（含于 generate-and-check） |
 | Database Dialect Matrix | ✅ pass（含于 test-mysql / test-postgres / test-sqlite） |
-| Validate release candidate (no publishing) | ✅ pass（5m43s；publish 类 job skipping = 无 tag 不发布，符合 Draft 预期） |
+| Validate release candidate (no publishing) | ✅ pass（2m52s；publish 类 job skipping = 无 tag 不发布，符合 Draft 预期） |
 
 SHA 匹配证据：`gh api .../actions/runs?branch=fix/consumer-bootstrap-initialization`
-五个 workflow run 的 `head_sha` 均为 `97ca47f0…`（本地 `git log -1 --format=%H` 同值）。
+两个 tip（`97ca47f0` / `0dc9582c`）的 5 workflow run `head_sha` 与本地
+`git log -1 --format=%H` 逐字一致。
 
 ## 9. 剩余风险
 
