@@ -351,7 +351,6 @@ async fn missing_file_writable_dir_seed_flow_end_to_end() {
     let _ = std::fs::remove_file(&path);
 }
 
-
 #[tokio::test]
 async fn v008_converts_legacy_64_hex_plaintext_without_format_ambiguity() {
     let pool = common::spawn_mysql().await;

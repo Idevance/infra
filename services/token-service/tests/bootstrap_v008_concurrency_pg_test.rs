@@ -538,7 +538,6 @@ async fn pg_v008_multi_owner_rows_map_independently() {
     });
 }
 
-
 #[tokio::test]
 async fn pg_v008_converts_legacy_64_hex_plaintext_without_format_ambiguity() {
     pg_case!(pool, |pool: token_service::db::DbPool| async move {
