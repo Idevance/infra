@@ -127,9 +127,17 @@ async fn wait_for_db_lock_wait<T>(
         let waiting: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND query LIKE '%token_bootstrap_tokens%')"
         ).fetch_one(pg).await.expect("observe PostgreSQL lock wait");
-        if waiting { return; }
-        assert!(!handle.is_finished(), "migration completed without entering the expected PostgreSQL lock wait");
-        assert!(std::time::Instant::now() < deadline, "timed out waiting for PostgreSQL to report the migration lock wait");
+        if waiting {
+            return;
+        }
+        assert!(
+            !handle.is_finished(),
+            "migration completed without entering the expected PostgreSQL lock wait"
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for PostgreSQL to report the migration lock wait"
+        );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
