@@ -61,15 +61,21 @@ async fn all_rows_sorted(pool: &token_service::db::DbPool) -> Vec<(String, Strin
 
 /// 有界断言：任务在 `ms` 毫秒内**不得**完成（行锁保证的阻塞——不是时序
 /// 竞态：锁由测试事务持有直到测试主动提交，若任务完成即为锁语义缺失）。
-async fn assert_blocked<T>(handle: &tokio::task::JoinHandle<T>, ms: u64) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-    while std::time::Instant::now() < deadline {
-        assert!(
-            !handle.is_finished(),
-            "task finished while the row lock was still held — \
-             the production path did NOT block on the row lock"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+/// 直接观测 InnoDB 当前事务锁等待；不把任务尚未完成误当成数据库锁等待。
+async fn wait_for_db_lock_wait(
+    pool: &token_service::db::DbPool,
+    handle: &tokio::task::JoinHandle<impl Sized>,
+) {
+    let mysql = pool.as_mysql().expect("MySQL pool");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT' AND trx_query LIKE '%token_bootstrap_tokens%'"
+        ).fetch_one(mysql).await.expect("observe InnoDB lock wait");
+        if waiting > 0 { return; }
+        assert!(!handle.is_finished(), "migration completed without entering the expected InnoDB lock wait");
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for InnoDB to report the migration lock wait");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
 
@@ -112,7 +118,7 @@ async fn v008_locked_read_sees_rotated_value_not_stale() {
             .await
             .expect("v008 rust step")
     });
-    assert_blocked(&mig, 1000).await;
+    wait_for_db_lock_wait(&pool, &mig).await;
 
     // rotate 写入提交 → 迁移继续执行：锁内重读必须看到**新值**并跳过。
     mig_tx.commit().await.expect("commit rotate simulation");
@@ -164,7 +170,7 @@ async fn v008_conversion_actually_takes_row_locks() {
             .await
             .expect("convert under lock")
     });
-    assert_blocked(&mig, 1000).await;
+    wait_for_db_lock_wait(&pool, &mig).await;
 
     hold_tx.commit().await.expect("release lock");
     let converted = mig.await.expect("convert completes after commit");
@@ -260,7 +266,7 @@ async fn v008_locks_parent_before_plaintext_grace_row() {
             .await
             .expect("V008 must wait for parent before touching #old")
     });
-    assert_blocked(&migration, 500).await;
+    wait_for_db_lock_wait(&pool, &migration).await;
 
     // rotate(grace>0) 的数据库效果：#old 接收旧主行摘要，主行换新摘要。
     db_tx_execute!(
