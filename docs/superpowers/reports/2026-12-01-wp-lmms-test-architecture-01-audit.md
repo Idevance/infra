@@ -3,7 +3,8 @@
 - 审计日期：2026-12-01
 - 审计基线：`main` @ `17b8924e4d848a7bb7cbdbac32e36c766160fbd3`
 - 范围：全仓 Rust workspace、Node/TypeScript、Java SDK、E2E、GitHub Actions 与 GitLab CI
-- 阶段：只读审计与规划；本报告没有修改生产代码、测试代码或 CI workflow
+- 阶段：只读静态审计与规划；本报告没有修改生产代码、测试代码或 CI workflow
+- 独立复审结论：**架构方向与风险边界可作为实施规划基线；本轮尚未满足“完整性能基线”验收。** 全仓测试用例 discovery、逐 target 分类、三次暖缓存计时、fixture/migration 运行时计数仍需 WP-0 实测，当前不得把文件数或历史局部数据表述为全仓基线。
 - 结论：**已有可用的无基础设施逻辑测试体系，但测试分层仍混合了 SQLite、文件系统和业务逻辑；下一步应先校准分类和 Store seams，再按高收益业务域逐步迁移，而不是全仓机械 Repository 化。**
 
 ## 1. 执行摘要
@@ -168,6 +169,8 @@
 
 ## 6. 性能基线与证据
 
+> **验收状态：部分完成。** 本轮已整理仓库内可追溯的历史实测与缺失指标，但没有在审计 commit 上运行全仓 test discovery，也没有完成三次暖缓存重复计时。因此本节是“现有证据盘点”，不是完整的改造前性能基线。完整基线是 WP-0 的首要交付，完成前不得开始宣称某个改造带来全仓百分比提速。
+
 ### 6.1 已有可追溯实测
 
 | 项 | 已知实测 | 来源/限制 |
@@ -276,3 +279,16 @@
 - CI 缺少全 workflow concurrency 和统一 timing artifact。
 
 先修正分类/CI 基础，再以 Token/IAM 等业务域做纵向切片，不需要先进行全仓基础设施重写。
+
+## 9. 独立复审与已知限制
+
+本报告经过一次独立于初稿撰写过程的交叉检查，复审结论如下：
+
+1. **范围覆盖**：已检查 Rust workspace、主要 service/library 测试目录、逻辑测试脚本、GitHub Actions workflow、E2E/load 资产及仓库中的历史测试设计记录；本轮采用静态仓库审查，不是完整执行环境审计。
+2. **分类粒度**：第 4 节是 package/主要测试资产级分类，不是逐个 test function 或逐个 test target 的最终清单。WP-0 必须把分类落实到真实 test target，并对新增目标 fail-closed。
+3. **数量口径**：137 个 Rust integration-test 源文件、231 个广义 test-like 文件均是文件数量，不是测试用例数。Cargo package 数是 manifest 数口径，不应替代 test project 数。
+4. **性能证据**：历史数据只用于定位优先级，不构成当前 main 的可比基线；全仓各层 wall time、Windows/Linux 对照、DB 初始化与 migration 次数仍未测。
+5. **CI 状态**：审计时有 12 个活动/排队 run；后续复查时活动 run 已归零。当前没有 PR，因此复查时未因本审计变更新增 CI。此前缺少取消写权限的说明仍然有效，但当前不应再称有活动 CI。
+6. **实施边界**：本阶段没有改动业务代码、测试实现或 CI 配置。Store trait 仅作为候选设计方向，必须先通过 WP-2 contract harness 验证，不预设每个服务都需要新增 Repository。
+
+**独立复审结论：** 文档可提交独立设计评审；但 WP-LMMS-TEST-ARCHITECTURE-01 的完整验收仍未完成，必须先执行 WP-0 的实测基线工作。建议评审通过后，实施顺序仍从 WP-0 开始，而不是直接改造 Token/IAM 生产代码。
