@@ -179,12 +179,15 @@ pub async fn run_rust_step(pool: &DbPool, step: RustMigrationStep) -> Result<()>
 /// `sha256_hex(原值)` 覆盖。系统内 token 一律 40 位字母数字，判别可靠
 /// （64-hex 明文在 seed 解析层已被拒绝，不会流入表）。
 ///
-/// **并发语义（FIX2 P1-02）**：转换在**单事务 + 行级锁**内完成（见
-/// [`v008_convert_owners_locked`]）——迁移与 `rotate_tx`（管理面 rotate：
-/// `FOR UPDATE` 锁主行 → 搬 `#old` → 换新摘要）不可能交错出
-/// 「迁移读过期值覆盖 rotate 新值」的丢失更新；锁序（主行在前、`#old`
-/// 在后）与 rotate 一致，无死锁环。迁移失败整体回滚，不留部分数据被
-/// 静默破坏；重复执行安全（第二轮全为摘要即跳过）。
+/// **并发语义（FIX2/FIX3）**：转换在**单事务 + 行级锁**内完成（见
+/// [`v008_convert_owners_locked`]）——迁移与 `rotate_tx` 使用相同的
+/// parent-first、grace-second 锁序，避免死锁环及丢失更新。
+///
+/// **部署前置条件（不可由三轮重扫替代）**：执行 V008 前，必须停止并排空
+/// 所有仍可能以旧版本写入明文 `token_hash` 的 token-service 实例/后台任务，
+/// 确认不再有旧 writer 后再启动迁移。三轮重扫只能发现有限轮次内重新出现的
+/// 明文，无法封闭“最后一次空扫描之后、V008 marker 建立之前”的写入窗口。
+/// 若无法停写，必须先部署能覆盖该窗口的写入隔离机制；否则不得执行 V008。
 ///
 /// 不打印任何 token / 摘要值；只统计行数。迁移前库里的明文是唯一副本，
 /// 覆盖后无法从摘要回推——认证侧保留 pre-V008 明文行的兜底读
@@ -193,9 +196,9 @@ pub async fn run_rust_step(pool: &DbPool, step: RustMigrationStep) -> Result<()>
 /// 迁移 ⊗ rotate 竞争双方言确定性用例见
 /// `bootstrap_v008_concurrency_test.rs` / `..._pg_test.rs`）。
 pub async fn v008_digest_bootstrap_tokens(pool: &DbPool) -> Result<()> {
-    // 有界重扫：每轮先读取待转换行；转换事务会同时锁定 #old 对应的主行，
-    // 确保 rotate（主行 → #old）与迁移使用相同锁序。第 3 轮仍有明文则
-    // fail-closed，避免旧二进制持续写入时错误建立 marker。
+    // 有界重扫仅作为额外 fail-closed 检查，不构成旧 writer 的隔离。
+    // 运维必须先停止并排空旧版本 writer（见函数文档）；否则最后一次空扫描
+    // 与 SQL marker 建立之间仍存在无法由本函数封闭的写入窗口。
     let mut converted_total = 0usize;
     for pass in 1..=3u32 {
         let rows: Vec<(String, String)> = db_fetch_all!(
@@ -226,7 +229,7 @@ pub async fn v008_digest_bootstrap_tokens(pool: &DbPool) -> Result<()> {
         converted_total += v008_convert_owners_locked(pool, &pending).await?;
     }
     Err(anyhow::anyhow!(
-        "V008: plaintext token_hash rows kept re-appearing after 3 locked passes — refusing to create the migration marker; stop the old binary and retry"
+        "V008: plaintext token_hash rows kept re-appearing after 3 locked passes — refusing to create the migration marker; stop and drain every legacy writer, then retry"
     ))
 }
 

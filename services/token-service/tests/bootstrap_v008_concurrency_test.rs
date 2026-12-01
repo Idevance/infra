@@ -11,6 +11,7 @@
 //! - B：rotate(grace>0) 后跑 V008：新旧 token 均认证、全表无明文。
 //! - C：重复迁移：全表快照逐字节一致、认证结果一致。
 //! - D：多 owner：各行映射到自身明文的摘要，无交叉覆盖。
+//! - FIX4：真实 ops::rotate 先排队等待 parent，再启动 V008，观测两个数据库锁等待后释放 parent。
 
 mod common;
 
@@ -59,17 +60,42 @@ async fn all_rows_sorted(pool: &token_service::db::DbPool) -> Vec<(String, Strin
     .expect("fetch all rows")
 }
 
-/// 有界断言：任务在 `ms` 毫秒内**不得**完成（行锁保证的阻塞——不是时序
-/// 竞态：锁由测试事务持有直到测试主动提交，若任务完成即为锁语义缺失）。
-async fn assert_blocked<T>(handle: &tokio::task::JoinHandle<T>, ms: u64) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-    while std::time::Instant::now() < deadline {
+/// 直接观测 InnoDB 当前事务锁等待；不把任务尚未完成误当成数据库锁等待。
+async fn wait_for_db_lock_wait<T>(
+    pool: &token_service::db::DbPool,
+    handle: &tokio::task::JoinHandle<T>,
+    min_waiters: u64,
+) {
+    let mysql = pool.as_mysql().expect("MySQL pool");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*)
+            FROM performance_schema.data_lock_waits AS waits
+            JOIN performance_schema.data_locks AS requested
+              ON requested.ENGINE = waits.ENGINE
+             AND requested.ENGINE_LOCK_ID = waits.REQUESTING_ENGINE_LOCK_ID
+            WHERE requested.OBJECT_SCHEMA = DATABASE()
+              AND requested.OBJECT_NAME = 'token_bootstrap_tokens'
+              AND requested.LOCK_STATUS = 'WAITING'
+            "#,
+        )
+        .fetch_one(mysql)
+        .await
+        .expect("observe InnoDB data_lock_waits");
+        if waiting >= min_waiters as i64 {
+            return;
+        }
         assert!(
             !handle.is_finished(),
-            "task finished while the row lock was still held — \
-             the production path did NOT block on the row lock"
+            "migration completed without entering the expected InnoDB lock wait"
         );
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for InnoDB to report the migration lock wait"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
 
@@ -112,7 +138,7 @@ async fn v008_locked_read_sees_rotated_value_not_stale() {
             .await
             .expect("v008 rust step")
     });
-    assert_blocked(&mig, 1000).await;
+    wait_for_db_lock_wait(&pool, &mig, 1).await;
 
     // rotate 写入提交 → 迁移继续执行：锁内重读必须看到**新值**并跳过。
     mig_tx.commit().await.expect("commit rotate simulation");
@@ -164,7 +190,7 @@ async fn v008_conversion_actually_takes_row_locks() {
             .await
             .expect("convert under lock")
     });
-    assert_blocked(&mig, 1000).await;
+    wait_for_db_lock_wait(&pool, &mig, 1).await;
 
     hold_tx.commit().await.expect("release lock");
     let converted = mig.await.expect("convert completes after commit");
@@ -236,6 +262,79 @@ async fn v008_full_run_concurrent_with_rotate_keeps_both_credentials() {
     }
 }
 
+// ── FIX4：真实 ops::rotate 与迁移的确定性交错 ────────────────────────────────
+
+#[tokio::test]
+async fn v008_parent_first_order_with_real_rotate_path() {
+    let pool = common::spawn_mysql().await;
+    insert_plaintext(&pool, "real-rotate-svc", &bt::digest_token("current-token")).await;
+    insert_plaintext(&pool, "real-rotate-svc#old", "stale-grace-token").await;
+
+    let mut hold_parent = pool.begin().await.expect("begin parent holder");
+    db_tx_fetch_optional!(
+        &mut hold_parent,
+        (String,),
+        "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
+        "real-rotate-svc"
+    )
+    .expect("hold parent row");
+
+    let rotate_pool = pool.clone();
+    let rotate = tokio::spawn(async move {
+        admin::ops::rotate(
+            &rotate_pool,
+            "real-rotate-svc",
+            3600,
+            &service_actor(),
+            "req-fix4-real-rotate",
+        )
+        .await
+        .expect("real ops::rotate")
+    });
+    wait_for_db_lock_wait(&pool, &rotate, 1).await;
+
+    let migration_pool = pool.clone();
+    let migration = tokio::spawn(async move {
+        run_rust_step(&migration_pool, RustMigrationStep::V008BootstrapTokenDigest)
+            .await
+            .expect("V008 migration")
+    });
+    wait_for_db_lock_wait(&pool, &migration, 2).await;
+
+    hold_parent.commit().await.expect("release parent lock");
+    let rotated = rotate.await.expect("rotate task");
+    migration.await.expect("migration task");
+
+    assert_eq!(
+        stored_hash(&pool, "real-rotate-svc").await.as_deref(),
+        Some(bt::digest_token(&rotated.token).as_str())
+    );
+    assert_eq!(
+        stored_hash(&pool, "real-rotate-svc#old").await.as_deref(),
+        Some(bt::digest_token("current-token").as_str())
+    );
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, &rotated.token)
+            .await
+            .expect("auth new")
+            .as_deref(),
+        Some("real-rotate-svc")
+    );
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, "current-token")
+            .await
+            .expect("auth grace")
+            .as_deref(),
+        Some("real-rotate-svc#old")
+    );
+    assert_eq!(
+        bt::find_active_owner_by_token(&pool, "stale-grace-token")
+            .await
+            .expect("auth stale grace"),
+        None
+    );
+}
+
 // ── 场景 A-deadlock：主行已摘要、#old 仍明文时，迁移必须先锁主行 ────────
 
 #[tokio::test]
@@ -260,7 +359,7 @@ async fn v008_locks_parent_before_plaintext_grace_row() {
             .await
             .expect("V008 must wait for parent before touching #old")
     });
-    assert_blocked(&migration, 500).await;
+    wait_for_db_lock_wait(&pool, &migration, 1).await;
 
     // rotate(grace>0) 的数据库效果：#old 接收旧主行摘要，主行换新摘要。
     db_tx_execute!(
