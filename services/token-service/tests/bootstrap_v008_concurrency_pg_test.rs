@@ -266,6 +266,69 @@ async fn pg_v008_full_run_concurrent_with_rotate_keeps_both_credentials() {
     });
 }
 
+// ── 场景 A-deadlock：主行已摘要、#old 仍明文时，迁移必须先锁主行 ────────
+
+#[tokio::test]
+async fn pg_v008_locks_parent_before_plaintext_grace_row() {
+    pg_case!(pool, |pool: token_service::db::DbPool| async move {
+        insert_plaintext(&pool, "ordered-svc", &bt::digest_token("current-token")).await;
+        insert_plaintext(&pool, "ordered-svc#old", "legacy-grace-token").await;
+
+        // 模拟 rotate 已取得主行锁、尚未搬运 #old 的关键窗口。
+        let mut rotate_tx = pool.begin().await.expect("begin rotate tx");
+        db_tx_fetch_optional!(
+            &mut rotate_tx,
+            (String,),
+            "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ? FOR UPDATE",
+            "ordered-svc"
+        )
+        .expect("lock parent row");
+
+        let pool2 = pool.clone();
+        let migration = tokio::spawn(async move {
+            run_rust_step(&pool2, RustMigrationStep::V008BootstrapTokenDigest)
+                .await
+                .expect("V008 must wait for parent before touching #old")
+        });
+        assert_blocked(&migration, 500).await;
+
+        // rotate(grace>0) 的数据库效果：#old 接收旧主行摘要，主行换新摘要。
+        db_tx_execute!(
+            &mut rotate_tx,
+            "DELETE FROM token_bootstrap_tokens WHERE owner = ?",
+            "ordered-svc#old"
+        )
+        .expect("replace old grace row");
+        db_tx_execute!(
+            &mut rotate_tx,
+            "INSERT INTO token_bootstrap_tokens (owner, token_hash, status, expires_at) VALUES (?, ?, 'active', ?)",
+            "ordered-svc#old",
+            bt::digest_token("current-token"),
+            chrono::Utc::now() + chrono::Duration::seconds(3600)
+        )
+        .expect("insert rotated grace row");
+        db_tx_execute!(
+            &mut rotate_tx,
+            "UPDATE token_bootstrap_tokens SET token_hash = ?, updated_at = ? WHERE owner = ?",
+            bt::digest_token("new-token"),
+            chrono::Utc::now(),
+            "ordered-svc"
+        )
+        .expect("update rotated parent");
+        rotate_tx.commit().await.expect("commit rotate");
+
+        migration.await.expect("migration completes after rotate");
+        assert_eq!(
+            stored_hash(&pool, "ordered-svc").await.as_deref(),
+            Some(bt::digest_token("new-token").as_str())
+        );
+        assert_eq!(
+            stored_hash(&pool, "ordered-svc#old").await.as_deref(),
+            Some(bt::digest_token("current-token").as_str())
+        );
+    });
+}
+
 // ── 场景 B ──────────────────────────────────────────────────────────────────
 
 #[tokio::test]
