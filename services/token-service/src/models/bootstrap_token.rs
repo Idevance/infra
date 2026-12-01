@@ -1000,13 +1000,15 @@ mod tests {
     }
 
     #[test]
-    fn parse_seed_file_rejects_64hex_and_whitespace_tokens() {
-        // 64 位纯 hex = 与存储摘要格式冲突（is_sha256_digest 判别），存进去
-        // 就永远无法认证 → fail-closed 拒绝。
+    fn parse_seed_file_accepts_64hex_and_rejects_whitespace_or_short_tokens() {
+        // 明文即使恰好是 64 位 hex，也不会与 sha256:<hex> 摘要格式冲突。
         let hex_token = "a".repeat(64);
         let text = format!(r#"{{"services":[{{"owner":"ai-pm","token":"{hex_token}"}}]}}"#);
-        let err = parse_seed_file(&text).expect_err("64-hex token must be rejected");
-        assert!(err.contains("invalid token"), "err: {err}");
+        assert!(parse_seed_file(&text).is_ok(), "64-hex plaintext is valid");
+
+        let short = r#"{"services":[{"owner":"ai-pm","token":"12345"}]}"#;
+        let err = parse_seed_file(short).expect_err("five-byte token must be rejected");
+        assert!(err.contains("6 and 256"), "err: {err}");
 
         // 含空白字符的 token → 拒绝。
         let spaced = r#"{"services":[{"owner":"ai-pm","token":"bad token with spaces"}]}"#;
@@ -1150,26 +1152,22 @@ mod tests {
         // 已知向量 sha256("abc") =
         assert_eq!(
             digest_token("abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        // 确定性
         assert_eq!(digest_token("tok-a"), digest_token("tok-a"));
-        // 64 hex 字符
         let d = digest_token("tok-a");
-        assert_eq!(d.len(), 64);
-        assert!(d.chars().all(|c| c.is_ascii_hexdigit()));
-        // 摘要永不等于明文
+        assert_eq!(d.len(), 71);
+        assert!(is_sha256_digest(&d));
         assert_ne!(digest_token("dev-bt-iam-service"), "dev-bt-iam-service");
     }
 
     #[test]
-    fn is_sha256_digest_discriminates_plaintext() {
+    fn is_sha256_digest_discriminates_versioned_digest_from_plaintext() {
         assert!(is_sha256_digest(&digest_token("whatever")));
-        assert!(!is_sha256_digest("dev-bt-iam-service")); // 40 位明文 token
-        assert!(!is_sha256_digest("")); // 空
-        assert!(!is_sha256_digest(&"a".repeat(63))); // 63 位
-        assert!(!is_sha256_digest(&"g".repeat(64))); // 非 hex 字符
-        assert!(!is_sha256_digest(&"a".repeat(65))); // 65 位
+        assert!(!is_sha256_digest("dev-bt-iam-service"));
+        assert!(!is_sha256_digest(""));
+        assert!(!is_sha256_digest(&"a".repeat(64))); // valid 64-hex plaintext
+        assert!(!is_sha256_digest("sha256:not-a-digest"));
     }
 
     fn lookup<'a>(
