@@ -68,6 +68,11 @@ name = "file_metadata_store_contract_test"
 path = "tests/file_metadata_store_contract_test.rs"
 required-features = ["test-kit"]
 
+[[test]]
+name = "file_write_store_inmemory_test"
+path = "tests/file_write_store_inmemory_test.rs"
+required-features = ["test-kit"]
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 testcontainers = "0.20"

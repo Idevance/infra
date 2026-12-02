@@ -61,10 +61,13 @@ impl From<FileMetadataStoreError> for AppError {
     }
 }
 
-/// Minimal read-only persistence contract for file metadata queries.
+/// Persistence contract for file metadata queries and the write path
+/// (`file_files` + `file_presign_urls`, WP-1C-S2).
 ///
-/// `scope` is mandatory on every method so callers and test doubles cannot
-/// bypass tenant isolation via omitted or default values.
+/// `scope` is mandatory on every user-facing method so callers and test
+/// doubles cannot bypass tenant isolation via omitted or default values.
+/// The only scope-less methods are the cleanup/system-maintenance ones, which
+/// intentionally span tenants (see `cleanup_expired_with_store`).
 #[allow(clippy::double_must_use)]
 #[async_trait]
 pub trait FileMetadataStore: Send + Sync {
@@ -83,4 +86,53 @@ pub trait FileMetadataStore: Send + Sync {
         id: &str,
         scope: &TenantScope,
     ) -> Result<Option<FileInfo>, FileMetadataStoreError>;
+
+    // --- write path (WP-1C-S2, SQL statements migrated verbatim) ---
+
+    /// Insert a metadata row (`INSERT INTO file_files`, all 12 columns bound
+    /// explicitly including `created_at`/`updated_at`).
+    async fn save_file_info(&self, info: &FileInfo) -> Result<(), FileMetadataStoreError>;
+
+    /// Delete a metadata row by id within `scope` (user-facing delete path;
+    /// SQL uses `where_id` + `and_tenant`). Returns whether a row was removed.
+    async fn delete_file_info(
+        &self,
+        id: &str,
+        scope: &TenantScope,
+    ) -> Result<bool, FileMetadataStoreError>;
+
+    /// Delete a metadata row by bare id — cleanup/system-maintenance path that
+    /// intentionally spans tenants (`DELETE FROM file_files WHERE id = ?`,
+    /// no tenant predicate). Not reachable from user-facing routes.
+    async fn delete_file_metadata_by_id(&self, id: &str) -> Result<bool, FileMetadataStoreError>;
+
+    /// Insert a presign audit row (`INSERT INTO file_presign_urls`, 7 columns).
+    async fn save_presign_url(
+        &self,
+        presign: &crate::models::presign_url::PresignUrl,
+    ) -> Result<(), FileMetadataStoreError>;
+
+    /// Delete all presign rows referencing `file_id` (delete-path preamble;
+    /// presign rows reference `file_files` through a foreign key).
+    async fn delete_presign_urls_for_file(
+        &self,
+        file_id: &str,
+    ) -> Result<u64, FileMetadataStoreError>;
+
+    /// Delete presign rows whose `expires_at <= now` (expired capabilities are
+    /// no longer usable). Returns the number of removed rows.
+    async fn delete_expired_presign_urls(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<u64, FileMetadataStoreError>;
+
+    /// Enumerate expired temporary files
+    /// (`is_temporary = true AND expires_at IS NOT NULL AND expires_at <= now`,
+    /// ordered by `expires_at ASC`, at most `limit.max(1)` rows). System
+    /// maintenance query spanning tenants by design.
+    async fn find_expired_temporary_files(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+        limit: i64,
+    ) -> Result<Vec<FileInfo>, FileMetadataStoreError>;
 }

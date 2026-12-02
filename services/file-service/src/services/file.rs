@@ -8,8 +8,7 @@ use crate::store::{
     FileMetadataQuery, FileMetadataStore, NormalizedFileQuery, SqlFileMetadataStore,
 };
 use bytes::Bytes;
-use digua_common_db::WithTenantScope;
-use digua_common_db::{db_execute, db_qb_execute, db_qb_fetch_all, DbPool};
+use digua_common_db::DbPool;
 use digua_jwt_ctx::TenantScope;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -117,6 +116,219 @@ pub async fn get_file_info_with_store<S: FileMetadataStore + ?Sized>(
     info.ok_or_else(|| AppError::file_not_found(id))
 }
 
+/// Execute the full upload business logic against any `FileMetadataStore`
+/// (WP-1C-S2): size limit, scope ruling, temporary TTL, SHA-256 over the
+/// uploaded bytes, object write, metadata persistence, and the compensating
+/// object delete when persistence fails.
+// check-tenant-scope: tenant_id only from the verified TenantScope (fail-closed)
+pub async fn upload_with_store<S: FileMetadataStore + ?Sized>(
+    store: &S,
+    storage: &dyn ObjectStore,
+    data: Bytes,
+    meta: UploadFileMeta,
+    scope: &TenantScope,
+    max_file_size: u64,
+) -> AppResult<FileInfo> {
+    if (data.len() as u64) > max_file_size {
+        return Err(AppError::file_too_large(format!(
+            "file too large: {} > {} bytes",
+            data.len(),
+            max_file_size
+        )));
+    }
+
+    // tenant_id 只来自已验证的 TenantScope（fail-closed）：
+    // - Single(tid) → 使用网关验签后的 tid claim；
+    // - CrossTenant → 上传必须有明确目标租户，当前接口不提供该通道，显式拒绝
+    //   （参照 notification-service create 的同一裁决；跨租户写入将来走
+    //   独立授权端点 + 显式 tenant_id 参数）。
+    // 客户端 metadata 里的 tenant_id 字段从来不被信任（仅 SDK 兼容字段）。
+    let tenant_id = match scope {
+        TenantScope::Single(tid) => *tid,
+        TenantScope::CrossTenant => {
+            return Err(AppError::tenant_scope_required(
+                "upload requires a single-tenant scope; cross-tenant upload is rejected",
+            ));
+        }
+    };
+
+    let is_temporary = meta.is_temporary.unwrap_or(false);
+    let now = chrono::Utc::now();
+    let expires_at = if is_temporary {
+        let ttl = meta
+            .expires_in_seconds
+            .unwrap_or(DEFAULT_TEMPORARY_TTL_SECONDS);
+        if ttl <= 0 {
+            return Err(AppError::bad_request(
+                "FILE_UPLOAD_2003",
+                "temporary file TTL must be positive",
+            ));
+        }
+        Some(now + chrono::Duration::seconds(ttl))
+    } else {
+        None
+    };
+
+    let id = Uuid::new_v4().to_string();
+    // Object keys are server-generated and never contain client-controlled filename bytes.
+    let storage_path = id.clone();
+    let data_len = data.len();
+    // SHA-256 over the uploaded bytes (not filename/path/client-supplied
+    // hash). Single pass over the in-memory buffer — the upload path is
+    // already fully buffered (`Bytes`), so this does not re-read or
+    // double-buffer the content.
+    let hash = Sha256::digest(&data);
+    let hash = format!("{hash:x}");
+    let info = FileInfo {
+        url: String::new(),
+        id: id.clone(),
+        filename: meta.filename,
+        content_type: meta.content_type,
+        size: data_len as i64,
+        hash: Some(hash),
+        storage_path: storage_path.clone(),
+        tenant_id,
+        user_id: meta.user_id,
+        is_temporary,
+        expires_at,
+        created_at: now,
+        updated_at: now,
+    };
+
+    storage.put(&storage_path, data).await?;
+    if let Err(db_error) = store.save_file_info(&info).await {
+        // Compensate object write if metadata persistence fails. A failed
+        // compensation is logged for the periodic orphan reconciliation work.
+        if let Err(cleanup_error) = storage.delete(&storage_path).await {
+            tracing::error!(
+                file_id = %id,
+                error = %cleanup_error,
+                "failed to compensate object after metadata insert failure"
+            );
+        }
+        return Err(db_error.into());
+    }
+
+    Ok(info)
+}
+
+/// Execute the delete business flow against any `FileMetadataStore`:
+/// object deletion precedes metadata deletion; presign metadata rows
+/// (foreign key to `file_files`) are removed first. If DB deletion fails,
+/// a retry can safely repeat the idempotent object delete and then remove
+/// the row.
+// check-tenant-scope: delegated (scope enforced by get_file_info / delete_file_info)
+pub async fn delete_file_with_store<S: FileMetadataStore + ?Sized>(
+    store: &S,
+    storage: &dyn ObjectStore,
+    id: &str,
+    scope: &TenantScope,
+) -> AppResult<()> {
+    let info = get_file_info_with_store(store, id, scope).await?;
+    store.delete_presign_urls_for_file(id).await?;
+    storage.delete(&info.storage_path).await?;
+    store.delete_file_info(id, scope).await?;
+    Ok(())
+}
+
+/// Execute the presign-URL business flow against any `FileMetadataStore`:
+/// TTL validation/clamping against the file's own expiry, native presigned
+/// URL generation by the storage backend, and audit-row persistence.
+// check-tenant-scope: delegated (scope enforced by get_file_info)
+pub async fn create_presign_url_with_store<S: FileMetadataStore + ?Sized>(
+    store: &S,
+    storage: &dyn ObjectStore,
+    req: CreatePresignUrl,
+    scope: &TenantScope,
+) -> AppResult<PresignUrlResponse> {
+    let info = get_file_info_with_store(store, &req.file_id, scope).await?;
+    let expires_in = req.expires_in_seconds.unwrap_or(3600);
+    if !(1..=MAX_PRESIGN_TTL_SECONDS).contains(&expires_in) {
+        return Err(AppError::bad_request(
+            "FILE_PRESIGN_3002",
+            format!("presign TTL must be between 1 and {MAX_PRESIGN_TTL_SECONDS} seconds"),
+        ));
+    }
+    let now = chrono::Utc::now();
+    let expires_in = info
+        .expires_at
+        .map(|file_expires_at| expires_in.min((file_expires_at - now).num_seconds()))
+        .unwrap_or(expires_in);
+    if expires_in <= 0 {
+        return Err(AppError::file_not_found("File expired"));
+    }
+    let expires_at = now + chrono::Duration::seconds(expires_in);
+
+    let url = match req.operation {
+        PresignOperation::Put => {
+            storage
+                .presign_put(&info.storage_path, expires_in as u64)
+                .await?
+        }
+        PresignOperation::Get => {
+            storage
+                .presign_get(&info.storage_path, expires_in as u64)
+                .await?
+        }
+    }
+    .ok_or_else(|| {
+        AppError::internal(
+            "FILE_PRESIGN_3003",
+            "configured storage backend does not support native presigned URLs",
+        )
+    })?;
+
+    let operation = req.operation;
+    let presign = PresignUrl {
+        id: Uuid::new_v4().to_string(),
+        file_id: req.file_id.clone(),
+        operation: operation.as_str().to_string(),
+        url: url.clone(),
+        expires_at,
+        created_by: None,
+        created_at: chrono::Utc::now(),
+    };
+    store.save_presign_url(&presign).await?;
+
+    Ok(PresignUrlResponse {
+        url,
+        expires_at,
+        operation,
+    })
+}
+
+/// Execute the expired-file cleanup business flow against any
+/// `FileMetadataStore` in bounded batches. Failed object deletes retain
+/// their metadata row and are retried next cycle.
+// check-tenant-scope: internal system maintenance intentionally spans tenants
+// (find_expired_temporary_files / delete_file_metadata_by_id are the bare,
+// scope-less store methods).
+pub async fn cleanup_expired_with_store<S: FileMetadataStore + ?Sized>(
+    store: &S,
+    storage: &dyn ObjectStore,
+    limit: i64,
+) -> AppResult<usize> {
+    let now = chrono::Utc::now();
+    // Expired capabilities are no longer usable; remove them to avoid
+    // retaining stale bearer URLs and to release file metadata references.
+    store.delete_expired_presign_urls(now).await?;
+    let expired = store.find_expired_temporary_files(now, limit).await?;
+
+    let mut removed = 0usize;
+    for info in expired {
+        store.delete_presign_urls_for_file(&info.id).await?;
+        if let Err(error) = storage.delete(&info.storage_path).await {
+            tracing::warn!(file_id = %info.id, error = %error, "expired file object deletion failed; will retry");
+            continue;
+        }
+        // If this fails, the next cycle retries the idempotent object delete
+        // and then attempts metadata removal again.
+        store.delete_file_metadata_by_id(&info.id).await?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
 /// S3 SigV4 query authentication supports at most seven days.
 const MAX_PRESIGN_TTL_SECONDS: i64 = 7 * 24 * 60 * 60;
 const DEFAULT_TEMPORARY_TTL_SECONDS: i64 = 24 * 60 * 60;
@@ -160,87 +372,15 @@ impl FileService {
         meta: UploadFileMeta,
         scope: &TenantScope,
     ) -> AppResult<FileInfo> {
-        if (data.len() as u64) > self.max_file_size {
-            return Err(AppError::file_too_large(format!(
-                "file too large: {} > {} bytes",
-                data.len(),
-                self.max_file_size
-            )));
-        }
-
-        // tenant_id 只来自已验证的 TenantScope（fail-closed）：
-        // - Single(tid) → 使用网关验签后的 tid claim；
-        // - CrossTenant → 上传必须有明确目标租户，当前接口不提供该通道，显式拒绝
-        //   （参照 notification-service create 的同一裁决；跨租户写入将来走
-        //   独立授权端点 + 显式 tenant_id 参数）。
-        // 客户端 metadata 里的 tenant_id 字段从来不被信任（仅 SDK 兼容字段）。
-        let tenant_id = match scope {
-            TenantScope::Single(tid) => *tid,
-            TenantScope::CrossTenant => {
-                return Err(AppError::tenant_scope_required(
-                    "upload requires a single-tenant scope; cross-tenant upload is rejected",
-                ));
-            }
-        };
-
-        let is_temporary = meta.is_temporary.unwrap_or(false);
-        let now = chrono::Utc::now();
-        let expires_at = if is_temporary {
-            let ttl = meta
-                .expires_in_seconds
-                .unwrap_or(DEFAULT_TEMPORARY_TTL_SECONDS);
-            if ttl <= 0 {
-                return Err(AppError::bad_request(
-                    "FILE_UPLOAD_2003",
-                    "temporary file TTL must be positive",
-                ));
-            }
-            Some(now + chrono::Duration::seconds(ttl))
-        } else {
-            None
-        };
-
-        let id = Uuid::new_v4().to_string();
-        // Object keys are server-generated and never contain client-controlled filename bytes.
-        let storage_path = id.clone();
-        let data_len = data.len();
-        // SHA-256 over the uploaded bytes (not filename/path/client-supplied
-        // hash). Single pass over the in-memory buffer — the upload path is
-        // already fully buffered (`Bytes`), so this does not re-read or
-        // double-buffer the content.
-        let hash = Sha256::digest(&data);
-        let hash = format!("{hash:x}");
-        let info = FileInfo {
-            url: String::new(),
-            id: id.clone(),
-            filename: meta.filename,
-            content_type: meta.content_type,
-            size: data_len as i64,
-            hash: Some(hash),
-            storage_path: storage_path.clone(),
-            tenant_id,
-            user_id: meta.user_id,
-            is_temporary,
-            expires_at,
-            created_at: now,
-            updated_at: now,
-        };
-
-        self.storage.put(&storage_path, data).await?;
-        if let Err(db_error) = self.save_file_info(&info).await {
-            // Compensate object write if metadata persistence fails. A failed
-            // compensation is logged for the periodic orphan reconciliation work.
-            if let Err(cleanup_error) = self.storage.delete(&storage_path).await {
-                tracing::error!(
-                    file_id = %id,
-                    error = %cleanup_error,
-                    "failed to compensate object after metadata insert failure"
-                );
-            }
-            return Err(db_error);
-        }
-
-        Ok(info)
+        upload_with_store(
+            self.metadata_store.as_ref(),
+            self.storage.as_ref(),
+            data,
+            meta,
+            scope,
+            self.max_file_size,
+        )
+        .await
     }
 
     // check-tenant-scope: delegated (and_tenant applied inside get_file_info)
@@ -258,81 +398,28 @@ impl FileService {
     // can safely repeat the idempotent object delete and then remove the row.
     // check-tenant-scope: delegated (and_tenant applied inside get_file_info/delete_file_info)
     pub async fn delete(&self, id: &str, scope: &TenantScope) -> AppResult<()> {
-        let info = self.get_file_info(id, scope).await?;
-        // Presign metadata rows reference file_files through a foreign key. Remove
-        // those audit rows before deleting the object and its metadata. This
-        // does not revoke an already-issued S3 URL; object deletion and short TTL
-        // are the actual limits on an issued capability.
-        db_execute!(
-            &self.pool,
-            "DELETE FROM file_presign_urls WHERE file_id = ?",
-            id
-        )?;
-        self.storage.delete(&info.storage_path).await?;
-        self.delete_file_info(id, scope).await?;
-        Ok(())
+        delete_file_with_store(
+            self.metadata_store.as_ref(),
+            self.storage.as_ref(),
+            id,
+            scope,
+        )
+        .await
     }
 
-    // check-tenant-scope: delegated (and_tenant applied inside get_file_info)
+    // check-tenant-scope: delegated (scope enforced by get_file_info)
     pub async fn create_presign_url(
         &self,
         req: CreatePresignUrl,
         scope: &TenantScope,
     ) -> AppResult<PresignUrlResponse> {
-        let info = self.get_file_info(&req.file_id, scope).await?;
-        let expires_in = req.expires_in_seconds.unwrap_or(3600);
-        if !(1..=MAX_PRESIGN_TTL_SECONDS).contains(&expires_in) {
-            return Err(AppError::bad_request(
-                "FILE_PRESIGN_3002",
-                format!("presign TTL must be between 1 and {MAX_PRESIGN_TTL_SECONDS} seconds"),
-            ));
-        }
-        let now = chrono::Utc::now();
-        let expires_in = info
-            .expires_at
-            .map(|file_expires_at| expires_in.min((file_expires_at - now).num_seconds()))
-            .unwrap_or(expires_in);
-        if expires_in <= 0 {
-            return Err(AppError::file_not_found("File expired"));
-        }
-        let expires_at = now + chrono::Duration::seconds(expires_in);
-
-        let url = match req.operation {
-            PresignOperation::Put => {
-                self.storage
-                    .presign_put(&info.storage_path, expires_in as u64)
-                    .await?
-            }
-            PresignOperation::Get => {
-                self.storage
-                    .presign_get(&info.storage_path, expires_in as u64)
-                    .await?
-            }
-        }
-        .ok_or_else(|| {
-            AppError::internal(
-                "FILE_PRESIGN_3003",
-                "configured storage backend does not support native presigned URLs",
-            )
-        })?;
-
-        let operation = req.operation;
-        let presign = PresignUrl {
-            id: Uuid::new_v4().to_string(),
-            file_id: req.file_id.clone(),
-            operation: operation.as_str().to_string(),
-            url: url.clone(),
-            expires_at,
-            created_by: None,
-            created_at: chrono::Utc::now(),
-        };
-        self.save_presign_url(&presign).await?;
-
-        Ok(PresignUrlResponse {
-            url,
-            expires_at,
-            operation,
-        })
+        create_presign_url_with_store(
+            self.metadata_store.as_ref(),
+            self.storage.as_ref(),
+            req,
+            scope,
+        )
+        .await
     }
 
     // check-tenant-scope: delegated (scope enforced by normalize_file_query and FileMetadataStore::query_files)
@@ -353,88 +440,7 @@ impl FileService {
     // check-tenant-scope: internal system maintenance intentionally spans tenants.
     /// Failed object deletes retain their metadata row and are retried next cycle.
     pub async fn cleanup_expired(&self, limit: i64) -> AppResult<usize> {
-        let now = chrono::Utc::now();
-        // Expired capabilities are no longer usable; remove them to avoid
-        // retaining stale bearer URLs and to release file metadata references.
-        db_execute!(
-            &self.pool,
-            "DELETE FROM file_presign_urls WHERE expires_at <= ?",
-            &now
-        )?;
-        let expired: Vec<FileInfo> = db_qb_fetch_all!(&self.pool, FileInfo, |qb| {
-            qb.push("SELECT * FROM file_files WHERE is_temporary = ");
-            qb.push_bind(true);
-            qb.push(" AND expires_at IS NOT NULL AND expires_at <= ");
-            qb.push_bind(now);
-            qb.push(" ORDER BY expires_at ASC LIMIT ")
-                .push_bind(limit.max(1));
-        })?;
-
-        let mut removed = 0usize;
-        for info in expired {
-            db_execute!(
-                &self.pool,
-                "DELETE FROM file_presign_urls WHERE file_id = ?",
-                &info.id
-            )?;
-            if let Err(error) = self.storage.delete(&info.storage_path).await {
-                tracing::warn!(file_id = %info.id, error = %error, "expired file object deletion failed; will retry");
-                continue;
-            }
-            // If this fails, the next cycle retries the idempotent object delete
-            // and then attempts metadata removal again.
-            db_execute!(&self.pool, "DELETE FROM file_files WHERE id = ?", &info.id)?;
-            removed += 1;
-        }
-        Ok(removed)
-    }
-
-    async fn save_file_info(&self, info: &FileInfo) -> AppResult<()> {
-        db_execute!(
-            &self.pool,
-            r#"INSERT INTO file_files
-               (id, filename, content_type, size, hash, storage_path, tenant_id, user_id, is_temporary, expires_at, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
-            &info.id,
-            &info.filename,
-            &info.content_type,
-            info.size,
-            &info.hash,
-            &info.storage_path,
-            info.tenant_id,
-            &info.user_id,
-            info.is_temporary,
-            info.expires_at,
-            info.created_at,
-            info.updated_at
-        )?;
-        Ok(())
-    }
-
-    async fn delete_file_info(&self, id: &str, scope: &TenantScope) -> AppResult<()> {
-        db_qb_execute!(&self.pool, |qb| {
-            qb.push("DELETE FROM file_files");
-            qb.where_id(id);
-            qb.and_tenant(scope);
-        })?;
-        Ok(())
-    }
-
-    async fn save_presign_url(&self, presign: &PresignUrl) -> AppResult<()> {
-        db_execute!(
-            &self.pool,
-            r#"INSERT INTO file_presign_urls
-               (id, file_id, operation, url, expires_at, created_by, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)"#,
-            &presign.id,
-            &presign.file_id,
-            &presign.operation,
-            &presign.url,
-            presign.expires_at,
-            &presign.created_by,
-            presign.created_at
-        )?;
-        Ok(())
+        cleanup_expired_with_store(self.metadata_store.as_ref(), self.storage.as_ref(), limit).await
     }
 }
 

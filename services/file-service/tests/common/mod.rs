@@ -108,3 +108,13 @@ async fn spawn_local(
         container: Some(c),
     }
 }
+
+/// 独立本地存储（tempdir）—— 写路径 InMemory 测试（WP-1C-S2）用，不连 DB。
+#[allow(dead_code)]
+pub fn local_storage() -> (std::sync::Arc<file_service::storage::LocalStorage>, TempDir) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let storage = Arc::new(file_service::storage::LocalStorage::new(
+        dir.path().to_str().unwrap(),
+    ));
+    (storage, dir)
+}
