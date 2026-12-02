@@ -289,7 +289,9 @@ pub async fn auth_middleware(
     if let Some(aud) = claims.custom.get("aud") {
         let valid_aud = match aud {
             Value::String(s) => s == "coder-micro-services",
-            Value::Array(arr) => arr.iter().any(|v| v.as_str() == Some("coder-micro-services")),
+            Value::Array(arr) => arr
+                .iter()
+                .any(|v| v.as_str() == Some("coder-micro-services")),
             _ => false,
         };
         if !valid_aud {
