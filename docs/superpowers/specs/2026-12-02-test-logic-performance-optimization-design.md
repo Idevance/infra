@@ -15,7 +15,7 @@ The entry point is `scripts/test-logic.js`:
 
 1. Stage A: one `cargo test --workspace --lib -j <CARGO_BUILD_JOBS || 4>`.
 2. Stage B: 20 sequential Cargo invocations, one per package, each selecting its PURE/MEMORY/SQLITE integration-test targets from `PURE_TEST_FILES`.
-3. Every invocation already prints elapsed seconds, but Stage A and total duration are the only aggregate measurements. Stage B package timings are visible individually.
+3. Every invocation prints elapsed seconds. The performance branch additionally emits a structured JSON timing report and GitHub Actions job summary with Stage A, each Stage B package, total duration, Cargo job count, and runner platform.
 4. `--check` validates whitelist file existence and reports unclassified test files; it does not execute tests.
 5. GitHub Actions `.github/workflows/logic-tests.yml` currently runs the whitelist check and the full script on an Ubuntu runner with rust-cache and no service containers.
 
@@ -23,7 +23,7 @@ The script uses `spawnSync`, so Stage B package invocations are strictly serial.
 
 ## 3. Baseline collection (Phase 1)
 
-Use the existing GitHub Actions job as the reproducible baseline before changing execution behavior.
+Use the existing GitHub Actions job as the reproducible baseline before changing execution behavior. The performance branch adds a `test-logic-timings.json` artifact and a job-summary table; neither changes test selection or execution.
 
 Record:
 - workflow run URL, commit SHA, runner image, Rust/Cargo versions;
@@ -73,4 +73,4 @@ If the baseline does not justify a candidate, document the result and do not imp
 
 ## 7. Current decision
 
-Phase 1 only. The existing script already emits per-package Stage B timings. First obtain a real CI run and inspect its logs; then choose the smallest evidence-backed optimization.
+Phase 1 instrumentation only. The performance branch emits structured timing data and a job summary, with no change to test selection, order, parallelism, assertions, or environment isolation. Obtain a real CI run and inspect the report before choosing the smallest evidence-backed optimization.
