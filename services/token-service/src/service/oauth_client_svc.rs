@@ -73,6 +73,13 @@ pub async fn find_by_id(pool: &DbPool, client_id: &str) -> Result<Option<Client>
         .map_err(OAuthClientStoreError::into_sqlx_error)
 }
 
+pub async fn insert_with_store<S: OAuthClientStore + ?Sized>(
+    store: &S,
+    c: &Client,
+) -> Result<(), OAuthClientStoreError> {
+    store.insert(c).await
+}
+
 pub async fn insert(pool: &DbPool, c: &Client) -> Result<(), sqlx::Error> {
     sql_store(pool)
         .insert(c)

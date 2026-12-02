@@ -36,7 +36,7 @@ fn service_jwt() -> String {
 
 #[tokio::test]
 async fn create_api_key_without_service_jwt_is_rejected() {
-    let state = common::build_state(common::spawn_mysql().await);
+    let state = common::build_state_inmemory();
     let app = token_service::routes::api_key::routes(state);
 
     let req = Request::builder()
@@ -52,7 +52,7 @@ async fn create_api_key_without_service_jwt_is_rejected() {
 
 #[tokio::test]
 async fn list_api_keys_without_service_jwt_is_rejected() {
-    let state = common::build_state(common::spawn_mysql().await);
+    let state = common::build_state_inmemory();
     let app = token_service::routes::api_key::routes(state);
 
     let req = Request::builder()
@@ -67,7 +67,7 @@ async fn list_api_keys_without_service_jwt_is_rejected() {
 
 #[tokio::test]
 async fn admin_client_create_without_service_jwt_is_rejected() {
-    let state = common::build_state(common::spawn_mysql().await);
+    let state = common::build_state_inmemory();
     let app = token_service::routes::admin::routes(state);
 
     let req = Request::builder()
@@ -83,7 +83,7 @@ async fn admin_client_create_without_service_jwt_is_rejected() {
 
 #[tokio::test]
 async fn create_api_key_with_service_jwt_succeeds() {
-    let state = common::build_state(common::spawn_mysql().await);
+    let state = common::build_state_inmemory();
     let app = token_service::routes::api_key::routes(state);
 
     let req = Request::builder()
@@ -108,7 +108,7 @@ async fn create_api_key_with_service_jwt_succeeds() {
 
 #[tokio::test]
 async fn admin_client_list_with_service_jwt_succeeds() {
-    let state = common::build_state(common::spawn_mysql().await);
+    let state = common::build_state_inmemory();
     let app = token_service::routes::admin::routes(state);
 
     let req = Request::builder()

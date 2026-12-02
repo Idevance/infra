@@ -177,6 +177,24 @@ pub fn build_state_with_bootstrap_admins(
     grant_admins: Vec<&str>,
     bootstrap_admins: Vec<&str>,
 ) -> token_service::TokenServerState {
+    build_state_with_stores(
+        pool.clone(),
+        grant_admins,
+        bootstrap_admins,
+        std::sync::Arc::new(token_service::store::SqlTokenStore::new(pool.clone())),
+        std::sync::Arc::new(token_service::store::SqlOAuthClientStore::new(pool)),
+    )
+}
+
+/// [`build_state_with_bootstrap_admins`] with injected stores: tests pass the
+/// in-memory implementations to run the HTTP layer without a database.
+pub fn build_state_with_stores(
+    pool: DbPool,
+    grant_admins: Vec<&str>,
+    bootstrap_admins: Vec<&str>,
+    token_store: std::sync::Arc<dyn token_service::store::TokenStore>,
+    oauth_client_store: std::sync::Arc<dyn token_service::store::OAuthClientStore>,
+) -> token_service::TokenServerState {
     // fixture PEM 以 legacy kid="default" 进 keystore（内存构造，不落盘），
     // 与 mint_service_bearer / sign_token 的 legacy kid 链路一致。
     let keystore = token_service::keystore::KeyStore::from_legacy_pems(
@@ -210,5 +228,30 @@ pub fn build_state_with_bootstrap_admins(
         service_jwt_bootstrap_token_admins: std::sync::Arc::new(
             bootstrap_admins.into_iter().map(String::from).collect(),
         ),
+        token_store,
+        oauth_client_store,
     }
+}
+
+/// Inert `DbPool` for store-injected tests: lazily connected to an unroutable
+/// address with a short acquire timeout. Nothing in the request path should
+/// touch it; if something does, the test fails fast instead of silently
+/// reaching a real database.
+pub fn inert_pool() -> DbPool {
+    let pool = MySqlPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(500))
+        .connect_lazy("mysql://root@127.0.0.1:1/inert")
+        .expect("connect_lazy only parses the URL");
+    DbPool::from(pool)
+}
+
+/// Zero-DB state: HTTP → handler → service → in-memory stores.
+pub fn build_state_inmemory() -> token_service::TokenServerState {
+    build_state_with_stores(
+        inert_pool(),
+        Vec::new(),
+        Vec::new(),
+        std::sync::Arc::new(token_service::store::in_memory::InMemoryTokenStore::default()),
+        std::sync::Arc::new(token_service::store::in_memory::InMemoryOAuthClientStore::new()),
+    )
 }

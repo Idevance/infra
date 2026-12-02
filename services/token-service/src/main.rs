@@ -173,6 +173,8 @@ async fn main() {
         service_jwt_bootstrap_token_admins: Arc::new(
             cfg.service_jwt_bootstrap_token_admins.clone(),
         ),
+        token_store: Arc::new(token_service::store::SqlTokenStore::new(db.clone())),
+        oauth_client_store: Arc::new(token_service::store::SqlOAuthClientStore::new(db.clone())),
     };
 
     async fn metrics() -> axum::response::Html<String> {

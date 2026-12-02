@@ -79,3 +79,24 @@ pub trait OAuthClientStore: Send + Sync {
 ## 5. 预期收益（实施后同口径复测验证，不预估承诺）
 
 oauth_client_test 11 例 DB→0 建库；新增 contract target 1 库 1 迁移 + inmemory target 0 库。复测口径：默认臂逐 target pass2 一遍（新 target 同遍）。
+
+## 7. HTTP 层切内存 store（用户裁决 2026-12-02）
+
+用户裁决：HTTP 测试不必模拟到真落库——HTTP → handler → service 走注入的内存 store；store 单独由 contract 测试（InMemory ≡ SQL）验证。首版把 store 做成 service 内联 `SqlXxx::new(pool)`，HTTP 层拿不到内存 store，故本轮补注入点。
+
+### 7.1 生产侧
+- `TokenServerState` 新增 `token_store: Arc<dyn TokenStore>`、`oauth_client_store: Arc<dyn OAuthClientStore>`；生产装配（`main.rs`）填 SQL 实现。
+- 14 处 handler 调用由 `xxx_svc::f(&state.db, ..)` 改为 `xxx_svc::f_with_store(state.<store>.as_ref(), ..)`；各调用点的错误映射不变（原本就都是固定 HTTP 响应，不依赖 `sqlx::Error` 内容）。
+- `oauth_client_svc::insert_with_store` 薄转发（与其余入口对称）。
+
+### 7.2 内存实现进默认编译（修改任务书 §3 / 05 模板的一条约定）
+CI 不带 `--features test-kit`，contract/inmemory 此前在 CI 上从未运行；HTTP 测试注入内存 store 也要求默认 build 可用。`store::in_memory` 去掉 cfg，4 个 test target 去掉 `required-features`。回退方式同 S2。
+
+### 7.3 测试改造（15 例：14 例零 DB + 1 例真库冒烟）
+| target | 改造 |
+|---|---|
+| `api_key_test`(3) / `api_key_auth_test`(5) | `common::build_state(spawn_mysql())` → `build_state_inmemory()` |
+| `client_credentials_test`(7) | `build_state()` 走内存；`seed_client` 经 `state.oauth_client_store`；auth code 经 `save_with_store`；**`client_credentials_issues_token_for_bound_user` 保留真库**（经默认 SQL 装配走 `/tokens/access`） |
+
+### 7.4 验收标准
+全绿 + 突变验证（分别弄坏 service / handler / 内存 store，对应 HTTP 测试必须变红）。

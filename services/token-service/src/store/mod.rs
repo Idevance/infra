@@ -1,7 +1,9 @@
 pub mod mysql;
 pub mod oauth_client;
 
-#[cfg(any(test, feature = "test-kit"))]
+/// Compiled unconditionally (WP-1C-S1 follow-up): HTTP-layer tests inject the
+/// in-memory stores to run without a database, so they must exist in the
+/// default test build that CI runs. No production code path references them.
 pub mod in_memory;
 
 use async_trait::async_trait;

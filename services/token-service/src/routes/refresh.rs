@@ -137,10 +137,11 @@ pub async fn handle_refresh(
 
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<RefreshResponse>, (StatusCode, &'static str)> {
-    let client = oauth_client_svc::find_by_id(&state.db, &req.client_id)
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?
-        .ok_or((StatusCode::UNAUTHORIZED, "invalid client"))?;
+    let client =
+        oauth_client_svc::find_by_id_with_store(state.oauth_client_store.as_ref(), &req.client_id)
+            .await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?
+            .ok_or((StatusCode::UNAUTHORIZED, "invalid client"))?;
 
     let password_verified = PasswordHash::new(&client.client_secret_hash)
         .ok()
@@ -163,7 +164,7 @@ pub async fn handle_refresh(
     }
     .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid or expired refresh_token"))?;
 
-    let replayed = refresh_svc::is_marked(&state.db, &info.jti)
+    let replayed = refresh_svc::is_marked_with_store(state.token_store.as_ref(), &info.jti)
         .await
         .unwrap_or(false);
     if replayed {
@@ -171,7 +172,7 @@ pub async fn handle_refresh(
     }
 
     let ttl = info.exp - info.iat;
-    let _ = refresh_svc::mark(&state.db, &info.jti, ttl.max(0)).await;
+    let _ = refresh_svc::mark_with_store(state.token_store.as_ref(), &info.jti, ttl.max(0)).await;
 
     let claims_url = format!(
         "{}/internal/users/{}/claims?tenant_id={}",

@@ -76,3 +76,50 @@
 1. MySQL `affected=0` 分歧在真库快速重复 update（同秒）时 update 返回 false → 路由 404。生产行为保持原样未修正（红线）；后续如需修正属业务变更，应单独立项。
 2. `seed_default_clients` 保持无事务（count→循环 insert）；并发双实例首启理论可触发 insert 冲突报错——原实现即如此，未改变。
 3. contract MySQL 臂 6.7s 中 ~6s 为建库+全迁移（token 迁移含 argon2 rust_step）；全仓多个 contract target 建后此成本不可再摊薄（每方言 1 库已是最小）。
+
+## 7. 第二轮（同日）：HTTP 层切内存 store
+
+用户裁决：HTTP 测试不必模拟到真落库——HTTP → handler → service 走注入的内存 store，store 单独由 contract 验证。首版把 store 做成 service 内联 `SqlXxx::new(pool)`，HTTP 层拿不到内存 store，本轮补注入点。
+
+### 7.1 交付物
+| 类别 | 文件 | 说明 |
+|---|---|---|
+| 可注入状态 | `src/lib.rs` | `TokenServerState` 新增 `token_store` / `oauth_client_store`（`Arc<dyn …Store>`） |
+| 生产装配 | `src/main.rs` | 填 `SqlTokenStore` / `SqlOAuthClientStore` |
+| handler | `routes/{access,refresh,revoke,api_key,admin}.rs` | 14 处调用改走 state 的 store（`*_with_store`）；错误映射不变（原本即固定 HTTP 响应） |
+| svc | `service/oauth_client_svc.rs` | 补 `insert_with_store`（与其余入口对称） |
+| Fixture | `tests/common/mod.rs` | `build_state_with_stores` / `build_state_inmemory` / `inert_pool`（绊线池） |
+| HTTP 测试 | `api_key_test` / `api_key_auth_test` / `client_credentials_test` | 15 例：14 例零 DB，1 例真库冒烟 |
+
+### 7.2 用例映射
+| target | 用例 | 现在怎么跑 |
+|---|---:|---|
+| `api_key_test` | 3 | 内存 store |
+| `api_key_auth_test` | 5 | 内存 store（3 例 401 拒绝 + 2 例成功路径） |
+| `client_credentials_test` | 6 | 内存 store；seed 经 `state.oauth_client_store`，auth code 经 `save_with_store` |
+| `client_credentials_test` | 1（`client_credentials_issues_token_for_bound_user`） | **保留真库**：经默认 SQL 装配走 `/tokens/access`（token 最核心端点） |
+
+### 7.3 突变验证
+| 故意弄坏 | 实测 |
+|---|---|
+| service 不再校验 client secret | `client_credentials_rejects_wrong_secret` 红 |
+| 内存 store 插入时丢弃 user_id / expires_at | api_key_test 2/3 红、client_credentials_test 2/7 红 |
+| handler 丢掉 `keyword` 过滤 | 补强前 **0/3 红（既有断言缺口）**；补强后 1/3 红 |
+
+第三行是既有缺口，与本次切换无关：`create_api_key_with_user_and_expiry` 只建了一个名为 `mcp` 的 key，再用 `find(name == "mcp")` 断言——丢掉过滤返回全部（也只有这一条），仍然通过。已补强：再建一个名字不匹配的 key 并断言 `total == 1`。
+
+### 7.4 复测（同口径 pass2，harness 时间）
+| target | 用例 | 建库/遍 | 基线 pass2 | 切换后 pass2 |
+|---|---:|---:|---:|---:|
+| `api_key_test` | 3 | 3 → **0** | 4,001 ms | **430 ms** |
+| `api_key_auth_test` | 5 | 5 → **0** | 7,238 ms | **260 ms** |
+| `client_credentials_test` | 7 | 7 → **1** | 7,456 ms | **~2,900 ms** |
+| 小计 | 15 | 15 → **1** | **18.7 s** | **~3.6 s** |
+
+基线取自调查 retest（`artifacts-ref/execution-retest-20261202.csv` pass2）。
+
+### 7.5 对既有约定的修改（需评审知悉）
+内存实现进默认编译（同 S2 §5）：CI 从未带 `--features test-kit`，WP-1C-01 的 `token_store_contract_test` 与本轮 contract/inmemory 此前在 CI 上均未运行。
+
+### 7.6 遗留
+`auth_code_test` / `refresh_marker_test` / `revoke_test` / `refresh_tenant_binding_test` 等同样只依赖这两个 store，注入点已具备，可按同法切换（未做）。

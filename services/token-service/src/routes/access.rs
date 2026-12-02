@@ -99,10 +99,11 @@ async fn load_active_client(
     client_id: &str,
     client_secret: &str,
 ) -> Result<OAuthClient, (StatusCode, &'static str)> {
-    let client = oauth_client_svc::find_by_id(&state.db, client_id)
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?
-        .ok_or((StatusCode::UNAUTHORIZED, "invalid client"))?;
+    let client =
+        oauth_client_svc::find_by_id_with_store(state.oauth_client_store.as_ref(), client_id)
+            .await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?
+            .ok_or((StatusCode::UNAUTHORIZED, "invalid client"))?;
 
     if client.status != "active" {
         return Err((StatusCode::FORBIDDEN, "client disabled"));
@@ -225,7 +226,7 @@ async fn handle_authorization_code(
     let code = req.code.unwrap_or_default();
     let client = load_active_client(&state, &req.client_id, &req.client_secret).await?;
 
-    let user_id = auth_code_svc::consume(&state.db, &code)
+    let user_id = auth_code_svc::consume_with_store(state.token_store.as_ref(), &code)
         .await
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?
         .ok_or((StatusCode::BAD_REQUEST, "invalid or expired code"))?;

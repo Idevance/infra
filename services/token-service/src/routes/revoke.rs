@@ -31,9 +31,13 @@ pub async fn handle_revoke(
     State(state): State<TokenServerState>,
     Json(req): Json<RevokeRequest>,
 ) -> Result<Json<RevokeResponse>, (StatusCode, &'static str)> {
-    revoke_svc::revoke(&state.db, &req.token_jti, req.expires_in.max(0))
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?;
+    revoke_svc::revoke_with_store(
+        state.token_store.as_ref(),
+        &req.token_jti,
+        req.expires_in.max(0),
+    )
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?;
 
     tracing::info!("revoked token jti={}", req.token_jti);
     Ok(Json(RevokeResponse { success: true }))

@@ -112,7 +112,7 @@ pub async fn handle_create_api_key(
         expires_at,
     };
 
-    oauth_client_svc::insert(&state.db, &new_client)
+    oauth_client_svc::insert_with_store(state.oauth_client_store.as_ref(), &new_client)
         .await
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?;
 
@@ -141,9 +141,15 @@ pub async fn handle_list_api_keys(
 ) -> Result<Json<ListApiKeysResponse>, (StatusCode, &'static str)> {
     let page = q.page.unwrap_or(1);
     let size = q.size.unwrap_or(20);
-    let (rows, total) = oauth_client_svc::list(&state.db, q.keyword.as_deref(), None, page, size)
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "list failed"))?;
+    let (rows, total) = oauth_client_svc::list_with_store(
+        state.oauth_client_store.as_ref(),
+        q.keyword.as_deref(),
+        None,
+        page,
+        size,
+    )
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "list failed"))?;
 
     Ok(Json(ListApiKeysResponse {
         items: rows.into_iter().map(ApiKeySummary::from).collect(),

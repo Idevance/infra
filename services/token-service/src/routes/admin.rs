@@ -121,7 +121,7 @@ pub struct ResetSecretResponse {
     pub client_secret: String,
 }
 
-fn internal(_e: sqlx::Error) -> (StatusCode, &'static str) {
+fn internal<E>(_e: E) -> (StatusCode, &'static str) {
     (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
 }
 
@@ -138,8 +138,8 @@ pub async fn handle_list(
     State(state): State<TokenServerState>,
     Query(q): Query<ListQuery>,
 ) -> Result<Json<ListResponse>, (StatusCode, &'static str)> {
-    let (rows, total) = oauth_client_svc::list(
-        &state.db,
+    let (rows, total) = oauth_client_svc::list_with_store(
+        state.oauth_client_store.as_ref(),
         q.keyword.as_deref().filter(|s| !s.is_empty()),
         q.status.as_deref().filter(|s| !s.is_empty()),
         q.page,
@@ -197,20 +197,26 @@ pub async fn handle_create(
         user_id: req.user_id,
         expires_at,
     };
-    oauth_client_svc::insert(&state.db, &model)
+    oauth_client_svc::insert_with_store(state.oauth_client_store.as_ref(), &model)
         .await
         .map_err(internal)?;
 
-    let view = oauth_client_svc::list(&state.db, Some(&client_id), None, 1, 1)
-        .await
-        .map_err(internal)?
-        .0
-        .into_iter()
-        .next()
-        .ok_or((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "client missing after insert",
-        ))?;
+    let view = oauth_client_svc::list_with_store(
+        state.oauth_client_store.as_ref(),
+        Some(&client_id),
+        None,
+        1,
+        1,
+    )
+    .await
+    .map_err(internal)?
+    .0
+    .into_iter()
+    .next()
+    .ok_or((
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "client missing after insert",
+    ))?;
 
     Ok(Json(CreateResponse {
         client_id,
@@ -245,19 +251,26 @@ pub async fn handle_update(
         refresh_token_ttl_sec: req.refresh_token_ttl_sec,
         status: req.status,
     };
-    let updated = oauth_client_svc::update(&state.db, &client_id, &patch)
-        .await
-        .map_err(internal)?;
+    let updated =
+        oauth_client_svc::update_with_store(state.oauth_client_store.as_ref(), &client_id, &patch)
+            .await
+            .map_err(internal)?;
     if !updated {
         return Err((StatusCode::NOT_FOUND, "client not found"));
     }
-    let view = oauth_client_svc::list(&state.db, Some(&client_id), None, 1, 1)
-        .await
-        .map_err(internal)?
-        .0
-        .into_iter()
-        .next()
-        .ok_or((StatusCode::NOT_FOUND, "client not found"))?;
+    let view = oauth_client_svc::list_with_store(
+        state.oauth_client_store.as_ref(),
+        Some(&client_id),
+        None,
+        1,
+        1,
+    )
+    .await
+    .map_err(internal)?
+    .0
+    .into_iter()
+    .next()
+    .ok_or((StatusCode::NOT_FOUND, "client not found"))?;
     Ok(Json(ClientDto::from(view)))
 }
 
@@ -277,7 +290,7 @@ pub async fn handle_delete(
     State(state): State<TokenServerState>,
     Path(client_id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
-    let ok = oauth_client_svc::delete(&state.db, &client_id)
+    let ok = oauth_client_svc::delete_with_store(state.oauth_client_store.as_ref(), &client_id)
         .await
         .map_err(internal)?;
     if !ok {
@@ -302,10 +315,11 @@ pub async fn handle_reset_secret(
     State(state): State<TokenServerState>,
     Path(client_id): Path<String>,
 ) -> Result<Json<ResetSecretResponse>, (StatusCode, &'static str)> {
-    let plain = oauth_client_svc::reset_secret(&state.db, &client_id)
-        .await
-        .map_err(internal)?
-        .ok_or((StatusCode::NOT_FOUND, "client not found"))?;
+    let plain =
+        oauth_client_svc::reset_secret_with_store(state.oauth_client_store.as_ref(), &client_id)
+            .await
+            .map_err(internal)?
+            .ok_or((StatusCode::NOT_FOUND, "client not found"))?;
     Ok(Json(ResetSecretResponse {
         client_id,
         client_secret: plain,
