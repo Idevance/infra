@@ -76,7 +76,7 @@ const V010_MARKER_TABLE: &str = "iam_migration_v010_applied";
 const V011_MARKER_TABLE: &str = "iam_migration_v011_applied";
 /// V012: bootstrap admin claim 列（ALTER 型，哨兵表探测）。
 const V012_MARKER_TABLE: &str = "iam_migration_v012_applied";
-/// V013: 播种全部 70 个契约权限码并分别绑定 platform_admin / tenant_admin（WP-IAM-SECURITY-01 FIX-D）。
+/// V013: 播种全部 57 个平台契约权限码并分别绑定 platform_admin / tenant_admin（WP-IAM-SECURITY-01 FIX-D + 方案 A 业务解耦）。
 const V013_MARKER_TABLE: &str = "iam_migration_v013_applied";
 
 pub async fn connect(config: &DatabaseConfig) -> anyhow::Result<DbPool> {
@@ -208,7 +208,7 @@ pub async fn ensure_schema(pool: &DbPool) -> anyhow::Result<()> {
         dialect,
         V013_MARKER_TABLE,
         "V013",
-        "seed 70 contract permissions",
+        "seed 57 platform contract permissions",
         V013_SQL_MYSQL,
         V013_SQL_POSTGRES,
     )

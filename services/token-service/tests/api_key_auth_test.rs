@@ -95,7 +95,7 @@ async fn create_api_key_with_service_jwt_succeeds() {
         .body(Body::from(
             json!({
                 "name": "with-auth",
-                "permissions": ["PM_MCP_READ"],
+                "permissions": ["FILE_READ"],
                 "grant_types": ["client_credentials"],
                 "user_id": "usr-abc123"
             })

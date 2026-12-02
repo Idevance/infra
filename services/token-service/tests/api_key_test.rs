@@ -37,7 +37,7 @@ async fn create_api_key_with_user_and_expiry() {
         .body(Body::from(
             json!({
                 "name": "mcp",
-                "permissions": ["PM_MCP_READ"],
+                "permissions": ["FILE_READ"],
                 "grant_types": ["client_credentials"],
                 "user_id": "usr-abc123",
                 "expires_at": "2026-12-31T00:00:00Z"
@@ -64,7 +64,7 @@ async fn create_api_key_with_user_and_expiry() {
         .body(Body::from(
             json!({
                 "name": "other-tool",
-                "permissions": ["PM_MCP_READ"],
+                "permissions": ["FILE_READ"],
                 "grant_types": ["client_credentials"]
             })
             .to_string(),

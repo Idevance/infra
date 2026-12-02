@@ -1,10 +1,10 @@
 //! WP-IAM-SECURITY-01 FIX-D (IAM-P0-6 & IAM-P0-7) dual-dialect security tests (MySQL & PostgreSQL).
 //!
 //! Covers:
-//! 1. All 70 contract permissions from `contracts/permissions.yaml` are seeded idempotently
+//! 1. All 57 platform contract permissions from `contracts/permissions.yaml` are seeded idempotently
 //!    in both MySQL and PostgreSQL after `ensure_schema`.
-//! 2. `role-platform-admin-seed` holds all 70 contract permissions; `role-tenant-admin-seed`
-//!    holds only tenant-delegable permissions (57) and excludes platform-only permissions.
+//! 2. `role-platform-admin-seed` holds all 57 contract permissions; `role-tenant-admin-seed`
+//!    holds only tenant-delegable permissions (44) and excludes platform-only permissions.
 //! 3. #11 Disabling or soft-deleting a role immediately removes both its role code AND all its
 //!    permissions from subsequent login, refresh, and `/internal/users/{id}/claims` JWTs.
 //! 4. #12 Disabling a permission immediately removes it from login, refresh, and `get_claims`.
@@ -109,12 +109,12 @@ async fn make_state(db: DbPool, url: String, sub: &str) -> AppState {
 }
 
 async fn run_fix_d_suite(db: DbPool, url: String) {
-    // 1. Verify all 70 contract permissions exist in iam_permissions and match digua_authz::perms
+    // 1. Verify all 57 platform contract permissions exist in iam_permissions and match digua_authz::perms
     let contract_codes = contract_permission_codes();
     assert_eq!(
         contract_codes.len(),
-        70,
-        "contract must define 70 permissions"
+        57,
+        "contract must define 57 platform permissions (business permissions are decoupled)"
     );
 
     let db_rows: Vec<(String,)> = db_fetch_all!(
@@ -135,7 +135,7 @@ async fn run_fix_d_suite(db: DbPool, url: String) {
         );
     }
 
-    // 2. Verify platform_admin holds all 70, while tenant_admin excludes platform-only permissions
+    // 2. Verify platform_admin holds all 57, while tenant_admin excludes platform-only permissions
     let pa_rows: Vec<(String,)> = db_fetch_all!(
         &db,
         (String,),
