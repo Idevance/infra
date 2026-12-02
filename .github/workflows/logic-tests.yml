@@ -27,6 +27,8 @@ jobs:
 
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: logic-test-precompile-v1
 
       - name: Whitelist sanity check
         run: node scripts/test-logic.js --check
