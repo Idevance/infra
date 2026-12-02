@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.luqizheng</groupId>
   <artifactId>digua-sdk-parent</artifactId>
-  <version>1.8.6</version>
+  <version>1.9.0</version>
   <packaging>pom</packaging>
   <name>LMMS Java SDK Parent</name>
   <description>Multi-module Java SDKs for the LMMS platform.</description>

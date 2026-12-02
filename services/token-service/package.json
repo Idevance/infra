@@ -7,7 +7,7 @@
     "lint": "cargo clippy --all-targets --all-features",
     "lint:fix": "cargo clippy --all-targets --all-features --fix",
     "check": "cargo check",
-    "test": "node ../../scripts/run-cargo-test.js",
+    "test": "cargo test",
     "clean": "cargo clean",
     "run": "cargo run --bin token-server",
     "run:release": "cargo run --bin token-server --release token-server"
