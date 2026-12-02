@@ -199,5 +199,5 @@ cases:
 - 改部署单元路由配置（`examples/docker-deploy{,-full}/config/api-gateway/routes/`）后必须校验：
 
 ```bash
-cargo run -p api-gateway -- validate --routes examples/docker-deploy-full/config/api-gateway/routes
+cargo run -p api_gateway -- validate --routes examples/docker-deploy-full/config/api-gateway/routes
 ```

@@ -29,13 +29,13 @@ services/api-gateway/
 
 ## CLI
 
-```powershell
+```bash
 # 校验路由（不改配置）
-cargo run -p api-gateway -- validate --routes docker\config\api-gateway\routes
+cargo run -p api_gateway -- validate --routes services/api-gateway/config/routes
 
 # 启动网关
-cargo run -p api-gateway -- serve `
-  --routes docker\config\api-gateway\routes `
+cargo run -p api_gateway -- serve \
+  --routes services/api-gateway/config/routes \
   --admin-port 9090
 ```
 
@@ -53,7 +53,7 @@ cargo run -p api-gateway -- serve `
 ### 文件路径
 
 - 默认相对路径：`config/api-gateway`（不带后缀）
-- 仓库内实际配置文件：`infrastructure/config/api-gateway/api-gateway.toml`
+- 仓库内实际配置文件：`services/api-gateway/config/api-gateway.toml`（权威源）
 - 容器内通常挂载到 `config/api-gateway/`
 
 ### 环境变量
@@ -103,11 +103,10 @@ issuer = "superpowers-token-service"
 
 `--routes` 指定目录，扫描 `*.router.toml` 按文件名排序加载，重复 `match` 启动失败。
 
-`infrastructure/config/api-gateway/routes/` 示例：
+`services/api-gateway/config/routes/`（权威源；`examples/docker-deploy{,-full}` 持有钉版拷贝）：
 
 - `audit.router.toml`
 - `auth.router.toml`
-- `config.router.toml`
 - `file.router.toml`
 - `iam.router.toml`
 - `notification.router.toml`
@@ -177,79 +176,24 @@ headers    = { X-Auth-Audit = "logout" }
 - 不要回退 `aws_lc_rs` 到 `ring`
 - 改 `routes/*.router.toml` 后必须先 `validate` 再提交
 
-## docker-compose 示例
+## docker-compose 部署
 
-依赖：Consul、Redis（黑名单）、token-service（JWKS）。下面片段接在 `infrastructure/docker-compose.yml` 的服务列表后，复用 `superpowers` 网络。
+不在服务目录内单独编排。api-gateway 由以下部署单元统一编排：
 
-`services/api-gateway/docker-compose.yaml`：
+- 本机开发：`infrastructure/lmms-dev/`（挂载 `services/api-gateway/config/`）
+- 自包含部署：`examples/docker-deploy{,-full}/`（挂载各自钉版拷贝）
 
-```yaml
-services:
-  api-gateway:
-    build:
-      context: ../..                # 仓库根，含 Cargo.toml
-      dockerfile: services/api-gateway/Dockerfile
-    image: api-gateway:local
-    container_name: api-gateway
-    depends_on:
-      consul:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      token-service:
-        condition: service_started
-    environment:
-      GW_SERVER_HOST: "0.0.0.0"
-      GW_SERVER_PORT: "3000"
-      GW_REDIS_URL: "redis://redis:6379"
-      GW_REDIS_PREFIX: "superpowers_"
-      GW_CONSUL_ADDR: "http://consul:8500"
-      GW_JWKS_URL: "http://token-service:8082/.well-known/jwks.json"
-      GW_ISSUER: "superpowers-token-service"
-      RUST_LOG: "api_gateway=debug,info"
-    command:
-      - "serve"
-      - "--routes"
-      - "/app/config/routes"
-      - "--admin-port"
-      - "9090"
-    volumes:
-      - ../../infrastructure/config/api-gateway/routes:/app/config/routes:ro
-    ports:
-      - "3000:3000"   # 业务端口
-      - "9090:9090"   # admin reload
-    networks:
-      - superpowers
-    restart: unless-stopped
+依赖：Consul、Redis（黑名单）、token-service（JWKS），同一 external network `superpowers`。
 
-  token-service:
-    # 示例：实际镜像与端口以仓库 token-service 为准
-    image: token-service:local
-    container_name: token-service
-    depends_on:
-      redis:
-        condition: service_healthy
-    environment:
-      SERVER__PORT: "8082"
-      REDIS__URL: "redis://redis:6379"
-    ports:
-      - "8082:8082"
-    networks:
-      - superpowers
-```
+运维速查：
 
-启动与运维：
+```bash
+# 校验路由（容器外）
+cargo run -p api_gateway -- validate --routes services/api-gateway/config/routes
 
-```powershell
-# 启动基础设施（consul/redis/mysql）
-docker compose -f infrastructure\docker-compose.yml up -d
+# 校验路由（容器内）
+docker exec <gateway容器> /app/api_gateway validate --routes /app/config/api-gateway/routes
 
-# 启动网关
-docker compose -f services\api-gateway\docker-compose.yaml up -d --build
-
-# 校验路由
-docker exec api-gateway /app/api-gateway validate --routes /app/config/routes
-
-# 热重载路由
-curl -X POST http://localhost:9090/__admin/reload
+# 热重载路由（admin-port 仅 serve 子命令启用）
+curl -X POST http://localhost:<admin-port>/__admin/reload
 ```

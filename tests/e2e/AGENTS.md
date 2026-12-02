@@ -65,4 +65,4 @@ pnpm -C tests/e2e test:api
 
 - 改 `tests/e2e/**` 即可修测试
 - **禁止** 改 `services/<svc>/src/`、`libs/`、`sdk/` 业务源码
-- 改部署单元路由配置后必须 `cargo run -p api-gateway -- validate --routes examples/docker-deploy-full/config/api-gateway/routes`
+- 改部署单元路由配置后必须 `cargo run -p api_gateway -- validate --routes examples/docker-deploy-full/config/api-gateway/routes`

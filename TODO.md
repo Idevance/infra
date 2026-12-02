@@ -23,6 +23,7 @@
 
 - [ ] `docs-site/guides` 之外的散落旧文档：`docs/prism/`、`docs/releases/`、`docs/architecture/` 等历史目录未盘点（本工单只处理了被高频引用的 deploy-topologies.md）
 - [x] `tests/e2e/README.md`、`tests/e2e/AGENTS.md`：旧路径 `D:\projects\coder-micro-services` 全删（含 4 处 `file:///` 链接改相对链接）、`dev:infra:e2e` 段改两步启动（`infra-mysql/start.sh --dev` → `lmms-dev/start.sh`）、端口表更新为当前宿主映射、失效的 `infrastructure/{docker-compose.yml,base-images.json,config/}` 引用改 `examples/` 路由真实路径；连带 `shared/health.ts` preflight 失败提示同步更新（2026-12-02 追加清理）
+- [x] lmms-dev 网关路由死挂载修复：新建 `services/api-gateway/config/`（从 examples 复制，定为权威源），`infrastructure/lmms-dev/docker-compose.yml` 三条挂载改指该目录（原 `../services/config/api-gateway/` 从未存在，网关会以空路由表启动）；`Cargo.toml` 加 `default-run` 使 `cargo run -p api_gateway -- validate` 可直接运行；活文档（services/api-gateway README+AGENTS、tests/e2e、docs-site 三篇指南）的 `-p api-gateway`/旧 routes 路径统一修正，validate 实测通过（49 routes）（2026-12-02 追加清理二）
 - [ ] `sdk/rust/README.md` 仍列已删除的 `digua_config_sdk`；`sdk/java/README.md` 的 `mvn.kudi.repos` 与 pom 权威值（`192.168.2.12:18181`）不一致
 - [ ] `.agents/skills/coder-new-service` / `coder-new-java-service` / `coder-sdk-publish-maven` 正文中的失效接线路径与旧 CLI 子命令
 

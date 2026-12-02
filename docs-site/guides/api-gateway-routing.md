@@ -217,8 +217,8 @@ rewrite = [
 ### 5.1 validate — 仅校验（CI 友好）
 
 ```bash
-cargo run -p api-gateway -- validate \
-  --routes infrastructure/config/api-gateway/routes
+cargo run -p api_gateway -- validate \
+  --routes services/api-gateway/config/routes
 ```
 
 - 解析所有 `*.router.toml`
@@ -229,14 +229,14 @@ cargo run -p api-gateway -- validate \
 ### 5.2 serve — 启动网关
 
 ```bash
-cargo run -p api-gateway -- serve \
-  --routes infrastructure/config/api-gateway/routes \
+cargo run -p api_gateway -- serve \
+  --routes services/api-gateway/config/routes \
   --admin-port 9090
 ```
 
 | 参数 | 默认 | 说明 |
 |------|------|------|
-| `--routes` | `infrastructure/config/api-gateway/routes` | 路由目录 |
+| `--routes` | `services/api-gateway/config/routes` | 路由目录 |
 | `--admin-port` | `9090` | admin HTTP 端口；设为 `0` 禁用 |
 
 启动日志打印全部路由与 rewrite 数量。
@@ -274,8 +274,8 @@ curl -X POST http://localhost:9090/__admin/reload
 
 ```bash
 # 1. 改完路由后先 validate
-cargo run -p api-gateway -- validate \
-  --routes infrastructure/config/api-gateway/routes
+cargo run -p api_gateway -- validate \
+  --routes services/api-gateway/config/routes
 
 # 2. 通过后 reload
 curl -X POST http://localhost:9090/__admin/reload
