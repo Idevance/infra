@@ -46,3 +46,7 @@ fmt / clippy `-D warnings`（test-kit）/ 默认臂全量（除预先存在失�
 
 1. `login_risk_test` 本机失败为环境固有（testcontainers 不可用），CI 有 Redis service 应为绿；未改动。
 2. `cleanup_sql` 的 C 级缺陷（字面量拼接）**未顺手修正**（红线：不顺手修生产行为）；如需修复应单独立项（改为 bind 参数）。
+
+## 6. 补充（同日）：内存实现进默认编译
+
+CI 不带 `--features test-kit`（workflows 中无任何引用），本切片新增的 contract / inmemory 测试此前在 CI 上**一次都没跑过**。`store::in_memory` 去掉 `cfg(any(test, feature = "test-kit"))`，两个 test target 去掉 `required-features`。无生产代码路径引用。回退 = 恢复 1 行 cfg + CI 全线加 feature。与 S1/S2/S4 同一处理。

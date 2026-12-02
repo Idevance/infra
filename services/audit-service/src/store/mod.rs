@@ -1,6 +1,8 @@
 pub mod sql;
 
-#[cfg(any(test, feature = "test-kit"))]
+/// Compiled unconditionally: CI never passes `--features test-kit`, so the
+/// store contract suite must be reachable from the default test build.
+/// No production code path references it.
 pub mod in_memory;
 
 use crate::error::AppError;
