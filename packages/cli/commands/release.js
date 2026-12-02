@@ -283,6 +283,7 @@ const commands = {
         'coder release sdk all --dry-run',
         'coder release sdk rust --targets sdks',
         'coder release sdk npm',
+        'coder release sdk java --dry-run',
         'coder release sdk rust --registry crates.io        （公网发布，不带 cargo --registry 参数）',
         'coder release sdk npm --registry https://registry.npmjs.org/   （公网发布）',
       ],
@@ -313,6 +314,9 @@ const commands = {
       const registryOverride = flags['--registry'];
       if (registryOverride && which === 'all') {
         throw new UsageError('--registry 不能与 all 组合：请对 rust / npm 分别指定各自的公网目标');
+      }
+      if (registryOverride && which === 'java') {
+        throw new UsageError('--registry 不适用于 java：仓库 URL 由 sdk/java/pom.xml 的 reposilite-publishing profile 决定');
       }
       if (registryOverride && which === 'npm' && !/^https?:\/\//.test(registryOverride)) {
         throw new UsageError(`npm --registry 必须是完整 URL（收到 ${registryOverride}；例：https://registry.npmjs.org/）`);
@@ -345,7 +349,6 @@ const commands = {
       if (which === 'java' || which === 'all') {
         data.java = sdkPublish.publishMaven({
           root: ctx.root,
-          repositoryId: cfg.sdk.mavenRepositoryId,
           dryRun,
           out: ctx.out,
         });

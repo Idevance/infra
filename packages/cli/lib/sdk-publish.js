@@ -364,9 +364,14 @@ function publishNpm({
 }
 
 // ── Java 发布 ───────────────────────────────────────────────────────────────
+// 仓库 URL 与快照路由的单一真相源是 pom 的 `reposilite-publishing` profile
+// （<distributionManagement> → http://192.168.2.12:18181/releases|snapshots）。
+// release / snapshot 由 pom <version> 后缀自动路由，CLI 不拼 URL、不传
+// altDeploymentRepository（87d1a86c 曾把 repositoryId 误当 URL 传入，已回退）。
+// 认证：~/.m2/settings.xml 需含 id=reposilite-repository-releases /
+// reposilite-repository-snapshots 的 <server>。
 function publishMaven({
   root,
-  repositoryId = null,
   dryRun = false,
   exec = (file, args, opts) => spawnSync(file, args, { ...opts, encoding: 'utf-8' }),
   out = { log: console.log, warn: console.warn },
@@ -375,16 +380,14 @@ function publishMaven({
   if (!fs.existsSync(pom)) throw new GuardError('MAVEN_POM_MISSING', `sdk/java/pom.xml not found（Java SDK 可能未初始化）`);
   const version = /<version>([^<]+)<\/version>/.exec(fs.readFileSync(pom, 'utf8'))?.[1] ?? 'unknown';
 
-  const plan = [`sdk/java → ${version}`];
+  const plan = [`sdk/java → ${version}（reposilite-publishing profile）`];
   if (dryRun) {
-    out.log(`[sdk:java] dry-run plan: ${plan[0]}${repositoryId ? ` → ${repositoryId}` : ''}`);
+    out.log(`[sdk:java] dry-run plan: ${plan[0]}`);
     return { published: [], skipped: [], plan, dryRun: true };
   }
 
-  const args = ['-f', pom, 'deploy', '-DskipTests'];
-  if (repositoryId) args.push(`-DaltDeploymentRepository=${repositoryId}::default::${repositoryId}`);
   out.log(`[sdk:java] mvn deploy ${version}`);
-  const r = exec('mvn', args, { cwd: root, shell: IS_WIN });
+  const r = exec('mvn', ['-f', pom, '-Preposilite-publishing', 'deploy', '-DskipTests'], { cwd: root, shell: IS_WIN });
   if ((r.status ?? 1) !== 0) {
     throw new ExternalError('mvn deploy failed', { stderr: String(r.stderr || '').split('\n').slice(0, 5).join('\n') });
   }

@@ -20,7 +20,8 @@ const {
   readServiceVersions,
   publishedDirs,
 } = require('../lib/service-versions.js');
-const { cargoPublishArgs, rewritePathDeps, internalPathDeps, assertOrderRespectsDeps, publishRust, publishNpm, LIBS_ORDER, SDKS_ORDER, NPM_PACKAGES } = require('../lib/sdk-publish.js');
+const { cargoPublishArgs, rewritePathDeps, internalPathDeps, assertOrderRespectsDeps, publishRust, publishNpm, publishMaven, LIBS_ORDER, SDKS_ORDER, NPM_PACKAGES } = require('../lib/sdk-publish.js');
+const { GuardError } = require('../lib/errors.js');
 const { readReleaseConfig } = require('../lib/release-toml.js');
 const imageEnv = require('../lib/image-env.js');
 
@@ -306,6 +307,48 @@ test('所有公开 npm 包声明 Apache-2.0，且 publishConfig 指向内部 npm
     assert.equal(pkg.license, 'Apache-2.0', `${p.name} 的 license 必须是 Apache-2.0`);
     assert.equal(pkg.publishConfig?.registry, 'http://192.168.2.12:14873/', `${p.name} 必须发布到内部 npm Registry`);
   }
+});
+
+// ── Java 发布（release sdk java）──────────────────────────────────────────
+// 87d1a86c 吸收旧 maven-publish.js 时把 repositoryId 误当 URL 拼进
+// altDeploymentRepository（必然部署失败）——回归锁定：URL 真相源只在
+// pom 的 reposilite-publishing profile，CLI 不再自己拼部署目标。
+test('publishMaven 真实模式走 reposilite-publishing profile，不拼 altDeploymentRepository', () => {
+  const calls = [];
+  const r = publishMaven({
+    root: REPO_ROOT,
+    exec: (file, args) => { calls.push([file, args]); return { status: 0 }; },
+    out: { log: () => {}, warn: () => {} },
+  });
+  assert.equal(calls.length, 1, '只应调用一次 mvn');
+  const [file, args] = calls[0];
+  assert.equal(file, 'mvn');
+  assert.ok(args.includes('-Preposilite-publishing'), '必须激活 reposilite-publishing profile');
+  assert.ok(args.includes('deploy') && args.includes('-DskipTests'));
+  assert.ok(!args.join(' ').includes('altDeploymentRepository'), '不得拼 altDeploymentRepository');
+  assert.match(r.published[0].version, /^\d+\.\d+\.\d+/, '版本取自 sdk/java/pom.xml');
+});
+
+test('publishMaven dry-run 只打计划，不执行 mvn', () => {
+  const calls = [];
+  const logs = [];
+  const r = publishMaven({
+    root: REPO_ROOT,
+    dryRun: true,
+    exec: (file, args) => { calls.push([file, args]); return { status: 0 }; },
+    out: { log: (m) => logs.push(m), warn: () => {} },
+  });
+  assert.equal(calls.length, 0, 'dry-run 不得调用 mvn');
+  assert.equal(r.dryRun, true);
+  assert.ok(logs.join('\n').includes('reposilite-publishing'));
+});
+
+test('publishMaven pom 缺失报 MAVEN_POM_MISSING', () => {
+  const emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-java-missing-'));
+  assert.throws(
+    () => publishMaven({ root: emptyRoot }),
+    (e) => e instanceof GuardError && e.code === 'MAVEN_POM_MISSING',
+  );
 });
 
 test('仓库根存在 Apache-2.0 LICENSE', () => {
