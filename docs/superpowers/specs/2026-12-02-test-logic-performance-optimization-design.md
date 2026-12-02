@@ -14,7 +14,7 @@ Reduce wall-clock time of `pnpm run test:logic` without reducing test count, ass
 The entry point is `scripts/test-logic.js`:
 
 1. Stage A: one `cargo test --workspace --lib -j <CARGO_BUILD_JOBS || 4>`.
-2. Stage B: 20 sequential Cargo invocations, one per package, each selecting its PURE/MEMORY/SQLITE integration-test targets from `PURE_TEST_FILES`.
+2. Stage B: 25 sequential Cargo invocations, one per package, each selecting its PURE/MEMORY/SQLITE integration-test targets from `PURE_TEST_FILES`.
 3. Every invocation prints elapsed seconds. The performance branch additionally emits a structured JSON timing report and GitHub Actions job summary with Stage A, each Stage B package, total duration, Cargo job count, and runner platform.
 4. `--check` validates whitelist file existence and reports unclassified test files; it does not execute tests.
 5. GitHub Actions `.github/workflows/logic-tests.yml` currently runs the whitelist check and the full script on an Ubuntu runner with rust-cache and no service containers.
