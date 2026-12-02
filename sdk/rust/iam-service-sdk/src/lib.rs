@@ -2,15 +2,12 @@
 //!
 //! Endpoints follow the api-gateway public entry (`/v1/iam/...` prefix per
 //! the gateway route table) and `services/iam-service/openapi.yaml` shapes.
-//! Three
-//! construction modes:
+//! Two construction modes:
 //!
-//! - `IamClient::login(base_url, user, pwd)` — one-shot password login;
-//!   the client keeps the returned access token as a bearer supplier.
-//! - `IamClient::new(base_url, bearer_supplier)` — caller owns the
-//!   bearer (e.g. after refreshing via `client.refresh(...)`).
-//! - `IamClient::with_credential(base_url, client_id, secret)` —
-//!   `client_credentials` flow (delegates token mgmt to `kudi-http-client`).
+//! - `IamClient::login(base_url, user, pwd)` / `IamClient::login_with_tenant(...)` —
+//!   password login; the client holds a dynamic bearer token that updates
+//!   automatically when `refresh(...)` succeeds.
+//! - `IamClient::new(base_url, bearer_supplier)` — caller owns the bearer supplier.
 //!
 //! ```no_run
 //! use digua_iam_sdk::IamClient;

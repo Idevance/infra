@@ -13,7 +13,7 @@
 //!     move || token.lock().unwrap().clone()
 //! });
 //!
-//! let _query = LoginLogQuery::new().page(0).size(20);
+//! let _query = LoginLogQuery::new().page(1).size(20);
 //! let _client = client;
 //! ```
 

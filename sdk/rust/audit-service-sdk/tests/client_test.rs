@@ -17,7 +17,7 @@ async fn query_login_logs_sends_get_and_parses_paged_response() {
     Mock::given(method("GET"))
         .and(path("/v1/audit/login"))
         .and(query_param("username", "alice"))
-        .and(query_param("page", "0"))
+        .and(query_param("page", "1"))
         .and(query_param("size", "20"))
         .and(header("authorization", "Bearer test.jwt"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -30,7 +30,7 @@ async fn query_login_logs_sends_get_and_parses_paged_response() {
                 "created_at": "2026-07-01T00:00:00Z"
             }],
             "total": 1,
-            "page": 0,
+            "page": 1,
             "size": 20
         })))
         .mount(&server)
@@ -38,7 +38,7 @@ async fn query_login_logs_sends_get_and_parses_paged_response() {
 
     let client = client_with_bearer(&server, "test.jwt");
     let page = client
-        .query_login_logs(&LoginLogQuery::new().username("alice").page(0).size(20))
+        .query_login_logs(&LoginLogQuery::new().username("alice").page(1).size(20))
         .await
         .unwrap();
 

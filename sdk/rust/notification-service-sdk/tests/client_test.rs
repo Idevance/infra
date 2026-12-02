@@ -199,3 +199,26 @@ async fn create_rejects_403_as_auth_error() {
         digua_notification_sdk::SdkError::Auth { status: 403, .. }
     ));
 }
+
+#[tokio::test]
+async fn mark_read_and_mark_all_read_align_with_server() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/notification/announcements/42/read"))
+        .and(header("authorization", "Bearer test.jwt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/notification/announcements/read-all"))
+        .and(header("authorization", "Bearer test.jwt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true, "changed": 3})))
+        .mount(&server)
+        .await;
+
+    let client = bearer_client(&server, "test.jwt");
+    client.mark_read(42).await.expect("mark_read 200");
+    let res = client.mark_all_read().await.expect("mark_all_read 200");
+    assert!(res.ok);
+    assert_eq!(res.changed, 3);
+}

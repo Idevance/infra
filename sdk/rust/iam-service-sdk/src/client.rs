@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use digua_http_client::client::KudiWebClient;
 use digua_http_client::{transport::HttpResponse, SdkError};
@@ -15,6 +15,9 @@ type BearerSupplier = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct IamClient {
     base_url: String,
     bearer: BearerSupplier,
+    /// Optional mutable bearer slot owned by clients constructed via `login`/`login_with_tenant`.
+    /// Updated automatically when `refresh()` succeeds so subsequent calls use the rotated JWT.
+    managed_bearer: Option<Arc<RwLock<Option<String>>>>,
     http: KudiWebClient,
 }
 
@@ -24,6 +27,15 @@ impl IamClient {
         username: impl Into<String>,
         password: impl Into<String>,
     ) -> Result<(Self, LoginResponse), SdkError> {
+        Self::login_with_tenant(base_url, username, password, None).await
+    }
+
+    pub async fn login_with_tenant(
+        base_url: impl Into<String>,
+        username: impl Into<String>,
+        password: impl Into<String>,
+        tenant_slug: Option<String>,
+    ) -> Result<(Self, LoginResponse), SdkError> {
         let base_url = base_url.into().trim_end_matches('/').to_string();
         let http = KudiWebClient::builder()
             .build()
@@ -31,7 +43,7 @@ impl IamClient {
         let req = LoginRequest {
             username: username.into(),
             password: password.into(),
-            tenant_slug: None,
+            tenant_slug,
         };
         let url = format!("{}/v1/iam/auth/login", base_url);
         let resp = http
@@ -40,10 +52,12 @@ impl IamClient {
         ensure_success(&resp, "iam login")?;
         let login: LoginResponse = serde_json::from_str(&resp.body)
             .map_err(|e| SdkError::Network(format!("decode LoginResponse: {}", e)))?;
-        let access = login.access_token.clone();
+        let slot = Arc::new(RwLock::new(Some(login.access_token.clone())));
+        let slot_reader = slot.clone();
         let client = Self {
             base_url,
-            bearer: Arc::new(move || Some(access.clone())),
+            bearer: Arc::new(move || slot_reader.read().ok().and_then(|g| g.clone())),
+            managed_bearer: Some(slot),
             http,
         };
         Ok((client, login))
@@ -60,6 +74,7 @@ impl IamClient {
         Self {
             base_url,
             bearer: Arc::new(bearer_supplier),
+            managed_bearer: None,
             http,
         }
     }
@@ -100,8 +115,14 @@ impl IamClient {
             .post(&url, &body, (self.bearer)().as_deref())
             .await?;
         ensure_success(&resp, "iam refresh")?;
-        serde_json::from_str(&resp.body)
-            .map_err(|e| SdkError::Network(format!("decode RefreshResponse: {}", e)))
+        let refreshed: RefreshResponse = serde_json::from_str(&resp.body)
+            .map_err(|e| SdkError::Network(format!("decode RefreshResponse: {}", e)))?;
+        if let Some(ref slot) = self.managed_bearer {
+            if let Ok(mut guard) = slot.write() {
+                *guard = Some(refreshed.access_token.clone());
+            }
+        }
+        Ok(refreshed)
     }
 
     pub async fn change_password(

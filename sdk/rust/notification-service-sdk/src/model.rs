@@ -139,3 +139,10 @@ pub struct PagedAnnouncements {
     pub page: u32,
     pub size: u32,
 }
+
+/// `POST /v1/notification/announcements/read-all` 响应体。
+#[derive(Debug, Clone, Deserialize)]
+pub struct MarkAllReadResponse {
+    pub ok: bool,
+    pub changed: u64,
+}

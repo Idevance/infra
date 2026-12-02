@@ -33,6 +33,8 @@ impl FileClient {
         // calls — same rationale as the JWKS clients in iam/gateway).
         let bytes_http = reqwest::Client::builder()
             .no_proxy()
+            .connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(std::time::Duration::from_secs(60))
             .build()
             .expect("file-sdk: reqwest build");
         Self {
@@ -77,6 +79,13 @@ impl FileClient {
         ensure_success(&resp, "file get_file_info")?;
         serde_json::from_str(&resp.body)
             .map_err(|e| SdkError::Network(format!("decode FileInfo: {}", e)))
+    }
+
+    /// Delete a file by ID (`DELETE /file/{id}`).
+    pub async fn delete_file(&self, id: &str) -> Result<(), SdkError> {
+        let url = format!("{}/file/{}", self.base_url, url_encode_path(id));
+        let resp = self.http.delete(&url, (self.bearer)().as_deref()).await?;
+        ensure_success(&resp, "file delete_file")
     }
 
     /// Multipart upload: `POST /file/upload` with fields `metadata` (JSON)
@@ -216,23 +225,29 @@ fn ensure_status(status: u16, body: &str, op: &str) -> Result<(), SdkError> {
     Err(digua_http_client::classify_status_error(status, body, op))
 }
 
-/// Parse `filename="..."` / `filename*=UTF-8''...` from a Content-Disposition
-/// header value (minimal subset, same semantics as the TS SDK helper).
+/// Parse `filename*=UTF-8''...` (RFC 5987, prioritized for Unicode/CJK names)
+/// with fallback to `filename="..."` from a Content-Disposition header value.
 fn parse_disposition_filename(value: &str) -> Option<String> {
+    let mut fallback: Option<String> = None;
     for part in value.split(';') {
         let part = part.trim();
         if let Some(rest) = part.strip_prefix("filename*=") {
-            // RFC 5987: charset'lang'percent-encoded
+            // RFC 5987: charset'lang'percent-encoded — always takes precedence
+            // over ASCII fallback `filename=`.
             let mut it = rest.splitn(3, '\'');
             let _charset = it.next()?;
             let _lang = it.next()?;
-            return percent_decode(it.next()?);
+            if let Some(decoded) = percent_decode(it.next()?) {
+                return Some(decoded);
+            }
         }
-        if let Some(rest) = part.strip_prefix("filename=") {
-            return percent_decode(rest.trim_matches('"'));
+        if fallback.is_none() {
+            if let Some(rest) = part.strip_prefix("filename=") {
+                fallback = percent_decode(rest.trim_matches('"'));
+            }
         }
     }
-    None
+    fallback
 }
 
 fn percent_decode(s: &str) -> Option<String> {

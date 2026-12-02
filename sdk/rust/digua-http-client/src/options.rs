@@ -29,7 +29,7 @@ pub struct KudiHttpOptions {
 impl Default for KudiHttpOptions {
     fn default() -> Self {
         Self {
-            token_endpoint: "http://token-svc/api/tokens/access".to_string(),
+            token_endpoint: "http://token-service:8082/tokens/access".to_string(),
             connect_timeout: Duration::from_secs(5),
             read_timeout: Duration::from_secs(15),
             retry_count: 1,

@@ -34,11 +34,11 @@ impl ClientCredentialsFetcher {
             .await?;
 
         if !(200..300).contains(&resp.status) {
-            return Err(KudiHttpError::Auth {
-                status: resp.status,
-                message: format!("client_credentials failed: HTTP {}", resp.status),
-                details: Some(resp.body),
-            });
+            return Err(crate::classify_status_error(
+                resp.status,
+                &resp.body,
+                "client_credentials",
+            ));
         }
 
         let info: TokenInfo = serde_json::from_str(&resp.body)

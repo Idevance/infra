@@ -73,7 +73,10 @@ impl ServiceTokenCache {
             if let Some((stored_key, cached)) = guard.get(&digest) {
                 if stored_key.client_id == client_id
                     && stored_key.secret_key == secret_key
-                    && Instant::now() < cached.expires_at - self.refresh_skew
+                    && cached
+                        .expires_at
+                        .checked_sub(self.refresh_skew)
+                        .is_some_and(|deadline| Instant::now() < deadline)
                 {
                     return Ok(cached.info.access_token.clone());
                 }
@@ -84,7 +87,10 @@ impl ServiceTokenCache {
         if let Some((stored_key, cached)) = guard.get(&digest) {
             if stored_key.client_id == client_id
                 && stored_key.secret_key == secret_key
-                && Instant::now() < cached.expires_at - self.refresh_skew
+                && cached
+                    .expires_at
+                    .checked_sub(self.refresh_skew)
+                    .is_some_and(|deadline| Instant::now() < deadline)
             {
                 return Ok(cached.info.access_token.clone());
             }
