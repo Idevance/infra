@@ -271,6 +271,7 @@ function findTestsDir(pkg) {
 }
 
 function main() {
+  const compileOnly = process.argv.includes('--compile-only');
   if (process.argv.includes('--check')) {
     checkMode();
   }
@@ -306,7 +307,9 @@ function main() {
 
   // 3. 阶段 A：workspace --lib（全部 src 单测）。
   const libJobs = process.env.CARGO_BUILD_JOBS || 4;
-  run('cargo', ['test', '--workspace', '--lib', '-j', String(libJobs)], 'A: workspace --lib');
+  const libArgs = ['test', '--workspace', '--lib', '-j', String(libJobs)];
+  if (compileOnly) libArgs.push('--no-run');
+  run('cargo', libArgs, compileOnly ? 'A: compile workspace --lib' : 'A: workspace --lib');
 
   // 4. 阶段 B：PURE/MEMORY/SQLITE 集成测试白名单（逐包 --test）。
   for (const [pkg, files] of Object.entries(PURE_TEST_FILES)) {
@@ -314,11 +317,14 @@ function main() {
     const feats = PKG_FEATURES[pkg];
     if (feats) args.push('--features', feats.join(','));
     for (const f of files) args.push('--test', f);
-    run('cargo', args, `B: ${pkg}`);
+    if (compileOnly) args.push('--no-run');
+    run('cargo', args, `${compileOnly ? 'Compile' : 'B'}: ${pkg}`);
   }
 
   const totalSecs = ((Date.now() - totalStart) / 1000).toFixed(1);
-  console.log(`\n===== test:logic PASSED — total ${totalSecs}s (no infra touched) =====`);
+  console.log(compileOnly
+    ? `\n===== test:logic PRECOMPILE PASSED — total ${totalSecs}s (no tests executed) =====`
+    : `\n===== test:logic PASSED — total ${totalSecs}s (no infra touched) =====`);
 }
 
 main();
