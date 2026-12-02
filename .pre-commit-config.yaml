@@ -34,16 +34,10 @@ repos:
 
       - id: openapi-drift-check
         name: OpenAPI Drift Check
-        entry: bash -c 'scripts/dump-openapi-specs.sh && git diff --exit-code -- services/*/openapi.yaml'
+        entry: bash -c 'node scripts/dump-openapi-specs.js && git diff --exit-code -- services/*/openapi.yaml'
         language: system
         pass_filenames: false
         files: ^services/.*(Cargo\.toml|src/routes/.*\.rs|src/openapi\.rs)$
-
-      - id: doc-links-check
-        name: Doc Links Check
-        entry: node scripts/check-doc-links.js
-        language: node
-        pass_filenames: false
 
       - id: cargo-clippy
         name: Cargo Clippy

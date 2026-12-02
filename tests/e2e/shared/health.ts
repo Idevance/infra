@@ -29,7 +29,9 @@ export async function preflight(): Promise<void> {
     } catch (e) {
       throw new Error(
         `preflight ${probe.name} FAILED: ${(e as Error).message}\n` +
-          `  → 请先启动 infrastructure: docker compose -f infrastructure/docker-compose.yml up -d`,
+          `  → 请先按 tests/e2e/README.md §1.1 启动基础设施：\n` +
+          `    cd infrastructure/infra-mysql && ./start.sh --dev\n` +
+          `    cd infrastructure/lmms-dev && ./start.sh`,
       );
     }
   }

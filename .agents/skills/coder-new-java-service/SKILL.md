@@ -1284,23 +1284,24 @@ anchor if it exists):
 > `DATABASE_URL_JDBC` should be added to `infrastructure/.env` if not already
 > present (format: `jdbc:mysql://mysql:3306/superpowers?useSSL=false&...`).
 
-### 2. Append to `infrastructure/config/api-gateway/routes/{short}.router.toml`
+### 2. Append to `services/api-gateway/config/routes/{short}.router.toml`
 
-Create this file so api-gateway forwards `/v1/{short}/*` to the new service:
+（权威源；若新服务进入 `examples/docker-deploy{,-full}` 部署单元，需同步各自的钉版拷贝。）
+Create this file so api-gateway forwards `/v1/{short}/...` to the new service:
 
 ```toml
-[[routes]]
-upstream = "/v1/{short}/*"
-downstream = "http://{name}:{port}{context_path}/v1/{short}/*"
-service = "{name}"
-public = false
-ws = false
+[[route]]
+upstream   = "/v1/{short}/{rest}"
+downstream = "/{context_path}/v1/{short}/{rest}"
+service    = "{name}"
 ```
 
-> The gateway strips `/v1/{short}` prefix and forwards to
-> `{context_path}/v1/{short}`. The service's controllers should define routes
+> The gateway matches the upstream template and forwards to the downstream
+> path; backend host:port comes from `egress_map` in `config/api-gateway.toml`
+> (not written in the route file). upstream/downstream placeholder sets must
+> match exactly. The service's controllers should define routes
 > under `/v1/{short}/...` (relative to `context-path`).
-> Verify: `cargo run -p api-gateway -- validate --routes infrastructure/config/api-gateway/routes`
+> Verify: `cargo run -p api_gateway -- validate --routes services/api-gateway/config/routes`
 
 ### 3. Add table prefix to `scripts/check-db-naming.js`
 
@@ -1337,7 +1338,7 @@ cd services/{name}
 mvn -Pjava21 clean package -DskipTests
 
 # 5. Gateway route validation
-cargo run -p api-gateway -- validate --routes infrastructure/config/api-gateway/routes
+cargo run -p api_gateway -- validate --routes services/api-gateway/config/routes
 
 # 6. Docker build (from repo root)
 docker build -t {name}:0.1.0 -f services/{name}/Dockerfile .

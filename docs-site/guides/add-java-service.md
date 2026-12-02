@@ -230,7 +230,7 @@ public     = true
 校验路由：
 
 ```bash
-cargo run -p api-gateway -- validate --routes infrastructure/config/api-gateway/routes
+cargo run -p api_gateway -- validate --routes services/api-gateway/config/routes
 ```
 
 ### ④ 登记表前缀
@@ -677,7 +677,7 @@ cd services/contract-service
 mvn -Pjava21 clean package -DskipTests
 
 # 6. 网关路由校验
-cargo run -p api-gateway -- validate --routes infrastructure/config/api-gateway/routes
+cargo run -p api_gateway -- validate --routes services/api-gateway/config/routes
 
 # 7. Docker 构建（在仓库根执行，构建上下文是根）
 docker build -t contract-service:0.1.0 -f services/contract-service/Dockerfile .

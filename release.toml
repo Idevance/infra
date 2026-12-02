@@ -31,5 +31,7 @@ repo = "micro-server"
 rust_registry = "kellnr"
 # npm 包 → 内部 npm Registry（AGENTS.md「npm 包发布规则」的唯一发布目标）
 npm_registry = "http://192.168.2.12:14873/"
-# Java SDK → Maven 仓库 id（在 .mvn/settings.xml 的 <server> 里配置）
-maven_repository_id = "reposilite-releases"
+# Java SDK 无 CLI 级配置：`coder release sdk java` 激活 sdk/java/pom.xml 的
+# reposilite-publishing profile，仓库 URL 与快照路由由其 <distributionManagement>
+# 决定；认证在 ~/.m2/settings.xml 配 <server id="reposilite-repository-releases">
+# 与 <server id="reposilite-repository-snapshots">

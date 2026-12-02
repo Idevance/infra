@@ -2,10 +2,41 @@
 
 > 已完成的项归档于 [done.md](./done.md)，勿手动编辑。
 
-（已清空：原 P1.1 prue_backend 草稿并发控制 与 P1.2 sanitize active routes 输出
-已于 2026-06-25 完成，详见
-`docs/superpowers/specs/2026-06-25-prue-backend-concurrency-design.md`
-与对应实现 commit。）
+---
+
+## 文档卫生清理工单（2026-12-02）
+
+> 来源：docs-site 全站重写（分支 `docs/docs-site-rewrite`）中发现范围外的失效引用。
+> spec：`docs/superpowers/specs/2026-12-02-docs-hygiene-cleanup-design.md`。
+> 原则：只删/改指向不存在文件或已移除组件的引用，不改行为；涉及 CI 的删除均为"开启 `LMMS_CI_ENABLED=true` 后会必然失败的幽灵 job"。
+
+- [x] 根 `AGENTS.md`：删 `.trae/rules|skills` 全部引用（规则文件与 5 个平台 skill 已不存在）、`run-tests-docker.js` 段落改写为当前集成测试方式、`dev:infra` → `dev:infra:pg|mysql`、`cfg_` 表前缀删除、契约产物改 5 路清单、迁移描述改双方言、`MySqlOutboxRepo` → `SqlOutboxRepo`、auth-rules 引用删除
+- [x] `package.json`：删 `dev:pg`（指向不存在的 `lmms-postgres-dev`）、`bench:config`、`sdk:generate:config`；`dev:mysql` 改指实际存在的 `infrastructure/lmms-dev/`；`sdk:generate:all` 去掉 config
+- [x] `.gitlab-ci.yml`：删 4 个幽灵 job（`doc_links_check` / `reconcile_todo_docs_check` / `java_sdk_drift_check` / `e2e_migration_state_test`，引用的 4 个脚本均已不存在）
+- [x] `.pre-commit-config.yaml`：删 `doc-links-check` hook（脚本不存在）；`openapi-drift-check` 的 `dump-openapi-specs.sh` → `node scripts/dump-openapi-specs.js`
+- [x] `docs/deploy-topologies.md`：重写为当前拓扑（examples 两单元 + infra-postgres/infra-mysql/observability 三基础设施单元；删 start-prod.sh / 旧三目录 / dev:infra / 旧 crate 名引用；保留跨主机寻址契约与 `.image.env` 钉版机制）
+- [x] `services/api-gateway/AGENTS.md`：egress 段改当前默认表（pm-api:8090、file 走部署单元 override、config-service 已移除）、配置路径改部署单元
+- [x] `services/token-service/AGENTS.md`：`/tokens/revoke` 改写 DB `token_revoked_jtis` 表（非 Redis）；配置加载改手写 env overlay；registrator 描述改服务自注册
+- [x] `services/file-service/AGENTS.md`：`SERVER_PORT` 默认 8080 → 8082（与代码 `src/config.rs` 一致）
+
+### 未清项（后续任务）
+
+- [x] 散落历史目录盘点完成（2026-12-02 追加清理五，scan-only，报告：`docs/reports/2026-12-02-docs-inventory.md`，gitignored 本地暂存）。结论：**无失效重灾区**——`bootstrap-deploy.md`（docs-site 4 处引用）、`docs/testing/`（WP-1C 活文档）、`docs/prism/`（2 个 skill 依赖）、`docs/security/`、`docs/audit/`、`docs/reports/`（gitignore 约定）均保留；🟡 2 项小动作：① ~~dual-registry-release.md 零入站引用~~ ✅ 已处理（AGENTS.md 分发模型段已加权威文档指针，commit 1e0f59cf）；② ~~`docs/architecture/`（MT-01/03 交付报告）名不副实~~ ✅ 已处理（2026-12-02 追加清理八）：两份报告 `git mv` 至 `docs/audit/mt-template-hardening/`（与其它 WP 交付报告同模式），空目录已删，`artifacts/progress/pr-03-.../FINAL-REPORT.md` 的唯一入站引用同步更新；⚠️ 1 项转裁：散落 `member_org.sql` / `org-select-*.csv/sql` 为 `org_units` 表一次性导入素材（零代码引用），待确认导入是否完成后归档或删除
+- [x] `tests/e2e/README.md`、`tests/e2e/AGENTS.md`：旧路径 `D:\projects\coder-micro-services` 全删（含 4 处 `file:///` 链接改相对链接）、`dev:infra:e2e` 段改两步启动（`infra-mysql/start.sh --dev` → `lmms-dev/start.sh`）、端口表更新为当前宿主映射、失效的 `infrastructure/{docker-compose.yml,base-images.json,config/}` 引用改 `examples/` 路由真实路径；连带 `shared/health.ts` preflight 失败提示同步更新（2026-12-02 追加清理）
+- [x] lmms-dev 网关路由死挂载修复：新建 `services/api-gateway/config/`（从 examples 复制，定为权威源），`infrastructure/lmms-dev/docker-compose.yml` 三条挂载改指该目录（原 `../services/config/api-gateway/` 从未存在，网关会以空路由表启动）；`Cargo.toml` 加 `default-run` 使 `cargo run -p api_gateway -- validate` 可直接运行；活文档（services/api-gateway README+AGENTS、tests/e2e、docs-site 三篇指南）的 `-p api-gateway`/旧 routes 路径统一修正，validate 实测通过（49 routes）（2026-12-02 追加清理二）
+- [x] `sdk/rust/README.md`：crate 表删已移除的 `digua_config_sdk`（config-service 已下线），6 处目录链接改真实目录名（目录 2026-12 已改为 `iam-service-sdk` 式命名，crate 名未变）、"six"→"five"、build/test 命令去 `-p digua_config_sdk`；`sdk/java/README.md` 经核实已随 main 重写（坐标 `io.github.luqizheng`、Central 流程），无 `mvn.kudi.repos` 漂移——连带修正 root `AGENTS.md` Java 发布行（改 Reposilite + `coder release sdk java` + settings.xml 认证 + Central tag 流程）、`coder-sdk-publish-maven/SKILL.md` 的漂移注记、`.gitlab-ci.yml` 删 dotnet 时代的 `NUGET_REPO_URL` 幽灵变量（2026-12-02 追加清理四）。**保留**：CI 里 `CODER_MAVEN_REGISTRY: mvn.kudi.repos` / `CODER_NPM_REGISTRY: npm.kudi.repos` 两个域名实测仍可达（疑为别名），且 CODER_* 块疑似被外部 setup-wizard 消费，域内无代码引用，不动待确认
+- [x] `.agents/skills` 失效接线清理（2026-12-02 追加清理三）：`coder-new-service` / `coder-new-java-service` 的 3 处 `cargo run -p api-gateway -- validate` 改 `-p api_gateway` + 权威源路径 `services/api-gateway/config/routes`，TOML 示例从非法的 `[[routes]]`+`*` 通配改为加载器实际接受的 `[[route]]`+`{rest}` 格式（临时文件 validate 实测通过）；`coder-contract-trace` 的 2 处 rabbitmq `definitions.json` 路径改 `infrastructure/infra-mysql/config/rabbitmq/`。`coder-sdk-publish-maven` 的整体重写转独立工单（见下方）
+
+---
+
+## Java SDK 发布修复与 maven 技能重写工单（2026-12-02）
+
+> 分支 `docs/sdk-publish-maven-skill-rewrite`。spec：`docs/superpowers/specs/2026-12-02-sdk-publish-maven-profile-design.md`。
+> 核实结论：`coder release sdk java` 自 87d1a86c 吸收旧 maven-publish.js 以来从未跑通——`altDeploymentRepository` 第三段（URL 位）误传 repositoryId 自己、`-DaltSnapshotDeploymentRepository` 丢失、CLI 测试零覆盖。用户裁决方案 A：仓库 URL 与快照路由单一真相源 = pom `reposilite-publishing` profile。
+
+- [x] CLI 修复：`publishMaven` 改 `mvn -Preposilite-publishing deploy -DskipTests`（不再拼 altDeploymentRepository/repositoryId）；`--registry` 与 java 组合 UsageError；`release-toml.js` 与 `release.toml` 删 `maven_repository_id`；`release.test.js` 新增 3 用例锁定回归（85/85 通过）
+- [x] `.agents/skills/coder-sdk-publish-maven/SKILL.md` 按新 CLI 整体重写（内网 CLI 流程 + Central 公网流程 + 认证/版本真相源/历史陷阱/排障表；失效交叉引用修正：coder-service-release、packages:publish、sdk:publish:*）
+- [ ] 真实内网部署验证（需发布机网络 + `~/.m2/settings.xml` 凭据，本工单无法执行）——首次跑通后回填本条
 
 ---
 

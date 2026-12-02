@@ -13,7 +13,7 @@
 
 ## 环境变量
 
-配置加载走 `digua_common_config::Loader`（`TOKEN_` 前缀）。合并 env + yaml 之后由 `validate_all_fields_present` 逐字段校验，任一 deployment-critical 字段为空即启动失败。
+配置加载为手写 env overlay（`src/config.rs`，`TOKEN_` 前缀，仓库自带 `config/config.yaml` 作默认）。由 `validate_all_fields_present` 逐字段校验，任一 deployment-critical 字段为空即启动失败。
 
 **必需字段（env 或 yaml 至少提供一份，否则 fail fast）：**
 
@@ -33,7 +33,7 @@
 | TOKEN_SERVER_PORT | 4000 | 监听端口（compose 里显式设 8082） |
 | TOKEN_DATABASE_MAX_CONNECTIONS | 16 | 连接池上限 |
 | TOKEN_DATABASE_DB_TYPE | mysql | 目前仅支持 mysql |
-| TOKEN_CONSUL_ADDR | http://localhost:8500 | Consul 地址（服务当前走 registrator sidecar 注册，此字段仅日志） |
+| TOKEN_CONSUL_ADDR | http://localhost:8500 | Consul 地址（服务进程自注册 Consul，registrator sidecar 已于 2026-11-05 退役） |
 | TOKEN_CONSUL_SERVICE_NAME | token-service | Consul 服务名 |
 | TOKEN_CONSUL_SERVICE_ID_FILE | /tmp/token-service-id | Consul service id 文件 |
 | TOKEN_JWT_KEYSTORE_PATH | jwt_keystore_path | 密钥库 JSON 路径；空 = 与 jwt_private_key_path 同目录的 `keystore.json`（2026-11-23 起为 JWT 签名密钥单一真相源） |
@@ -55,7 +55,7 @@
 |------|------|------|
 | /tokens/access | POST | 签发 access_token（authorization_code 签发 access+refresh；client_credentials 只签 access、不签 refresh，RFC 6749 §4.4.3。**2026-11-05 P0-2：iam 不可达时两条授权流均 fail-closed**——authorization_code 签发空 permissions（不再兜底 admin 角色），client_credentials 同；对 iam 的 claims 调用改持自签 service-jwt `aud=iam-service`） |
 | /tokens/refresh | POST | 刷新 token（refresh_token 单次使用，防重放） |
-| /tokens/revoke | POST | 撤销 token（写入 Redis 黑名单） |
+| /tokens/revoke | POST | 撤销 token（写 `token_revoked_jtis` DB 表；网关经 Redis 缓存做黑名单查询，本服务不直连 Redis） |
 | /tokens/resource | POST | 签发受限资源令牌（自定义 TTL 与 scope；service-jwt `aud=token-service` 准入——2026-11-26 WP-LMMS-HARDEN-01-R1 收紧，修复公开签名神谕） |
 | /tokens/user-jwt | POST | 签发用户身份 JWT |
 | /tokens/service-jwt | POST | 签发 1h 服务间 JWT（bootstrap token 准入 + owner→audience grant 检查（WP-02）：无 active grant → 403 默认拒绝，DB 异常 → 500 fail-closed；canonical owner 含宽限期 `#old` 归一；系统授权 code-owned（`SYSTEM_GRANTS`，启动 seed + P0 校验），管理面（ADMIN-01）可查不可改删 system_managed 行） |

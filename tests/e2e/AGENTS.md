@@ -1,34 +1,35 @@
 # tests/e2e AI 协作指南
 
-## 强约束：基础设施目录
+## 强约束：基础设施来源
 
-**所有 e2e 测试必须基于 `d:\projects\coder-micro-services\infrastructure` 目录运行。**
+**所有 e2e 测试必须基于仓库内两个部署单元运行**（详见 `docs/deploy-topologies.md`）：
 
-- Docker Compose：`infrastructure/docker-compose.yml`
-- 路由配置：`infrastructure/config/api-gateway/routes/`
-- 镜像清单：`infrastructure/base-images.json`
+- infra 基座：`infrastructure/infra-mysql/`（consul / mysql / redis / rabbitmq）
+- 业务服务组：`infrastructure/lmms-dev/`（api-gateway / token / iam / notification / audit / prue / file + 两个 outbox publisher）
 
-**禁止** 使用 `docker-example/`、`docker-compose.yml`（旧）等其它路径启动服务。容器名固定以 `infrastructure-` 前缀。
+容器挂同一 external network `superpowers`。**禁止**用其它临时 compose 路径启动服务后跑 e2e。
 
 ## 启动与运行
 
-> ⚠️ **基础设施必须用 `pnpm run dev:infra:e2e` 启动**（仓库根运行）——它在主入口之上叠加 `docker-compose-infra.dev.yml`，把 3306 等端口发布到宿主。e2e 的 `globalSetup` 从宿主机直连 `localhost:3306` 重置库，**只跑 `docker compose up -d` 会卡在 ECONNREFUSED**。等价 docker 命令见脚本定义（`package.json` → `scripts.dev:infra:e2e`）。
+> ⚠️ **必须先以 dev 叠加片启动 infra 基座**——它把 3306 等端口发布到宿主。e2e 的 `globalSetup` 从宿主机直连 `localhost:3306` 重置库，**只起业务组或漏掉 `--dev` 会卡在 ECONNREFUSED**。
 
-```powershell
-# 1. 启动 infrastructure 基础设施（consul / redis / mysql / api-gateway / token / iam / notification）
-pnpm run dev:infra:e2e
+```bash
+# 1. infra 基座（consul 8500 / mysql 3306 / redis 6379 / rabbitmq 5672 发布到宿主）
+cd infrastructure/infra-mysql && cp -n .env.example .env && ./start.sh --dev && cd ../..
 
-# 2. 确认服务端口
-# api-gateway  3000
-# token        6001
-# iam          6002
-# notification 6003
-# prue_backend 6004
-# consul       8500
-# mysql        3306
-# redis        6379
+# 2. 业务服务组（api-gateway:3000 为主入口）
+cd infrastructure/lmms-dev && cp -n .env.example .env && ./start.sh && cd ../..
 
-# 3. 跑 e2e
+# 3. 确认服务端口
+# api-gateway  3000   mysql        3306
+# token        8082   redis        6379
+# notification 8083   consul       8500
+# audit        8084
+# iam          9081
+# prue_backend 8087
+# file         8086
+
+# 4. 跑 e2e
 pnpm -C tests/e2e install
 pnpm -C tests/e2e test          # 全量（API 数据驱动）
 pnpm -C tests/e2e test:api      # 仅 API 数据驱动
@@ -64,4 +65,4 @@ pnpm -C tests/e2e test:api
 
 - 改 `tests/e2e/**` 即可修测试
 - **禁止** 改 `services/<svc>/src/`、`libs/`、`sdk/` 业务源码
-- 改 `infrastructure/config/api-gateway/routes/` 后必须 `cargo run -p api-gateway -- validate --routes infrastructure\config\api-gateway\routes`
+- 改部署单元路由配置后必须 `cargo run -p api_gateway -- validate --routes examples/docker-deploy-full/config/api-gateway/routes`

@@ -479,19 +479,23 @@ Docker labels). Insert before the `volumes:` section:
 
 ### 3. Create api-gateway route file
 
-Create `infrastructure/config/api-gateway/routes/{name}.router.toml` so
-api-gateway forwards `/v1/{name}/*` to the new service:
+Create `services/api-gateway/config/routes/{name}.router.toml`（权威源；若新服务进入
+`examples/docker-deploy{,-full}` 部署单元，需同步各自的钉版拷贝）so
+api-gateway forwards `/v1/{name}/...` to the new service:
 
 ```toml
-[[routes]]
-upstream = "/v1/{name}/*"
-downstream = "http://{name}:8080/{name}/*"
-service = "{name}"
-public = false
-ws = false
+[[route]]
+upstream   = "/v1/{name}/{rest}"
+downstream = "/{name}/{rest}"
+service    = "{name}"
 ```
 
-Verify: `cargo run -p api-gateway -- validate --routes infrastructure/config/api-gateway/routes`
+> `{rest}` catches the remaining path segments and is forwarded as-is.
+> upstream/downstream placeholder sets must match exactly; downstream is a
+> path only — the backend host:port comes from `egress_map` in
+> `config/api-gateway.toml` (default `:8080`, non-8080 needs an override).
+
+Verify: `cargo run -p api_gateway -- validate --routes services/api-gateway/config/routes`
 
 ### 4. (Optional) Add to `infrastructure/.env`
 

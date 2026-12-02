@@ -22,7 +22,9 @@ const DEFAULT_REGISTRY_REPO = 'micro-server';
 const DEFAULT_SDK = {
   rustRegistry: 'kellnr',
   npmRegistry: 'http://192.168.2.12:14873/',
-  mavenRepositoryId: 'reposilite-releases',
+  // java 无 CLI 级配置：仓库 URL 与快照路由由 sdk/java/pom.xml 的
+  // reposilite-publishing profile（distributionManagement）决定，认证靠
+  // ~/.m2/settings.xml 的 reposilite-repository-{releases,snapshots} server id。
 };
 
 // ── 解析 ────────────────────────────────────────────────────────────────────
@@ -127,7 +129,6 @@ function readReleaseConfig(root) {
     sdk: {
       rustRegistry: sdk.rust_registry === '' ? null : (sdk.rust_registry || DEFAULT_SDK.rustRegistry),
       npmRegistry: sdk.npm_registry === '' ? null : (sdk.npm_registry || DEFAULT_SDK.npmRegistry),
-      mavenRepositoryId: sdk.maven_repository_id === '' ? null : (sdk.maven_repository_id || DEFAULT_SDK.mavenRepositoryId),
     },
   };
 }

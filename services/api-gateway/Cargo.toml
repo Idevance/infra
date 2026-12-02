@@ -2,6 +2,9 @@
 name = "api_gateway"
 version.workspace = true
 edition = "2021"
+# 两个 bin（api_gateway / dump_openapi_api_gateway）中默认取主二进制，
+# 使 `cargo run -p api_gateway -- validate ...` 免写 --bin
+default-run = "api_gateway"
 
 [dev-dependencies]
 mockall = "0.13"

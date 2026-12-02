@@ -71,10 +71,11 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}"
       SERVICE_NAME: "api-gateway"
     volumes:
-      # 路由与限流配置单一事实源：直接挂 services 组下的同一份，避免两份漂移
-      - ../services/config/api-gateway/routes:/app/config/api-gateway/routes
-      - ../services/config/api-gateway/api-gateway.toml:/app/config/api-gateway.toml:ro
-      - ../services/config/api-gateway/rate-limits.toml:/app/config/api-gateway/rate-limits.toml:ro
+      # 路由与限流配置单一事实源：services/api-gateway/config/（dev 共享源），
+      # examples 两个部署单元持有各自的钉版拷贝，改动后三处需同步
+      - ../../services/api-gateway/config/routes:/app/config/api-gateway/routes
+      - ../../services/api-gateway/config/api-gateway.toml:/app/config/api-gateway.toml:ro
+      - ../../services/api-gateway/config/rate-limits.toml:/app/config/api-gateway/rate-limits.toml:ro
     depends_on:
       # JWKS 起动竞态：gateway 启动即拉取 JWKS，token-service 未就绪会缓存空公钥
       token-service:

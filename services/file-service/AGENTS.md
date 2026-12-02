@@ -21,8 +21,8 @@
 |------|--------|------|
 | DATABASE_URL | **必填** | 数据库连接；缺失或空白启动 fail-fast |
 | SERVER_HOST | 0.0.0.0 | 监听主机 |
-| SERVER_PORT | 8080 | 监听端口 |
-| SERVER_ADDR | 0.0.0.0:8080 | 完整监听地址 |
+| SERVER_PORT | 8082 | 监听端口（代码默认；compose 用 `SERVER_PORT` 覆盖，host 端口 8086 用于与 token-service 消歧） |
+| SERVER_ADDR | 0.0.0.0:8082 | 完整监听地址 |
 | RUST_LOG | info | 日志级别 |
 | SWAGGER_ENABLED | false | 是否挂 SwaggerUi |
 

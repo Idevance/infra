@@ -43,15 +43,21 @@
 | /__admin/reload | POST | 热加载路由配置 |
 | /api/v1/* | * | 业务路由代理（按 routes/*.router.toml 转发）|
 
+## 配置文件与权威源
+
+- `config/`（`api-gateway.toml` / `rate-limits.toml` / `routes/*.router.toml`）是网关运行配置的**权威源**，供 `infrastructure/lmms-dev/` 开发栈 bind-mount。
+- `examples/docker-deploy{,-full}/config/api-gateway/` 是两份**钉版拷贝**（部署单元自包含要求），改动权威源后三处需手工同步（无同步脚本）。
+- 路由校验：改任一份 routes 后跑 `cargo run -p api_gateway -- validate --routes <该 routes 目录>`。
+
 ## 业务服务注册（egress_map）
 
 `GatewayConfig.egress_map` 决定 `route.service` 名 → 后端 host:port 的映射。
 
 - 默认 closure（`src/config.rs:94`）全部 hardcode `port: 8080`。
-- 当业务服务端口**非 8080** 时，必须在 `infrastructure/config/api-gateway/api-gateway.toml` 用 `[egress_map]` 子表显式 override。
-- 现状：`file-service:8082`、`config-service:8081` 已在 override 列表中；其余五服务使用默认 8080。
+- 当业务服务端口**非 8080** 时，必须在部署单元的 `config/api-gateway/api-gateway.toml`（`examples/docker-deploy*/config/api-gateway/`）用 `[egress_map]` 子表显式 override。
+- 代码默认 closure（`src/config.rs::default_egress_map`）：iam / token / notification / audit / prue_backend 五服务 → 同名 host : 8080，另有 `pm-api:8090`（AI-PM 下游）；`file-service`（8082）不在默认表，靠部署单元 `[egress_map]` 覆盖；`config-service` 已于 2026-11-06 移除。
 - **Docker 部署必读**：`api-gateway` 服务的 volumes 必须 bind-mount 该 toml 到容器内 `/app/config/api-gateway.toml`（二进制从 `config/api-gateway` 加载），否则 override 不会生效，`router` 会打 ERROR `no egress configured for service 'xxx'`。
-- 新增非 8080 服务时：写 `.router.toml` + 在 `api-gateway.toml` 加 override 行 + 在 `docker-compose-services.yml` 的 `api-gateway.volumes` 加 toml bind-mount + 跑 `cargo run -p api-gateway -- validate`。
+- 新增非 8080 服务时：写 `.router.toml` + 在 `api-gateway.toml` 加 override 行 + 在 `docker-compose-services.yml` 的 `api-gateway.volumes` 加 toml bind-mount + 跑 `cargo run -p api_gateway -- validate`。
 
 ## 豁免
 

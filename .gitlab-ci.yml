@@ -19,7 +19,6 @@ variables:
   BASE_REGISTRY: zhcoder-docker-registry.com:8000/official
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   MAVEN_REPO_URL: http://192.168.2.12:18181/releases
-  NUGET_REPO_URL: http://nuget.kudi.repos/v3/index.json
 
   # ─── 部署目标服务器 ───
   # 部署走 SSH 到 192.168.2.127（kudi 用户）。SSH key 在 GitLab Variables 配置。
@@ -205,33 +204,6 @@ deploy_image_env_check:
     - node scripts/update-image-env.js --check
     - node --test scripts/update-image-env.test.js
 
-doc_links_check:
-  stage: test
-  tags: [docker]
-  image: $BASE_REGISTRY/node:20
-  script:
-    - node scripts/check-doc-links.js
-
-reconcile_todo_docs_check:
-  stage: test
-  tags: [docker]
-  image: $BASE_REGISTRY/node:20
-  # TODO.md ↔ docs-site/guides/* ↔ docs-site/decisions/* ↔ docs-site/runbooks/* 状态行漂移检测。
-  # R1（HARD）：TODO.md 父行末尾含"待..."但全部子项已 [x]。
-  # R2（HARD）：关联 guide / decision / runbook 顶部状态行已标记落地（v\d+ / 可执行 / 落地 /
-  #              approved / 已采纳 / closed），但 TODO.md 对应项仍 [ ]。
-  # 退出码：0=clean/advisory，1=至少一条 HARD drift；MR 阻断。
-  # 仅 Node 内置依赖（fs / path），无需 npm install；与 check-doc-links.js 同一执行环境。
-  script:
-    - node scripts/reconcile-todo-docs.js
-  rules:
-    - changes:
-        - TODO.md
-        - docs-site/**/*.{md,vue}
-        - scripts/reconcile-todo-docs.js
-      when: on_success
-    - when: never
-
 packages_test:
   stage: test
   tags: [docker]
@@ -250,20 +222,6 @@ packages_test:
       when: on_success
     - when: never
 
-java_sdk_drift_check:
-  stage: test
-  tags: [docker]
-  image: $BASE_REGISTRY/node:20
-  allow_failure: false
-  script:
-    - node scripts/check-java-sdk-drift.js
-  rules:
-    - changes:
-        - sdk/java/**/*
-        - services/*/openapi.yaml
-      when: on_success
-    - when: never
-
 e2e_api_test:
   stage: e2e
   tags: [docker]
@@ -279,82 +237,6 @@ e2e_api_test:
     # e2e 只在 main / 手动触发时跑 —— MR pipeline 上 staging 还没 deploy，必然 fail
     # tag pipeline 不部署 staging（deploy:staging 只在 main 跑），e2e 测的是 main 部署的旧
     # staging，与本次发布产物无关；tag 上放行为非阻断，避免旧 staging 状态卡住 publish/release。
-    - if: '$CI_COMMIT_BRANCH == "main"'
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
-      allow_failure: true
-    - when: manual
-      allow_failure: true
-
-e2e_migration_state_test:
-  stage: e2e
-  tags: [docker]
-  image: $BASE_REGISTRY/node:20
-  variables:
-    # 在 prod 模式下，业务后端端口（8081 / 8082 / ...）不再 publish 到 host；
-    # 通过 SSH 反向隧道把每个业务端口从 staging 拉到 runner 本地
-    # （端口 19xxx 仅 runner 容器内部使用，不冲突）。
-    TUNNEL_TOKEN_PORT: "19000"     # → token-service:8082
-    TUNNEL_IAM_PORT:   "19001"     # → iam-service:8081
-    TUNNEL_NTF_PORT:   "19003"     # → notification-service:8083
-    TUNNEL_AUDIT_PORT: "19004"     # → audit-service:8084
-    TUNNEL_FILE_PORT:  "19006"     # → file-service:8082
-    TUNNEL_PRUE_PORT:  "19007"     # → prue_backend:8087
-    SERVICE_HOST: "127.0.0.1"
-    TOKEN_SERVICE_URL: "http://127.0.0.1:${TUNNEL_TOKEN_PORT}"
-    IAM_DEV_BT: "${IAM_DEV_BT}"
-    NOTIFICATION_DEV_BT: "${NOTIFICATION_DEV_BT}"
-    TOKEN_DEV_BT: "${TOKEN_DEV_BT}"
-    AUDIT_DEV_BT: "${AUDIT_DEV_BT}"
-    CONFIG_DEV_BT: "${CONFIG_DEV_BT}"
-    FILE_DEV_BT: "${FILE_DEV_BT}"
-    PRUE_DEV_BT: "${PRUE_DEV_BT}"
-  before_script:
-    - 'which ssh && which nc || (apt-get update && apt-get install -y --no-install-recommends openssh-client netcat-openbsd)'
-    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
-    - if [ -n "$SSH_PRIVATE_KEY" ]; then printf "%s\n" "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key; fi
-    - ssh-keyscan -H -p "$STAGING_SSH_PORT" "$STAGING_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-    # 启动后台 tunnel：每个 service 一个本地端口，转发到远端容器名
-    - '[[ -n "$SSH_PRIVATE_KEY" ]] || { echo "SSH_PRIVATE_KEY required for e2e_migration_state_test"; exit 1; }'
-    - |
-      setsid ssh -N \
-        -i ~/.ssh/deploy_key \
-        -p "$STAGING_SSH_PORT" \
-        -o StrictHostKeyChecking=accept-new \
-        -o ExitOnForwardFailure=yes \
-        -L "127.0.0.1:${TUNNEL_TOKEN_PORT}:token-service:8082" \
-        -L "127.0.0.1:${TUNNEL_IAM_PORT}:iam-service:8081" \
-        -L "127.0.0.1:${TUNNEL_NTF_PORT}:notification-service:8083" \
-        -L "127.0.0.1:${TUNNEL_AUDIT_PORT}:audit-service:8084" \
-        -L "127.0.0.1:${TUNNEL_FILE_PORT}:file-service:8082" \
-        -L "127.0.0.1:${TUNNEL_PRUE_PORT}:prue_backend:8087" \
-        "$STAGING_DEPLOY_USER@$STAGING_HOST" \
-        >/tmp/tunnel.log 2>&1 &
-      echo "$!" > /tmp/tunnel.pid
-      # 等 tunnel 端口监听
-      for i in $(seq 1 15); do
-        sleep 1
-        nc -z 127.0.0.1 "$TUNNEL_TOKEN_PORT" 2>/dev/null && nc -z 127.0.0.1 "$TUNNEL_IAM_PORT" 2>/dev/null && break
-      done
-      nc -z 127.0.0.1 "$TUNNEL_TOKEN_PORT" || { echo "tunnel not listening"; cat /tmp/tunnel.log; exit 1; }
-    - npm install -g pnpm
-    - pnpm -C tests/e2e install
-  script:
-    - |
-      IAM_BOOTSTRAP_TOKEN="${IAM_DEV_BT}" \
-      NTF_BOOTSTRAP_TOKEN="${NOTIFICATION_DEV_BT}" \
-      TOKEN_BOOTSTRAP_TOKEN="${TOKEN_DEV_BT}" \
-      AUDIT_BOOTSTRAP_TOKEN="${AUDIT_DEV_BT}" \
-      CONFIG_BOOTSTRAP_TOKEN="${CONFIG_DEV_BT}" \
-      FILE_BOOTSTRAP_TOKEN="${FILE_DEV_BT}" \
-      PRUE_BOOTSTRAP_TOKEN="${PRUE_DEV_BT}" \
-      TID="${TENANT_ID:-1}" \
-      node scripts/e2e-migration-state.js
-  after_script:
-    - '[[ -s /tmp/tunnel.pid ]] && kill "$(cat /tmp/tunnel.pid)" 2>/dev/null || true'
-  rules:
-    # needs: [deploy] 在 MR 上 deploy 不跑会 fail；e2e_migration 同样要在有 staging 时才跑。
-    # main 分支为阻断（staging 由 main 的 deploy:staging 部署）；tag pipeline 不部署 staging，
-    # 隧道连的是 main 部署的旧 staging、与发布产物无关，tag 上放非阻断避免卡住 publish/release。
     - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
       allow_failure: true

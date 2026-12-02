@@ -212,7 +212,7 @@ public   = false                  # 默认要 JWT
 **校验**（任何改动都要跑，CI 也会跑）：
 
 ```bash
-cargo run -p api-gateway -- validate --routes infrastructure/config/api-gateway/routes
+cargo run -p api_gateway -- validate --routes services/api-gateway/config/routes
 ```
 
 完整路由规则（match 模式、rewrite 链、热重载）见 [`api-gateway-routing.md`](api-gateway-routing.md)。
