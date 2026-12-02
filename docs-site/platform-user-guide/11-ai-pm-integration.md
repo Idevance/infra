@@ -84,15 +84,38 @@ AI-PM 以下消息应由自身领域实现，除非 LMMS 后续提供明确消�
 
 可以在 AI-PM 自己的通知聚合层把 LMMS 公告和 AI-PM 消息统一呈现，但需要保留来源、权限、已读语义和各自的操作接口；不要把 LMMS 公告 read API 用来标记 AI-PM 任务已读。
 
-## 11.6 权限分层建议
+## 11.6 三层独立授权边界（严禁合并替代）
 
-至少分三层：
+AI-PM 与 LMMS 集成必须保持以下 **三层严格独立** 的授权边界，任何一层都不得替代另一层：
 
-1. **平台身份**：LMMS IAM 验证用户身份和全局权限。
-2. **AI-PM 资源权限**：AI-PM 后端校验项目成员关系、项目角色、任务/需求/文档访问规则。
-3. **服务调用权限**：AI-PM 后端持有受限 service-jwt，仅申请必要 audience。
+1. **L1 — LMMS 平台级授权**：由 LMMS IAM 负责用户身份、Tenant 隔离、平台/租户角色及 `contracts/permissions.yaml` 定义的 70 个平台权限码（含 `V013` 迁移完整播种的 13 个 `PM_*` 权限码）。
+2. **L2 — AI-PM 项目级授权**：由 AI-PM 后端自行维护并校验项目成员关系、项目角色、项目/需求/任务/文档/附件的细粒度资源访问权限。
+3. **L3 — AI-PM 业务审批**：需求正式确认、设计方案批准、发布放行及其他必须由人类显式作出的业务决策；**平台级权限（L1）与项目成员角色（L2）均不可跳过或替代 L3 人类业务审批**。
 
-前端只负责显示权限结果，后端每次操作都必须重新检查。Agent/自动化任务不得继承人类用户的无限权限；应由 AI-PM 定义 actor、审批门槛和操作范围。
+补充守则：
+- 前端仅用于展示权限态，AI-PM 后端每次请求都必须重新校验 L1 + L2（以及触发审批门禁时的 L3）。
+- Agent / 自动化任务严禁继承人类用户的无限权限，须由 AI-PM 明确界定 actor、审批门槛与最小操作范围。
+- **管理面与审计隔离配置**：
+  - `token-service` 内部管理面通过独立 fail-closed 白名单控制（`TOKEN_SERVICE_JWT_GRANT_ADMINS`、`TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS`、`TOKEN_SERVICE_KEY_ADMINS`、`TOKEN_SERVICE_OAUTH_CLIENT_ADMINS`，空即 403），普通业务服务（含 `ai-pm`）不应加入管理白名单。
+  - `audit-service` 已实施 `tenant_id` 隔离与 `AUD_LOG_READ` / `AUD_LOG_EXPORT` RBAC 校验，且全局保留策略写入仅限 `platform_admin`（`tenant_id == 1 && ct`）。
+
+### 11.6.1 6 个 Rust SDK 选型与 Token 边界
+
+| SDK Crate | 目标入口与典型用途 | 凭证 / Token 类型 | 注意事项 |
+| --- | --- | --- | --- |
+| `digua_http_client` | 共享 HTTP 传输、错误码分类、client_credentials 缓存 | 按调用方传入或 client_credentials | 默认 `token_endpoint` 为 `/tokens/access`；仅 GET 默认重试 |
+| `digua_iam_sdk` | 登录/刷新/登出、用户与角色权限查询（`/v1/iam/...`） | 用户访问 JWT（`aud=coder-micro-services`, `scope=access`） | 支持 `login_with_tenant`；`refresh()` 自动刷新内置动态 Bearer |
+| `digua_token_sdk` | OAuth 令牌交换、服务间 JWT 换取（`mint_service_jwt`）、API Key & Grant 管理 | `/tokens/service-jwt` 用 Bootstrap Token；`/api-keys` & `/admin/*` 用 `service-jwt (aud=token-service)` | 切勿将用户登录 JWT 传给内部 `service-jwt` 端点 |
+| `digua_file_sdk` | 附件上传/下载/删除/预签名（`/file/...`） | 内部 `service-jwt (aud=file-service)`（需先授 `ai-pm → file-service` grant） | `FileInfo.tenant_id` 为 `i64`；下载优先解析 RFC 5987 `filename*=`；不得向浏览器暴露 service-jwt |
+| `digua_notification_sdk` | 公告列表/详情/创建/发布/撤销/未读数/`mark_read`/`mark_all_read`（`/v1/notification/...`） | 用户访问 JWT（`aud=coder-micro-services`） | WS 实时推送按 `(tenant_id, user_id)` 隔离，断线由 REST 补齐 |
+| `digua_audit_sdk` | 操作日志/登录日志查询与保留策略管理（`/v1/audit/...`） | 用户访问 JWT + `AUD_LOG_READ` / `AUD_LOG_EXPORT`（保留策略写仅限 `platform_admin`） | 分页 `page` 从 `1` 起 |
+
+### 11.6.2 鉴权失败与错误码处理约定
+
+- **`401 Unauthorized`**：Access Token 过期、签名/受众不匹配、已被撤销或 `perm_epoch` 失效 → 尝试单飞 `refresh` 换新令牌；若 `refresh` 同样返回 `401`（或检测到重放），立即清空本地会话并引导重新登录。
+- **`403 Forbidden`**：身份有效但缺少对应权限码、跨租户越权或未在服务 allowlist 中 → **不要重试刷新**，直接向调用方/UI 反馈无权限。
+- **`404 Not Found`**：资源不存在或跨租户防枚举拒绝 → 统一按资源不可见处理，不泄露其他租户资源是否存在。
+- **错误体解析**：LMMS 统一返回 `digua_common_error` 结构 `{ "code": "<ERROR_CODE>", "message": "...", "request_id": "..." }`，后端日志必须保留 `code` 与 `request_id` 便于跨服务排障。
 
 ## 11.7 建议的集成顺序
 
