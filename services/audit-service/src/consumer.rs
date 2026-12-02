@@ -24,24 +24,11 @@
 
 use std::time::Duration;
 
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::{db_execute, DbPool};
+use digua_common_db::DbPool;
 use digua_common_event::{
     span_from_envelope_trace_id, Consumer, Envelope, HandlerError, RabbitMqConsumer,
 };
 use tracing::{info, warn, Instrument};
-
-/// MySQL 幂等写入（依赖 `uk_audit_events_event_id`）。
-const INSERT_EVENT_SQL_MYSQL: &str = "INSERT INTO audit_events \
-     (event_id, event_type, occurred_at, trace_id, producer, payload_json) \
-     VALUES (?, ?, ?, ?, ?, ?) \
-     ON DUPLICATE KEY UPDATE received_at = CURRENT_TIMESTAMP(3)";
-
-/// PostgreSQL 幂等写入（`ON CONFLICT (event_id)` + json 列显式 cast）。
-const INSERT_EVENT_SQL_POSTGRES: &str = "INSERT INTO audit_events \
-     (event_id, event_type, occurred_at, trace_id, producer, payload_json) \
-     VALUES (?, ?, ?, ?, ?, ?::json) \
-     ON CONFLICT (event_id) DO UPDATE SET received_at = CURRENT_TIMESTAMP(3)";
 
 /// Start the audit consumer for the iam.* subspace (`audit.iam-events` queue).
 ///
@@ -125,31 +112,24 @@ async fn try_subscribe(
 /// `pub` 的原因：audit-service 没有 HTTP 写入入口（事件全部来自 MQ），集成测试
 /// 要验证 PG 上的 `ON CONFLICT` 与 `json` 列往返只能直接调这里——手抄一份
 /// INSERT SQL 的测试在生产 SQL 改动时不会红，等于自证。
+/// WP-1C-S5：SQL 已迁至 `store::SqlAuditEventStore`（逐字），本函数仅保留
+/// 错误映射与日志（`HandlerError::Transient`）。
 pub async fn persist(pool: &DbPool, env: &Envelope<serde_json::Value>) -> Result<(), HandlerError> {
-    let sql = match pool.dialect() {
-        DialectKind::Postgres => INSERT_EVENT_SQL_POSTGRES,
-        _ => INSERT_EVENT_SQL_MYSQL,
-    };
+    use crate::store::{AuditEventStore, SqlAuditEventStore};
 
-    // env.payload is already a serde_json::Value — bind it directly
-    // （PG 分支的 `?::json` 由置位符改写器转成 `$6::json`）。
-    db_execute!(
-        pool,
-        sql,
-        env.event_id.to_string(),
-        &env.event_type,
-        env.occurred_at,
-        &env.trace_id,
-        &env.producer,
-        &env.payload
-    )
-    .map_err(|e| {
-        warn!(error = %e, event_id = %env.event_id, "audit consumer persist failed");
-        // 简化：所有 sqlx 错默认 Transient（DB 抖动多见），业务层 unique-violation
-        // 留给 ON DUPLICATE KEY / ON CONFLICT UPDATE 吸收；未来可按
-        // sqlx::Error::is_unique_violation() 拆 Permanent
-        HandlerError::Transient(e.to_string())
-    })?;
+    SqlAuditEventStore::new(pool.clone())
+        .persist(env)
+        .await
+        .map_err(|e| match e {
+            crate::store::AuditStoreError::Database(sqlx_err) => {
+                warn!(error = %sqlx_err, event_id = %env.event_id, "audit consumer persist failed");
+                HandlerError::Transient(sqlx_err.to_string())
+            }
+            other @ crate::store::AuditStoreError::Backend(_) => {
+                warn!(event_id = %env.event_id, "audit consumer persist failed");
+                HandlerError::Transient(other.to_string())
+            }
+        })?;
     info!(event_id = %env.event_id, event_type = %env.event_type, "audit event persisted");
     Ok(())
 }

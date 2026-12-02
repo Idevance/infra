@@ -2,6 +2,7 @@ use crate::error::{AppError, AppResult};
 use crate::models::{
     LoginLog, OperationLog, PagedLoginLogs, PagedOperationLogs, QueryLoginLogs, QueryOperationLogs,
 };
+use crate::store::OperationLogStore;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use digua_common_db::{db_fetch_all, db_fetch_optional, db_qb_fetch_all, db_qb_fetch_one, DbPool};
 
@@ -28,23 +29,15 @@ impl AuditService {
     }
 
     /// 某个用户最近的 N 条操作日志（按时间倒序）。
+    /// WP-1C-S5：SQL 迁至 `store::SqlOperationLogStore`（逐字），本方法保留签名。
     pub async fn get_user_operation_logs(
         &self,
         user_id: &str,
         limit: i64,
     ) -> AppResult<Vec<OperationLog>> {
-        let logs: Vec<OperationLog> = db_fetch_all!(
-            &self.pool,
-            OperationLog,
-            "SELECT * FROM audit_operation_logs \
-             WHERE user_id = ? \
-             ORDER BY created_at DESC \
-             LIMIT ?",
-            user_id,
-            limit
-        )?;
-
-        Ok(logs)
+        Ok(crate::store::SqlOperationLogStore::new(self.pool.clone())
+            .get_user_logs(user_id, limit)
+            .await?)
     }
 
     /// 某个用户最近的 N 条登录日志（按时间倒序）。
@@ -65,14 +58,9 @@ impl AuditService {
 
     /// 按主键取单条操作日志。
     pub async fn get_operation_log(&self, id: i64) -> AppResult<Option<OperationLog>> {
-        let log: Option<OperationLog> = db_fetch_optional!(
-            &self.pool,
-            OperationLog,
-            "SELECT * FROM audit_operation_logs WHERE id = ?",
-            id
-        )?;
-
-        Ok(log)
+        Ok(crate::store::SqlOperationLogStore::new(self.pool.clone())
+            .get_by_id(id)
+            .await?)
     }
 
     /// 按主键取单条登录日志。
@@ -117,27 +105,17 @@ impl AuditService {
             .count_operation_logs(user_id_ref, action_ref, resource_ref)
             .await?;
 
-        let logs: Vec<OperationLog> = db_qb_fetch_all!(&self.pool, OperationLog, |qb| {
-            qb.push("SELECT * FROM audit_operation_logs WHERE 1 = 1");
-            if let Some(v) = user_id_ref {
-                qb.push(" AND user_id = ").push_bind(v);
-            }
-            if let Some(v) = action_ref {
-                qb.push(" AND action = ").push_bind(v);
-            }
-            if let Some(v) = resource_ref {
-                qb.push(" AND resource = ").push_bind(v);
-            }
-            if let Some(v) = start_time {
-                qb.push(" AND created_at >= ").push_bind(v);
-            }
-            if let Some(v) = end_time {
-                qb.push(" AND created_at <= ").push_bind(v);
-            }
-            qb.push(" ORDER BY created_at DESC LIMIT ")
-                .push_bind(size as i64);
-            qb.push(" OFFSET ").push_bind(offset);
-        })?;
+        let logs = crate::store::SqlOperationLogStore::new(self.pool.clone())
+            .query(
+                user_id_ref,
+                action_ref,
+                resource_ref,
+                start_time,
+                end_time,
+                size as i64,
+                offset,
+            )
+            .await?;
 
         Ok(PagedOperationLogs {
             items: logs,
@@ -196,19 +174,9 @@ impl AuditService {
         action: Option<&str>,
         resource: Option<&str>,
     ) -> AppResult<i64> {
-        let count: (i64,) = db_qb_fetch_one!(&self.pool, (i64,), |qb| {
-            qb.push("SELECT COUNT(*) FROM audit_operation_logs WHERE 1 = 1");
-            if let Some(v) = user_id {
-                qb.push(" AND user_id = ").push_bind(v);
-            }
-            if let Some(v) = action {
-                qb.push(" AND action = ").push_bind(v);
-            }
-            if let Some(v) = resource {
-                qb.push(" AND resource = ").push_bind(v);
-            }
-        })?;
-        Ok(count.0)
+        Ok(crate::store::SqlOperationLogStore::new(self.pool.clone())
+            .count(user_id, action, resource)
+            .await?)
     }
 
     /// 登录日志计数（`total` 字段用）。

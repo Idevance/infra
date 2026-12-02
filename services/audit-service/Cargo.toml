@@ -11,8 +11,13 @@ default = ["mysql"]
 mysql = ["sqlx/mysql", "digua_common_db/mysql", "digua_common/mysql"]
 postgres = ["sqlx/postgres", "digua_common_db/postgres", "digua_common/postgres"]
 sqlite = ["sqlx/sqlite", "digua_common_db/sqlite", "digua_common/sqlite"]
+# Explicit test-only feature exposing InMemory audit stores（store 模板）。
+test-kit = []
 
 [dependencies]
+async-trait.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
 digua_common_consul = { path = "../../libs/common-consul" }
 anyhow = "1"
 axum.workspace = true
@@ -52,5 +57,13 @@ path = "src/bin/dump-openapi.rs"
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 testcontainers = "0.20"
-testcontainers-modules = { version = "0.8", features = ["rabbitmq", "redis"] }
+testcontainers-modules = { version = "0.8", features = ["rabbitmq", "redis", "mysql"] }
 uuid = { workspace = true, features = ["v4"] }
+
+[[test]]
+name = "audit_store_inmemory_test"
+path = "tests/audit_store_inmemory_test.rs"
+
+[[test]]
+name = "audit_store_contract_test"
+path = "tests/audit_store_contract_test.rs"
