@@ -88,5 +88,15 @@ name = "token_store_contract_test"
 path = "tests/token_store_contract_test.rs"
 required-features = ["test-kit"]
 
+[[test]]
+name = "oauth_client_store_inmemory_test"
+path = "tests/oauth_client_store_inmemory_test.rs"
+required-features = ["test-kit"]
+
+[[test]]
+name = "oauth_client_store_contract_test"
+path = "tests/oauth_client_store_contract_test.rs"
+required-features = ["test-kit"]
+
 
 
