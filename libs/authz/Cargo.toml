@@ -1,14 +1,14 @@
 [package]
 name = "digua_authz"
-version = "1.8.4"
+version = "1.8.5"
 license = "Apache-2.0"
 description = "RBAC authorization primitives and axum middleware for KudiCoder services"
 edition = "2021"
 
 [dependencies]
 axum.workspace = true
-digua_jwt_ctx = { path = "../jwt-ctx", version = "1.8.4" }
-digua_common_jwt = { path = "../common-jwt", version = "1.8.4" }
+digua_jwt_ctx = { path = "../jwt-ctx", version = "1.8.5" }
+digua_common_jwt = { path = "../common-jwt", version = "1.8.5" }
 tower = "0.5"
 thiserror.workspace = true
 futures = "0.3"
@@ -18,4 +18,4 @@ serde_json.workspace = true
 [dev-dependencies]
 tokio.workspace = true
 tower = { version = "0.5", features = ["util"] }
-digua_common_jwt = { path = "../common-jwt", version = "1.8.4" }
+digua_common_jwt = { path = "../common-jwt", version = "1.8.5" }

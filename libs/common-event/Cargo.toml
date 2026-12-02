@@ -1,6 +1,6 @@
 [package]
 name = "digua_common_event"
-version = "1.8.4"
+version = "1.8.5"
 license = "Apache-2.0"
 description = "Transactional outbox and event envelope types for KudiCoder services"
 edition = "2021"
@@ -30,8 +30,8 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 redis = { workspace = true }
 opentelemetry = "0.24"
 tracing-opentelemetry = "0.25"
-digua_common_telemetry = { path = "../common-telemetry", default-features = false, version = "1.8.4" }
-digua_common_db = { path = "../common-db", version = "1.8.4" }
+digua_common_telemetry = { path = "../common-telemetry", default-features = false, version = "1.8.5" }
+digua_common_db = { path = "../common-db", version = "1.8.5" }
 
 [dev-dependencies]
 testcontainers = "0.20"
