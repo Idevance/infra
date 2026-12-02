@@ -50,17 +50,22 @@ The 0.2-second discrepancy between rounded stage totals and script total is roun
 | prue_backend | 6.7 |
 | token_service | 13.6 |
 
+## Test result counts
+
+The job log contains 95 Rust test-harness result summaries: **640 passed, 0 failed, 2 ignored**, with 0 measured and 0 filtered out. This is the observed count from this run; future comparisons must retain the same selected target set and should compare these counts.
+
 ## Interpretation and limitations
 
 - Stage B is approximately 77.8% of reported wall-clock time (sum of rounded package timings divided by script total).
 - The slowest Stage B packages are `audit_service` (21.3s), `iam_service` (16.2s), `token_service` (13.6s), `notification_service` (13.3s), and `api_gateway` (12.5s).
-- The test output itself shows many individual test binaries completing in fractions of a second; package elapsed time includes Cargo invocation/build work as well as test execution. Do not interpret package elapsed as pure test runtime.
+- Summing the `finished in ...s` values reported by test harnesses gives approximately 5.21s across Stage B (64 harness result lines), compared with 126.7s of Stage B package wall time. This is not a perfect decomposition (harness durations are not process-level profiling), but it strongly indicates that Cargo orchestration/build/link work, rather than test bodies, dominates Stage B. Stage A harness durations sum to 9.6s across 31 result lines, but those tests may run concurrently, so this sum must not be compared directly with Stage A wall time.
+- Package elapsed time includes Cargo invocation/build work as well as test execution. Do not interpret package elapsed as pure test runtime.
 - This is one CI sample, not yet a stable warm-cache baseline. Repeat on the same runner class/cache state before accepting a scheduling optimization.
 - No peak-RSS measurement was captured. Do not increase package concurrency until memory headroom is measured.
 
 ## Next experiment
 
 1. Capture a second comparable run to establish variance/cache state.
-2. Inspect Cargo verbose/freshness output and test-binary runtime by package to separate compile/link overhead from actual test work.
+2. Investigate why Cargo build/link work is repeated or expensive across the 25 Stage B invocations. Inspect Cargo fingerprint/freshness output and dependency feature graphs before changing invocation shape.
 3. Only then evaluate bounded Stage B concurrency (start at 2) on the same runner class, with peak memory and identical test-target verification.
 4. Keep Stage A unchanged in the first experiment so the comparison isolates Stage B scheduling.
