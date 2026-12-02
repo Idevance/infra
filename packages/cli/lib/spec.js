@@ -21,7 +21,7 @@ function flagSpec(spec, name) {
   const flags = spec.flags ?? {};
   const declared = flags[name];
   if (!declared) return null;
-  if (declared === 'flag' || declared === 'value') return { type: declared };
+  if (declared === 'flag' || declared === 'value' || declared === 'multi') return { type: declared };
   return { type: declared.type ?? 'flag', desc: declared.desc };
 }
 
@@ -57,6 +57,14 @@ function parseSpec(spec, argv) {
           throw new UsageError('MISSING_FLAG_VALUE', `${token} requires a value`, { flag: token });
         }
         flags[token] = value;
+        i++;
+      } else if (declared.type === 'multi') {
+        const value = argv[i + 1];
+        if (value === undefined || value.startsWith('--')) {
+          throw new UsageError('MISSING_FLAG_VALUE', `${token} requires a value`, { flag: token });
+        }
+        if (!Array.isArray(flags[token])) flags[token] = [];
+        flags[token].push(value);
         i++;
       } else {
         flags[token] = true;

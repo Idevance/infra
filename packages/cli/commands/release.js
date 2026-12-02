@@ -149,11 +149,11 @@ const commands = {
     summary: 'build (and push) service images from services/* crate versions; pin .image.env after push',
     spec: {
       summary: 'build (and push) service images from services/* crate versions; pin .image.env after push',
-      usage: 'coder release images [--push] [--dry-run] [--registry <host>] [--repo <name>] [--no-pin]',
+      usage: 'coder release images [--push] [--dry-run] [--registry <host>] [--repo <name>] [--no-pin] [--build-arg <K=V>]...',
       examples: [
         'coder release images --dry-run',
         'coder release images --push',
-        'coder release images --push --registry docker.io --repo <namespace> --no-pin',
+        'coder release images --push --registry docker.io --repo <namespace> --no-pin --build-arg BASE_REGISTRY=docker.io/library',
       ],
       flags: {
         '--push': { type: 'flag', desc: 'push images to the registry' },
@@ -161,6 +161,7 @@ const commands = {
         '--registry': { type: 'value', desc: 'override registry host/prefix' },
         '--repo': { type: 'value', desc: 'override registry namespace/repository prefix' },
         '--no-pin': { type: 'flag', desc: 'push 后不写 .image.env（公网发布专用：内网钉版保持不动）' },
+        '--build-arg': { type: 'multi', desc: 'pass --build-arg K=V to docker buildx (repeatable)' },
       },
     },
     run: async (args, ctx) => {
@@ -171,6 +172,7 @@ const commands = {
         '--registry': 'value',
         '--repo': 'value',
         '--no-pin': 'flag',
+        '--build-arg': 'multi',
       });
 
       const cfg = readReleaseConfig(ctx.root);
@@ -189,7 +191,7 @@ const commands = {
         platforms: null,
         registry: cfg.registry,
         repo: cfg.repo,
-        buildArgs: [],
+        buildArgs: flags['--build-arg'] || [],
         latest: false,
         unknown: [],
       };

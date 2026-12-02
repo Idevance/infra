@@ -14,7 +14,6 @@ public     = true
 upstream   = "/v1/tokens/revoke"
 downstream = "/tokens/revoke"
 service    = "token-service"
-public     = true
 
 # WP-LMMS-HARDEN-01-R1：resource token 签发不再公开——网关要求有效 JWT，
 # token-service 侧进一步要求 service-jwt（aud=token-service）。

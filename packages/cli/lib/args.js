@@ -15,6 +15,11 @@ function parseFlags(args, specs) {
       const value = args[++i];
       if (value == null) throw new UsageError(`${token} requires a value`);
       flags[token] = value;
+    } else if (spec === 'multi') {
+      const value = args[++i];
+      if (value == null) throw new UsageError(`${token} requires a value`);
+      if (!Array.isArray(flags[token])) flags[token] = [];
+      flags[token].push(value);
     } else if (spec === 'flag') {
       flags[token] = true;
     } else {

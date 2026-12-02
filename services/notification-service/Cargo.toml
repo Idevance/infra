@@ -58,7 +58,7 @@ tracing-opentelemetry = "0.25"
 rand.workspace = true
 
 [dev-dependencies]
-digua_jwt_ctx = { path = "../../libs/jwt-ctx", version = "1.8.4" }
+digua_jwt_ctx = { path = "../../libs/jwt-ctx", version = "1.8.6" }
 # handler 级测试用 `ServiceExt::oneshot` 驱动真实 Router（与 jwt-ctx / authz 的测试同款）。
 tower = { workspace = true, features = ["util"] }
 testcontainers = "0.20"
