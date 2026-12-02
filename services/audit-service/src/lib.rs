@@ -8,6 +8,7 @@ pub mod redis_cli;
 pub mod risk;
 pub mod routes;
 pub mod services;
+pub mod store;
 
 pub use config::AppConfig;
 pub use error::{AppError, AppResult};

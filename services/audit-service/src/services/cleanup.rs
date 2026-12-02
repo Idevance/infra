@@ -1,6 +1,7 @@
 use crate::error::AppResult;
 use crate::models::{RetentionPolicy, RetentionStats};
-use digua_common_db::{db_execute, db_fetch_scalar, DbPool};
+use crate::store::OperationLogStore;
+use digua_common_db::{db_execute, DbPool};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tokio::time::{interval, Duration};
@@ -33,35 +34,10 @@ impl CleanupService {
         let cold_cutoff = policy.cold_cutoff();
         drop(policy);
 
-        let hot: i64 = db_fetch_scalar!(
-            &self.pool,
-            i64,
-            "SELECT COUNT(*) FROM audit_operation_logs WHERE created_at >= ?",
-            hot_cutoff
-        )?;
-
-        let warm: i64 = db_fetch_scalar!(
-            &self.pool,
-            i64,
-            "SELECT COUNT(*) FROM audit_operation_logs WHERE created_at < ? AND created_at >= ?",
-            hot_cutoff,
-            warm_cutoff
-        )?;
-
-        let cold: i64 = db_fetch_scalar!(
-            &self.pool,
-            i64,
-            "SELECT COUNT(*) FROM audit_operation_logs WHERE created_at < ? AND created_at >= ?",
-            warm_cutoff,
-            cold_cutoff
-        )?;
-
-        let expired: i64 = db_fetch_scalar!(
-            &self.pool,
-            i64,
-            "SELECT COUNT(*) FROM audit_operation_logs WHERE created_at < ?",
-            cold_cutoff
-        )?;
+        let counts = crate::store::SqlOperationLogStore::new(self.pool.clone())
+            .retention_counts(hot_cutoff, warm_cutoff, cold_cutoff)
+            .await?;
+        let (hot, warm, cold, expired) = (counts.hot, counts.warm, counts.cold, counts.expired);
 
         Ok(RetentionStats {
             hot_count: hot,
