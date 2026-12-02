@@ -19,21 +19,31 @@ pub async fn run(
     prefix: String,
     ttl_sec: u64,
     event_bus_url: String,
+    perm_epoch_cache: crate::perm_epoch_cache::PermEpochCache,
 ) -> Result<(), ConsumeError> {
     let backoff = Duration::from_secs(5);
     loop {
-        match try_subscribe(conn.clone(), prefix.clone(), ttl_sec, &event_bus_url).await {
+        match try_subscribe(
+            conn.clone(),
+            prefix.clone(),
+            ttl_sec,
+            &event_bus_url,
+            perm_epoch_cache.clone(),
+        )
+        .await
+        {
             Ok(consumer) => {
-                // Hold the consumer (and thus its ephemeral queue + connection)
-                // alive, polling connection health. Re-subscribe ONLY on an
-                // actual disconnect — never on a timer — otherwise each cycle
-                // would orphan a fresh server-named exclusive queue.
+                // Force a fresh Redis read after any reconnect so missed events during
+                // disconnect are never masked by stale local negative cache entries.
+                perm_epoch_cache.clear();
                 while consumer.connection().status().connected() {
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
+                perm_epoch_cache.clear();
                 warn!("perm_epoch consumer connection lost, resubscribing");
             }
             Err(e) => {
+                perm_epoch_cache.clear();
                 warn!(error = %e, "perm_epoch consumer subscribe failed, retry in 5s");
                 tokio::time::sleep(backoff).await;
             }
@@ -46,6 +56,7 @@ async fn try_subscribe(
     prefix: String,
     ttl_sec: u64,
     url: &str,
+    perm_epoch_cache: crate::perm_epoch_cache::PermEpochCache,
 ) -> Result<RabbitMqConsumer, ConsumeError> {
     let consumer = RabbitMqConsumer::new(url).await?;
     consumer
@@ -54,6 +65,7 @@ async fn try_subscribe(
             move |env: Envelope<IamPermissionChanged>| {
                 let mut conn = conn.clone();
                 let prefix = prefix.clone();
+                let cache = perm_epoch_cache.clone();
                 let span = span_from_envelope_trace_id(&env, "gateway.perm-epoch");
                 async move {
                     let users: Vec<String> =
@@ -66,6 +78,7 @@ async fn try_subscribe(
                                 warn!(error = %e, uid, "perm_epoch backfill failed (will be retried)");
                                 HandlerError::Transient(format!("perm_epoch setex: {e}"))
                             })?;
+                        cache.update_if_greater(&uid, ts);
                     }
                     Ok::<(), HandlerError>(())
                 }

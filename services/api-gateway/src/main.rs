@@ -264,8 +264,11 @@ async fn serve(routes_dir: PathBuf, admin_port: u16) {
         let prefix = cfg.redis.prefix.clone();
         let ttl = cfg.perm_epoch_ttl_sec;
         let url = cfg.event_bus_url.clone();
+        let perm_cache = state.perm_epoch_cache.clone();
         tokio::spawn(async move {
-            if let Err(e) = api_gateway::perm_consumer::run(conn, prefix, ttl, url).await {
+            if let Err(e) =
+                api_gateway::perm_consumer::run(conn, prefix, ttl, url, perm_cache).await
+            {
                 tracing::warn!("perm_epoch consumer exited: {e}");
             }
         });

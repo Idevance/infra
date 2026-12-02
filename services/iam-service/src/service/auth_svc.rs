@@ -359,22 +359,61 @@ impl AuthService {
         Ok(())
     }
 
-    pub async fn revoke_session(&self, session_id: &str) -> Result<(), IamError> {
-        db_execute!(
+    pub async fn revoke_session(
+        &self,
+        session_id: &str,
+        caller_user_id: &str,
+        caller_tenant_id: i64,
+    ) -> Result<(), IamError> {
+        // Look up session owner + tenant to enforce strict ownership and tenant binding.
+        let owner: Option<(String, i64)> = db_fetch_optional!(
             &self.state.db,
-            "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW() WHERE id = ?",
+            (String, i64),
+            "SELECT rt.user_id, u.tenant_id \
+             FROM iam_refresh_tokens rt \
+             INNER JOIN iam_users u ON rt.user_id = u.id \
+             WHERE rt.id = ?",
             session_id
         )?;
+
+        let Some((owner_user_id, owner_tenant_id)) = owner else {
+            return Err(IamError::InvalidToken);
+        };
+
+        if owner_user_id != caller_user_id || owner_tenant_id != caller_tenant_id {
+            return Err(IamError::PermissionDenied);
+        }
+
+        let affected = db_execute!(
+            &self.state.db,
+            "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW() \
+             WHERE id = ? AND user_id = ?",
+            session_id,
+            caller_user_id
+        )?;
+
+        if affected == 0 {
+            return Err(IamError::InvalidToken);
+        }
 
         Ok(())
     }
 
-    pub async fn get_user_sessions(&self, user_id: &str) -> Result<Vec<RefreshToken>, IamError> {
+    pub async fn get_user_sessions(
+        &self,
+        user_id: &str,
+        tenant_id: i64,
+    ) -> Result<Vec<RefreshToken>, IamError> {
         let tokens: Vec<RefreshToken> = db_fetch_all!(
             &self.state.db,
             RefreshToken,
-            "SELECT id, user_id, token_hash, expires_at, client_ip, user_agent, revoked, revoked_at, created_at, updated_at FROM iam_refresh_tokens WHERE user_id = ? AND revoked = FALSE ORDER BY created_at DESC",
-            user_id
+            "SELECT rt.id, rt.user_id, rt.token_hash, rt.expires_at, rt.client_ip, rt.user_agent, rt.revoked, rt.revoked_at, rt.created_at, rt.updated_at \
+             FROM iam_refresh_tokens rt \
+             INNER JOIN iam_users u ON rt.user_id = u.id \
+             WHERE rt.user_id = ? AND u.tenant_id = ? AND rt.revoked = FALSE \
+             ORDER BY rt.created_at DESC",
+            user_id,
+            tenant_id
         )?;
 
         Ok(tokens)
