@@ -18,6 +18,7 @@
 //
 // 白名单治理：
 //   node scripts/test-logic.js --check   —— 只校验清单（文件存在性 + 未分类文件警告），不跑测试。
+//   node scripts/test-logic.js --compile-only —— 预编译逻辑测试目标，不执行测试；供跨 job Cargo 缓存实验使用。
 
 'use strict';
 
