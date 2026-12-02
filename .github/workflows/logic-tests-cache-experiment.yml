@@ -16,6 +16,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: logic-test-precompile-v1
+          add-job-id-key: false
       - name: Compile all logic-test targets without executing tests
         run: |
           node scripts/test-logic.js --compile-only
