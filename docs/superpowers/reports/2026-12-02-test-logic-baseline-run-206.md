@@ -69,3 +69,19 @@ The job log contains 95 Rust test-harness result summaries: **640 passed, 0 fail
 2. Investigate why Cargo build/link work is repeated or expensive across the 25 Stage B invocations. Inspect Cargo fingerprint/freshness output and dependency feature graphs before changing invocation shape.
 3. Only then evaluate bounded Stage B concurrency (start at 2) on the same runner class, with peak memory and identical test-target verification.
 4. Keep Stage A unchanged in the first experiment so the comparison isolates Stage B scheduling.
+
+
+## Follow-up CI Run #211 (not a comparable baseline)
+
+- Workflow: [Logic Tests (no infra) #211](https://github.com/luqizheng/lmms/actions/runs/46879301431)
+- PR head: `9c0928f028ca6b28cecf1b8ea260aeeab457677d`
+- Tested merge commit: `d7631415f27f1418a1692b28251ab68560a83f6a` (base commit `544bac5ebcf52039657641826cf773e6886c66c2`)
+- Result: passed
+- Script-reported total: **228.2s** (Stage A 51.0s; Stage B package timings sum to 177.2s)
+- Rust cache: restored a 2.3 GB prefix cache, but **full cache-key match was false**. The log shows extensive recompilation. This run is not a valid warm-cache repeat of #206.
+- Test result counts: 97 harness summaries; **646 passed, 0 failed, 2 ignored**, 0 measured, 0 filtered. This differs from #206 (640 passed), so the two runs do not execute identical test sets. The merge base changed between runs; use a fixed base/head commit and verify target counts for future comparisons.
+
+### Consequence
+
+Do not use 228.2s as evidence that the harness instrumentation or baseline change regressed performance. It is confounded by a partial cache restore, a different merge base, and a changed test count. Before measuring optimization, pin the comparison to the same source tree and cache key (or run both variants sequentially in the same job after a controlled clean/warm cycle).
+
