@@ -14,30 +14,40 @@
 
 ## 1. 前置条件
 
-### 1.1 启动基础设施（强制 infrastructure 目录）
+### 1.1 启动基础设施（两个 compose 单元，顺序启动）
 
-所有 e2e 必须基于 `infrastructure/` 目录运行，容器名以 `infrastructure-` 前缀。**禁止**用旧的 `docker-example/` 路径。
+e2e 依赖两个自包含部署单元（详见 `docs/deploy-topologies.md`）。先 infra 后业务：
 
-```powershell
-cd D:\projects\coder-micro-services\infrastructure
-docker compose up -d
+```bash
+# 1) infra 基座：consul 8500 / mysql 3306 / redis 6379 / rabbitmq 5672
+#    --dev 叠加片把这些端口发布到宿主；e2e 的 globalSetup 从宿主机
+#    直连 localhost:3306 重置库，缺这步会 ECONNREFUSED。
+cd infrastructure/infra-mysql
+cp .env.example .env        # 首次；默认 rootpass / superpowers，与 e2e 默认值吻合
+./start.sh --dev            # Windows 用 .\start.ps1 --dev
 
-# 网络抖动时跳过拉镜像
-docker compose up -d --pull never
+# 2) 业务服务组（同一 external network `superpowers`）
+cd ../lmms-dev
+cp .env.example .env        # 首次
+./start.sh                  # Windows 用 .\start.ps1
 ```
 
-服务端口：
+宿主可见端口：
 
-| 服务 | 外部端口 | 内部端口 |
+| 服务 | 宿主端口 | 说明 |
 |---|---|---|
-| api-gateway | 3000 | 3000 |
-| token-service | 6001 | 8080 |
-| iam-service | 6002 | 8080 |
-| notification-service | 6003 | 8080 |
-| audit/prue_backend | 6004 | 8080 |
-| consul | 8500 | — |
-| mysql | 3306 | — |
-| redis | 6379 | — |
+| api-gateway | 3000 | e2e 主入口（`E2E_BASE_URL`） |
+| mysql | 3306 | globalSetup 直连重置库 |
+| token-service | 8082 | |
+| notification-service | 8083 | |
+| audit-service | 8084 | |
+| iam-service | 9081 | |
+| prue_backend | 8087 | |
+| file-service | 8086 | |
+| consul | 8500 | |
+| redis | 6379 | |
+
+> e2e 只打 api-gateway 与 mysql，其余端口仅供排障直连。
 
 ### 1.2 安装依赖
 
@@ -62,7 +72,7 @@ pnpm -C tests/e2e install
 | `E2E_DB_NAME` | `superpowers` | 数据库名 |
 | `E2E_SEED_USERNAMES` | `e2eadmin` | `resetBusiness()` 保留的基础用户名（逗号分隔） |
 
-> 集中读取见 [config.ts](file:///d:/projects/coder-micro-services/tests/e2e/shared/config.ts)。
+> 集中读取见 [shared/config.ts](shared/config.ts)。
 
 ---
 
@@ -120,7 +130,7 @@ tests/e2e/
 | `resetBusiness()` | 每套件前（`beforeAll`） | 清 `BUSINESS_TABLES` → 删除非 `seedUsernames` 的用户，保留 admin |
 
 - admin 账号始终由 API `POST /v1/iam/auth/register` 创建（首个用户即 admin），保证密码哈希与服务一致，不直接 INSERT。
-- 业务表清单见 [reset.ts](file:///d:/projects/coder-micro-services/tests/e2e/shared/db/reset.ts#L9-L22)。
+- 业务表清单见 [shared/db/reset.ts](shared/db/reset.ts)。
 
 ---
 
@@ -128,7 +138,7 @@ tests/e2e/
 
 ### 6.1 API 用例（YAML）
 
-文件 `api/cases/*.yaml`，顶层 `group` + `cases` 数组，字段见 [cases.ts `ApiCase`](file:///d:/projects/coder-micro-services/tests/e2e/shared/data/cases.ts#L5-L15)：
+文件 `api/cases/*.yaml`，顶层 `group` + `cases` 数组，字段定义见 [shared/data/cases.ts](shared/data/cases.ts) 的 `ApiCase`：
 
 ```yaml
 group: iam-users
@@ -165,7 +175,7 @@ cases:
 
 ### 6.4 样例
 
-- [api/cases/iam-users.yaml](file:///d:/projects/coder-micro-services/tests/e2e/api/cases/iam-users.yaml)：创建→查详情→删除。
+- [api/cases/iam-users.yaml](api/cases/iam-users.yaml)：创建→查详情→删除。
 
 修改后直接重跑 `test:api`，无需改执行器代码。
 
@@ -186,8 +196,8 @@ cases:
 
 - 改 `tests/e2e/**` 即可修测试。
 - **禁止**改 `services/<svc>/src/`、`libs/`、`sdk/` 业务源码。
-- 改 `infrastructure/config/api-gateway/routes/` 后必须校验：
+- 改部署单元路由配置（`examples/docker-deploy{,-full}/config/api-gateway/routes/`）后必须校验：
 
-```powershell
-cargo run -p api-gateway -- validate --routes infrastructure\config\api-gateway\routes
+```bash
+cargo run -p api-gateway -- validate --routes examples/docker-deploy-full/config/api-gateway/routes
 ```
