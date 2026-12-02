@@ -26,7 +26,7 @@
 | 文件 | 变更 | 归因 |
 | --- | --- | --- |
 | `.github/workflows/core-crates.yml` | 新增（17 行） | 本功能 CI 门禁（原 PR 内容） |
-| `docs/architecture/MT-03-ERROR-RESPONSE-HARDENING-REPORT.md` | 新增（27 行） | 本功能架构记录（原 PR 内容） |
+| `docs/audit/mt-template-hardening/MT-03-ERROR-RESPONSE-HARDENING-REPORT.md`（2026-12-02 自 `docs/architecture/` 迁入） | 新增（27 行） | 本功能架构记录（原 PR 内容） |
 | `libs/common-error/Cargo.toml` | +2/-1 | 新增 tokio dev-dependency（原 PR 内容） |
 | `libs/common-error/src/lib.rs` | +127/-15 | 脱敏实现 + 测试（原实现 + 本次补测） |
 | `Cargo.lock` | +1 | **本次补充**：`digua_common_error` 解析依赖列表新增 `tokio`。由 Cargo.toml dev-dep 直接引起；CI（openapi-generation）以 `--locked` 运行，不同步提交必然失败。历史 HEAD（`46e1c97a` 及更早）的 CI 失败根因即此漏提交。 |
