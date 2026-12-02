@@ -95,6 +95,20 @@ pub async fn handle_service_jwt(
         }
     }
 
+    // 3b. WP-IAM-SECURITY-01 FIX-E (IAM-P1-1): restrict `ct=true` to explicitly
+    // authorized cross-tenant service callers (defaults to `["iam-service"]`).
+    if req.ct && !state.is_cross_tenant_service_caller(&caller) {
+        tracing::warn!(
+            owner = %caller,
+            aud = %req.aud,
+            "service-jwt cross_tenant=true denied: caller not in cross_tenant_service_callers"
+        );
+        return Err((
+            StatusCode::FORBIDDEN,
+            "cross_tenant not allowed for caller".into(),
+        ));
+    }
+
     // 4. Sign. `sub` = canonical bootstrap owner from DB。
     let now = chrono::Utc::now().timestamp();
     let mut claims = serde_json::json!({

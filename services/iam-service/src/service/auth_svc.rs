@@ -258,6 +258,65 @@ impl AuthService {
         })
     }
 
+    /// Revoke every active refresh session for `user_id` and emit permission-change
+    /// invalidation (outbox + immediate Redis perm_epoch stamp).
+    async fn revoke_all_user_sessions_and_stamp(
+        &self,
+        user_id: &str,
+        reason: &str,
+    ) -> Result<(), IamError> {
+        match &self.state.db {
+            #[cfg(feature = "mysql")]
+            digua_common_db::DbPool::Mysql(p) => {
+                let mut tx = p.begin().await?;
+                sqlx::query(
+                    "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW(), updated_at = NOW() \
+                     WHERE user_id = ? AND revoked = FALSE",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+                crate::service::perm_change::enqueue_permission_changed(
+                    &mut AnyTx::Mysql(&mut tx),
+                    self.state.outbox_repo.as_ref(),
+                    &[user_id.to_string()],
+                    reason,
+                    Some(user_id),
+                )
+                .await?;
+                tx.commit().await?;
+            }
+            #[cfg(feature = "postgres")]
+            digua_common_db::DbPool::Postgres(p) => {
+                let mut tx = p.begin().await?;
+                sqlx::query(
+                    "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW(), updated_at = NOW() \
+                     WHERE user_id = $1 AND revoked = FALSE",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+                crate::service::perm_change::enqueue_permission_changed(
+                    &mut AnyTx::Postgres(&mut tx),
+                    self.state.outbox_repo.as_ref(),
+                    &[user_id.to_string()],
+                    reason,
+                    Some(user_id),
+                )
+                .await?;
+                tx.commit().await?;
+            }
+            #[allow(unreachable_patterns)]
+            _ => {
+                return Err(IamError::Internal(
+                    "revoke_all_user_sessions: dialect feature not enabled".into(),
+                ))
+            }
+        }
+        crate::service::perm_change::stamp_perm_epochs(&self.state, &[user_id.to_string()]).await;
+        Ok(())
+    }
+
     pub async fn refresh(&self, refresh_token: &str) -> Result<LoginResponse, IamError> {
         let token_hash = Self::hash_token(refresh_token);
 
@@ -270,12 +329,34 @@ impl AuthService {
 
         let token = token.ok_or(IamError::TokenExpired)?;
 
+        // WP-IAM-SECURITY-01 FIX-E (IAM-P1-4): replay detection.
+        // Reusing an already-revoked refresh token indicates potential theft:
+        // revoke ALL active sessions for this user and stamp perm_epoch.
         if token.revoked {
+            let _ = self
+                .revoke_all_user_sessions_and_stamp(&token.user_id, "refresh_token_replay")
+                .await;
             return Err(IamError::TokenRevoked);
         }
 
         if token.expires_at < Utc::now() {
             return Err(IamError::TokenExpired);
+        }
+
+        // Atomically consume the old refresh token (single-use rotation).
+        // If another concurrent request already consumed it (`affected == 0`),
+        // treat as replay and revoke all user sessions.
+        let affected = db_execute!(
+            &self.state.db,
+            "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW(), updated_at = NOW() \
+             WHERE id = ? AND revoked = FALSE",
+            &token.id
+        )?;
+        if affected == 0 {
+            let _ = self
+                .revoke_all_user_sessions_and_stamp(&token.user_id, "refresh_token_replay")
+                .await;
+            return Err(IamError::TokenRevoked);
         }
 
         // 获取用户信息
@@ -311,6 +392,23 @@ impl AuthService {
             .await
             .map_err(|e| IamError::Jwt(e.to_string()))?;
 
+        // Rotate: mint a brand-new refresh token and persist it.
+        let new_refresh_token = nanoid!(64);
+        let new_refresh_hash = Self::hash_token(&new_refresh_token);
+        let new_refresh_id = nanoid!();
+        let new_expires_at = Utc::now() + Duration::days(30);
+        db_execute!(
+            &self.state.db,
+            "INSERT INTO iam_refresh_tokens (id, user_id, token_hash, expires_at, client_ip, user_agent, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())",
+            &new_refresh_id,
+            &user.id,
+            &new_refresh_hash,
+            new_expires_at,
+            token.client_ip.as_str(),
+            token.user_agent.as_deref().unwrap_or("")
+        )?;
+
         let user_info = UserInfo {
             id: user.id.clone(),
             username: user.username.clone(),
@@ -324,7 +422,7 @@ impl AuthService {
 
         Ok(LoginResponse {
             access_token,
-            refresh_token: refresh_token.to_string(),
+            refresh_token: new_refresh_token,
             token_type: "Bearer".to_string(),
             expires_in: self.state.config.jwt.access_token_ttl_minutes * 60,
             user: user_info,
@@ -447,15 +545,79 @@ impl AuthService {
 
         let new_hash = hash(&req.new_password).map_err(|e| IamError::Jwt(e.to_string()))?;
 
-        // 更新密码并将密码设置为 90 天后过期
+        // WP-IAM-SECURITY-01 FIX-E (IAM-P1-4): atomically update password, revoke all
+        // active refresh sessions, enqueue `iam.permission.changed`, and stamp perm_epoch.
         let password_expired_at = Utc::now() + Duration::days(90);
-        db_execute!(
-            &self.state.db,
-            "UPDATE iam_users SET password_hash = ?, password_expired_at = ?, updated_at = NOW() WHERE id = ?",
-            &new_hash,
-            password_expired_at,
-            user_id
-        )?;
+        match &self.state.db {
+            #[cfg(feature = "mysql")]
+            digua_common_db::DbPool::Mysql(p) => {
+                let mut tx = p.begin().await?;
+                sqlx::query(
+                    "UPDATE iam_users SET password_hash = ?, password_expired_at = ?, updated_at = NOW() WHERE id = ?",
+                )
+                .bind(&new_hash)
+                .bind(password_expired_at)
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW(), updated_at = NOW() \
+                     WHERE user_id = ? AND revoked = FALSE",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                crate::service::perm_change::enqueue_permission_changed(
+                    &mut AnyTx::Mysql(&mut tx),
+                    self.state.outbox_repo.as_ref(),
+                    &[user_id.to_string()],
+                    "password_changed",
+                    Some(user_id),
+                )
+                .await?;
+                tx.commit().await?;
+            }
+            #[cfg(feature = "postgres")]
+            digua_common_db::DbPool::Postgres(p) => {
+                let mut tx = p.begin().await?;
+                sqlx::query(
+                    "UPDATE iam_users SET password_hash = $1, password_expired_at = $2, updated_at = NOW() WHERE id = $3",
+                )
+                .bind(&new_hash)
+                .bind(password_expired_at)
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW(), updated_at = NOW() \
+                     WHERE user_id = $1 AND revoked = FALSE",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                crate::service::perm_change::enqueue_permission_changed(
+                    &mut AnyTx::Postgres(&mut tx),
+                    self.state.outbox_repo.as_ref(),
+                    &[user_id.to_string()],
+                    "password_changed",
+                    Some(user_id),
+                )
+                .await?;
+                tx.commit().await?;
+            }
+            #[allow(unreachable_patterns)]
+            _ => {
+                return Err(IamError::Internal(
+                    "change_password: dialect feature not enabled".into(),
+                ))
+            }
+        }
+
+        crate::service::perm_change::stamp_perm_epochs(&self.state, &[user_id.to_string()]).await;
 
         Ok(())
     }

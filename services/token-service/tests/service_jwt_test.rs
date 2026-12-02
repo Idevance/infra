@@ -158,7 +158,26 @@ async fn service_jwt_ct_claim_and_owner_from_db() {
     // WP-02：显式授予 project-manager → file-service（曾是"任意 audience 放行"
     // 的旧语义用例，现必须先有 grant 才能签发）
     insert_grant(&pool, "project-manager", "file-service").await;
-    let app = token_service::service_jwt_routes(build_state(pool));
+    // WP-IAM-SECURITY-01 FIX-E (IAM-P1-1): ct=true requires explicit allowlist opt-in.
+    let mut state = build_state(pool);
+    // Negative check first: without allowlist, requesting ct=true is rejected with 403.
+    let denied_app = token_service::service_jwt_routes(state.clone());
+    let denied_req = Request::builder()
+        .method("POST")
+        .uri("/tokens/service-jwt")
+        .header(header::AUTHORIZATION, "Bearer bt-pm")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"aud": "file-service", "tid": 42, "ct": true}).to_string(),
+        ))
+        .unwrap();
+    assert_eq!(
+        denied_app.oneshot(denied_req).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+
+    state.cross_tenant_service_callers = std::sync::Arc::new(vec!["project-manager".into()]);
+    let app = token_service::service_jwt_routes(state);
 
     let req = Request::builder()
         .method("POST")

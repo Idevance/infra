@@ -6,29 +6,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 
 function parseYaml(content) {
-  const lines = content.split('\n');
-  const result = { permissions: {} };
-  let currentSection = null;
-  let currentPerm = null;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('#') || trimmed === '') continue;
-
-    if (trimmed.startsWith('version:')) {
-      result.version = trimmed.split(':')[1].trim().replace(/"/g, '');
-    } else if (trimmed === 'permissions:') {
-      currentSection = 'permissions';
-    } else if (currentSection === 'permissions' && /^[A-Z_]+:$/.test(trimmed)) {
-      currentPerm = trimmed.replace(':', '');
-      result.permissions[currentPerm] = {};
-    } else if (currentPerm && trimmed.startsWith('description:')) {
-      result.permissions[currentPerm].description = trimmed.split(':')[1].trim().replace(/"/g, '');
-    }
+  const doc = yaml.load(content);
+  if (!doc || typeof doc !== 'object' || !doc.permissions || typeof doc.permissions !== 'object') {
+    throw new Error('permissions.yaml must define a top-level `permissions` mapping');
   }
-  return result;
+  return { version: doc.version, permissions: doc.permissions };
 }
 
 function generateRust(data) {

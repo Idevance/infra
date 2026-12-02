@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 #[derive(Error, Debug)]
 pub enum JwksError {
@@ -44,10 +44,18 @@ pub struct JwksInner {
     pub fetched_at: Option<Instant>,
 }
 
+/// Minimum cooldown between on-demand JWKS refreshes triggered by an unknown `kid`.
+/// Prevents an attacker sending random unknown `kid` values from causing a JWKS
+/// refresh storm (DoS) against token-service while allowing fast recovery after rotation.
+pub const DEFAULT_MIN_ON_DEMAND_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
+
 pub struct JWKSCache {
     pub inner: Arc<RwLock<JwksInner>>,
     pub config: JwksConfig,
     pub http: reqwest::Client,
+    min_refresh_interval: Duration,
+    refresh_lock: Arc<Mutex<()>>,
+    last_on_demand_refresh: Arc<Mutex<Option<Instant>>>,
 }
 
 impl JWKSCache {
@@ -59,7 +67,16 @@ impl JWKSCache {
             })),
             config,
             http,
+            min_refresh_interval: DEFAULT_MIN_ON_DEMAND_REFRESH_INTERVAL,
+            refresh_lock: Arc::new(Mutex::new(())),
+            last_on_demand_refresh: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Override cooldown between on-demand refreshes triggered by unknown `kid`.
+    pub fn with_min_refresh_interval(mut self, interval: Duration) -> Self {
+        self.min_refresh_interval = interval;
+        self
     }
 
     /// Test-only constructor: pre-load a single public key with kid="default".
@@ -80,6 +97,9 @@ impl JWKSCache {
                 request_timeout: Duration::from_secs(5),
             },
             http: reqwest::Client::new(),
+            min_refresh_interval: DEFAULT_MIN_ON_DEMAND_REFRESH_INTERVAL,
+            refresh_lock: Arc::new(Mutex::new(())),
+            last_on_demand_refresh: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -88,6 +108,49 @@ impl JWKSCache {
             .try_read()
             .ok()
             .and_then(|g| g.keys.get(kid).cloned())
+    }
+
+    /// Async lookup that awaits the read lock instead of failing with `try_read`
+    /// while a concurrent JWKS refresh holds the write lock.
+    pub async fn get_async(&self, kid: &str) -> Option<DecodingKey> {
+        let g = self.inner.read().await;
+        g.keys.get(kid).cloned()
+    }
+
+    /// WP-IAM-SECURITY-01 FIX-E (IAM-P1-3): look up `kid`; on cache miss when a
+    /// JWKS URL is configured, trigger at most one single-flight refresh per
+    /// `min_refresh_interval` cooldown and re-check the cache.
+    pub async fn get_or_refresh(&self, kid: &str) -> Option<DecodingKey> {
+        if let Some(key) = self.get_async(kid).await {
+            return Some(key);
+        }
+        if self.config.url.trim().is_empty() {
+            return None;
+        }
+
+        // Single-flight guard: concurrent requests with the same newly rotated kid
+        // coalesce onto one HTTP refresh.
+        let _flight = self.refresh_lock.lock().await;
+        if let Some(key) = self.get_async(kid).await {
+            return Some(key);
+        }
+
+        {
+            let mut last = self.last_on_demand_refresh.lock().await;
+            if let Some(ts) = *last {
+                if ts.elapsed() < self.min_refresh_interval {
+                    return None;
+                }
+            }
+            *last = Some(Instant::now());
+        }
+
+        match self.refresh().await {
+            Ok(()) => tracing::info!(kid, "on-demand JWKS refresh succeeded after unknown kid"),
+            Err(e) => tracing::warn!(kid, error = %e, "on-demand JWKS refresh failed"),
+        }
+
+        self.get_async(kid).await
     }
 
     /// Atomically replace the cached key set (kid → DecodingKey). Used by

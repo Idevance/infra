@@ -223,6 +223,11 @@ async fn main() {
         service_jwt_bootstrap_token_admins: Arc::new(
             cfg.service_jwt_bootstrap_token_admins.clone(),
         ),
+        key_admins: Arc::new(cfg.key_admins.clone()),
+        oauth_client_admins: Arc::new(cfg.oauth_client_admins.clone()),
+        user_jwt_callers: Arc::new(cfg.user_jwt_callers.clone()),
+        internal_bootstrap_callers: Arc::new(cfg.internal_bootstrap_callers.clone()),
+        cross_tenant_service_callers: Arc::new(cfg.cross_tenant_service_callers.clone()),
         token_store: Arc::new(token_service::store::SqlTokenStore::new(db.clone())),
         oauth_client_store: Arc::new(token_service::store::SqlOAuthClientStore::new(db.clone())),
         blacklist,
@@ -318,6 +323,10 @@ async fn main() {
                 "/tokens/user-jwt",
                 axum::routing::post(routes::user_jwt::handle_user_jwt),
             )
+            .route_layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                token_service::require_user_jwt_caller_middleware,
+            ))
             .layer(axum::middleware::from_fn_with_state(
                 state.clone(),
                 digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
@@ -341,14 +350,19 @@ async fn main() {
     // WP-BS-01 / WP-01D: /internal/bootstrap/* —— IAM Bootstrap 流程的
     // provisioning 调用面（readiness / ensure-grants）。鉴权与其他内部
     // 端点一致：service-jwt（aud=token-service）。
-    app = app.merge(routes::internal_bootstrap::routes(state.clone()).layer(
-        axum::middleware::from_fn_with_state(
-            state.clone(),
-            digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
-                "token-service",
-            ),
-        ),
-    ));
+    app = app.merge(
+        routes::internal_bootstrap::routes(state.clone())
+            .route_layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                token_service::require_internal_bootstrap_caller_middleware,
+            ))
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
+                    "token-service",
+                ),
+            )),
+    );
 
     // 自注册（libs/common-consul）：SERVICE_NAME 未设时为 no-op。
     let consul_guard = digua_common_consul::consul_guard();

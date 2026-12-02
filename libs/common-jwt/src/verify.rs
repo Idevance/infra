@@ -67,21 +67,33 @@ pub async fn verify_token(
     cache: &JWKSCache,
     expected_aud: Option<&str>,
 ) -> Result<Value, VerifyError> {
+    verify_token_with_issuer(token, cache, expected_aud, None).await
+}
+
+/// Verify a JWT against a JWKSCache with optional `expected_aud` and `expected_iss`,
+/// enforcing `exp`, `nbf`, RS256 algorithm, and kid-strict lookup with cooldown-bounded
+/// on-demand JWKS refresh on unknown `kid`.
+pub async fn verify_token_with_issuer(
+    token: &str,
+    cache: &JWKSCache,
+    expected_aud: Option<&str>,
+    expected_iss: Option<&str>,
+) -> Result<Value, VerifyError> {
     let header = decode_header(token).map_err(|e| VerifyError::Malformed(e.to_string()))?;
-    // 2026-11-05 review (P0-9): kid-strict verification. The previous
-    // `or_else(default_key)` fallback let a token with an attacker-chosen or
-    // stale kid verify against the default key, silently defeating key
-    // rotation semantics. `verify_test::unknown_kid_returns_malformed`
-    // documents the intended behaviour and was red until this fix.
+    // 2026-11-05 review (P0-9) + WP-IAM-SECURITY-01 FIX-E (P1-3): kid-strict
+    // verification with cooldown-bounded single-flight refresh on unknown kid.
     let key = match header.kid.as_deref() {
         Some(kid) => cache
-            .get(kid)
+            .get_or_refresh(kid)
+            .await
             .ok_or_else(|| VerifyError::Malformed(format!("unknown kid: {kid}")))?,
         None => cache
-            .default_key()
+            .get_async(crate::cache::LEGACY_KID)
+            .await
             .ok_or_else(|| VerifyError::Malformed("missing kid and no default key".into()))?,
     };
     let mut validation = Validation::new(Algorithm::RS256);
+    validation.validate_nbf = true;
     let expected_aud_owned: String;
     match expected_aud {
         Some(aud) => {
@@ -91,6 +103,9 @@ pub async fn verify_token(
         None => {
             validation.validate_aud = false;
         }
+    }
+    if let Some(iss) = expected_iss {
+        validation.set_issuer(&[iss]);
     }
     let data = decode::<Value>(token, &key, &validation).map_err(|e| match e.kind() {
         jsonwebtoken::errors::ErrorKind::InvalidSignature => VerifyError::SignatureInvalid,

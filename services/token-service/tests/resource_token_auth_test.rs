@@ -64,7 +64,8 @@ async fn resource_token_with_wrong_audience_service_jwt_is_rejected() {
 #[tokio::test]
 async fn resource_token_with_token_service_audience_issues_resource_jwt() {
     let pool = common::spawn_mysql().await;
-    let state = build_state(pool);
+    let mut state = build_state(pool);
+    state.oauth_client_admins = std::sync::Arc::new(vec!["token-service".into()]);
     let bearer = token_service::mint_service_bearer_for_state(&state, "token-service", 300)
         .expect("mint service jwt");
     let app = token_service::routes::resource::routes(state.clone());

@@ -80,6 +80,7 @@ impl SelfService {
             &user_id
         )?;
         self.revoke_all_sessions(&user_id).await?;
+        crate::service::perm_change::stamp_perm_epochs(&self.state, &[user_id]).await;
 
         Ok(())
     }

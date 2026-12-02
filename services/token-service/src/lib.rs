@@ -121,6 +121,13 @@ pub struct TokenServerState {
     /// `service_jwt_bootstrap_token_admins`；与 grant 清单**完全独立**
     /// （能管 grant ≠ 能管服务身份凭据）。**空 = fail-closed**。
     pub service_jwt_bootstrap_token_admins: Arc<Vec<String>>,
+    /// WP-IAM-SECURITY-01 FIX-E (IAM-P1-2): fail-closed allowlists for high-risk admin/mint routes.
+    pub key_admins: Arc<Vec<String>>,
+    pub oauth_client_admins: Arc<Vec<String>>,
+    pub user_jwt_callers: Arc<Vec<String>>,
+    pub internal_bootstrap_callers: Arc<Vec<String>>,
+    /// WP-IAM-SECURITY-01 FIX-E (IAM-P1-1): callers permitted to request `ct=true` on `/tokens/service-jwt`.
+    pub cross_tenant_service_callers: Arc<Vec<String>>,
     /// Ephemeral token state (revoked JTIs / refresh markers / auth codes).
     /// Production wires `SqlTokenStore`; tests inject `InMemoryTokenStore` to
     /// run the HTTP layer without a database. SQL fidelity is owned by the
@@ -167,6 +174,106 @@ impl TokenServerState {
             .iter()
             .any(|a| crate::models::service_jwt_grant::canonical_owner(a) == canonical)
     }
+
+    fn subject_in_list(list: &[String], subject: &str) -> bool {
+        let canonical = crate::models::service_jwt_grant::canonical_owner(subject);
+        list.iter()
+            .any(|a| crate::models::service_jwt_grant::canonical_owner(a) == canonical)
+    }
+
+    pub fn is_key_admin(&self, subject: &str) -> bool {
+        Self::subject_in_list(&self.key_admins, subject)
+    }
+
+    pub fn is_oauth_client_admin(&self, subject: &str) -> bool {
+        Self::subject_in_list(&self.oauth_client_admins, subject)
+    }
+
+    pub fn is_user_jwt_caller(&self, subject: &str) -> bool {
+        Self::subject_in_list(&self.user_jwt_callers, subject)
+    }
+
+    pub fn is_internal_bootstrap_caller(&self, subject: &str) -> bool {
+        Self::subject_in_list(&self.internal_bootstrap_callers, subject)
+    }
+
+    pub fn is_cross_tenant_service_caller(&self, subject: &str) -> bool {
+        Self::subject_in_list(&self.cross_tenant_service_callers, subject)
+    }
+}
+
+/// Fail-closed caller allowlist middleware mounted INSIDE `verify_aud_principal_middleware`.
+/// Rejects authenticated `aud=token-service` callers whose `sub` is not in the given allowlist (403).
+pub async fn require_key_admin_middleware(
+    axum::extract::State(state): axum::extract::State<TokenServerState>,
+    principal: digua_jwt_ctx::Principal,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !state.is_key_admin(&principal.user_id) {
+        tracing::warn!(sub = %principal.user_id, "denied /admin/keys access: caller not in key_admins");
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "caller not in key_admins",
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
+pub async fn require_oauth_client_admin_middleware(
+    axum::extract::State(state): axum::extract::State<TokenServerState>,
+    principal: digua_jwt_ctx::Principal,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !state.is_oauth_client_admin(&principal.user_id) {
+        tracing::warn!(sub = %principal.user_id, "denied admin/client/resource access: caller not in oauth_client_admins");
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "caller not in oauth_client_admins",
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
+pub async fn require_user_jwt_caller_middleware(
+    axum::extract::State(state): axum::extract::State<TokenServerState>,
+    principal: digua_jwt_ctx::Principal,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !state.is_user_jwt_caller(&principal.user_id) {
+        tracing::warn!(sub = %principal.user_id, "denied /tokens/user-jwt access: caller not in user_jwt_callers");
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "caller not in user_jwt_callers",
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
+pub async fn require_internal_bootstrap_caller_middleware(
+    axum::extract::State(state): axum::extract::State<TokenServerState>,
+    principal: digua_jwt_ctx::Principal,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !state.is_internal_bootstrap_caller(&principal.user_id) {
+        tracing::warn!(sub = %principal.user_id, "denied /internal/bootstrap access: caller not in internal_bootstrap_callers");
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "caller not in internal_bootstrap_callers",
+        )
+            .into_response();
+    }
+    next.run(req).await
 }
 
 impl digua_jwt_ctx::PrincipalStateProvider for TokenServerState {

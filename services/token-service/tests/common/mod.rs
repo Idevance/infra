@@ -228,6 +228,11 @@ pub fn build_state_with_stores(
         service_jwt_bootstrap_token_admins: std::sync::Arc::new(
             bootstrap_admins.into_iter().map(String::from).collect(),
         ),
+        key_admins: std::sync::Arc::new(Vec::new()),
+        oauth_client_admins: std::sync::Arc::new(Vec::new()),
+        user_jwt_callers: std::sync::Arc::new(vec!["iam-service".to_string()]),
+        internal_bootstrap_callers: std::sync::Arc::new(vec!["iam-service".to_string()]),
+        cross_tenant_service_callers: std::sync::Arc::new(vec!["iam-service".to_string()]),
         token_store,
         oauth_client_store,
         blacklist: Some(digua_common_cache::TokenBlacklistService::new(

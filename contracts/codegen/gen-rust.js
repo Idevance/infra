@@ -6,32 +6,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 
-// 简易 YAML 解析（仅支持本文件格式）
 function parseYaml(content) {
-  const lines = content.split('\n');
-  const result = { codes: {} };
-  let currentSection = null;
-  let currentCode = null;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('#') || trimmed === '') continue;
-
-    if (trimmed.startsWith('version:')) {
-      result.version = trimmed.split(':')[1].trim().replace(/"/g, '');
-    } else if (trimmed === 'codes:') {
-      currentSection = 'codes';
-    } else if (currentSection === 'codes' && /^[A-Z_0-9]+:$/.test(trimmed)) {
-      currentCode = trimmed.replace(':', '');
-      result.codes[currentCode] = {};
-    } else if (currentCode && trimmed.startsWith('message:')) {
-      result.codes[currentCode].message = trimmed.split(':')[1].trim().replace(/"/g, '');
-    } else if (currentCode && trimmed.startsWith('kind:')) {
-      result.codes[currentCode].kind = trimmed.split(':')[1].trim();
-    }
+  const doc = yaml.load(content);
+  if (!doc || typeof doc !== 'object' || !doc.codes || typeof doc.codes !== 'object') {
+    throw new Error('error-codes.yaml must define a top-level `codes` mapping');
   }
-  return result;
+  return { version: doc.version, codes: doc.codes };
 }
 
 function generateRust(data) {
