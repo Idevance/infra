@@ -14,12 +14,11 @@ const path = require('node:path');
 
 const {
   SERVICES,
-  DIALECT_SUFFIX,
   normalizeVersion,
   validateVersion,
   buildImageEnv,
   parseArgs,
-  deriveVersionDialect,
+  deriveVersion,
 } = require('./update-image-env');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -58,24 +57,17 @@ test('validateVersion 拒绝非法版本号', () => {
   assert.ok(!validateVersion('1.7.0;rm -rf'));
 });
 
-test('pg 方言：带 DB 的服务加 -pg 后缀，网关不加', () => {
-  const out = buildImageEnv({ version: '1.8.0', dialect: 'pg' });
+test('统一镜像：全部平台服务使用无后缀版本 tag（无 -pg）', () => {
+  const out = buildImageEnv({ version: '1.8.0' });
   assert.ok(out.includes('IMAGE_API_GATEWAY=zhcoder-docker-registry.com:8000/micro-server/api-gateway:1.8.0\n'));
-  assert.ok(out.includes('IMAGE_TOKEN_SERVICE=zhcoder-docker-registry.com:8000/micro-server/token-service:1.8.0-pg\n'));
-  assert.ok(out.includes('IMAGE_PRUE_BACKEND=zhcoder-docker-registry.com:8000/micro-server/prue-admin-backend:1.8.0-pg\n'));
-  assert.ok(!/IMAGE_API_GATEWAY=.*-pg/.test(out));
-});
-
-test('mysql 方言：无后缀', () => {
-  const out = buildImageEnv({ version: '1.8.0', dialect: 'mysql' });
   assert.ok(out.includes('IMAGE_TOKEN_SERVICE=zhcoder-docker-registry.com:8000/micro-server/token-service:1.8.0\n'));
+  assert.ok(out.includes('IMAGE_PRUE_BACKEND=zhcoder-docker-registry.com:8000/micro-server/prue-admin-backend:1.8.0\n'));
   const assignments = out.split('\n').filter((l) => l.startsWith('IMAGE_'));
   assert.ok(assignments.length > 0);
-  for (const line of assignments) assert.ok(!line.endsWith('-pg'), `mysql 方言不该有 -pg 后缀: ${line}`);
+  for (const line of assignments) assert.ok(!line.endsWith('-pg'), `统一镜像不该有 -pg 后缀: ${line}`);
 });
 
-test('非法方言 / 非法版本号抛错', () => {
-  assert.throws(() => buildImageEnv({ version: '1.8.0', dialect: 'oracle' }), /invalid dialect/);
+test('非法版本号抛错', () => {
   assert.throws(() => buildImageEnv({ version: 'x y' }), /invalid version/);
 });
 
@@ -86,15 +78,9 @@ test('生成的变量集合与 SERVICES 一一对应（无重名）', () => {
   for (const e of envs) assert.ok(out.includes(`${e}=`), `缺少变量 ${e}`);
 });
 
-test('方言后缀表：pg → -pg，mysql → 空', () => {
-  assert.strictEqual(DIALECT_SUFFIX.pg, '-pg');
-  assert.strictEqual(DIALECT_SUFFIX.mysql, '');
-});
-
-test('parseArgs 解析版本/方言/目录与开关', () => {
-  const a = parseArgs(['-v', '1.8.0', '--dialect', 'mysql', '--dir', 'x/y', '--check', '--verify']);
+test('parseArgs 解析版本/目录与开关', () => {
+  const a = parseArgs(['-v', '1.8.0', '--dir', 'x/y', '--check', '--verify']);
   assert.strictEqual(a.version, '1.8.0');
-  assert.strictEqual(a.dialect, 'mysql');
   assert.strictEqual(a.dir, 'x/y');
   assert.strictEqual(a.check, true);
   assert.strictEqual(a.verify, true);
@@ -110,16 +96,16 @@ test('compose 的 image: 变量集合 == .image.env 声明的变量集合', () =
   );
 });
 
-test('入库的 .image.env == 脚本按自身版本/方言重新生成的内容（幂等）', () => {
+test('入库的 .image.env == 脚本按自身版本重新生成的内容（幂等）', () => {
   const { raw } = readImageEnv();
-  const derived = deriveVersionDialect(IMAGE_ENV);
-  assert.ok(derived, '无法从 .image.env 反推版本/方言');
+  const derived = deriveVersion(IMAGE_ENV);
+  assert.ok(derived, '无法从 .image.env 反推版本');
 
-  const regenerated = buildImageEnv({ version: derived.version, dialect: derived.dialect });
+  const regenerated = buildImageEnv({ version: derived.version });
   assert.strictEqual(
     raw,
     regenerated,
-    `.image.env 与脚本生成结果不一致（version=${derived.version}, dialect=${derived.dialect}）——跑 node scripts/update-image-env.js -v ${derived.version} --dialect ${derived.dialect}`
+    `.image.env 与脚本生成结果不一致（version=${derived.version}）——跑 node scripts/update-image-env.js -v ${derived.version}`
   );
 });
 

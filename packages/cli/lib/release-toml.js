@@ -4,7 +4,7 @@
 //
 // ⚠️ 版本号**不在这里**：平台版本是根 Cargo.toml 的
 // [workspace.package].version（见 lib/service-versions.js）。本文件只放
-// 方言 / 镜像源 / SDK 目标这类「与版本无关」的参数，避免第二真相源。
+// 镜像源 / SDK 目标这类「与版本无关」的参数，避免第二真相源。
 //
 // 极简 TOML 实现，**不引三方依赖**（本仓 node_modules 精简，内网 npm 源）：
 // 只支持本仓用到的子集 —— `[section]` + `key = "value" | true | false | number`。
@@ -15,7 +15,6 @@ const path = require('node:path');
 
 const RELEASE_FILE = 'release.toml';
 
-const DEFAULT_DIALECT = 'pg';
 const DEFAULT_REGISTRY_HOST = 'zhcoder-docker-registry.com:8000';
 const DEFAULT_REGISTRY_REPO = 'micro-server';
 // 缺省 SDK 目标同样指向内部 Registry（kellnr / 内部 npm）——任何路径都
@@ -114,23 +113,15 @@ function readReleaseConfig(root) {
   const raw = fs.readFileSync(file, 'utf8');
   const { sections } = parseToml(raw);
 
-  const release = sections.release || {};
   const registry = sections.registry || {};
   const sdk = sections.sdk || {};
 
-  const dialect = typeof release.dialect === 'string' ? release.dialect : DEFAULT_DIALECT;
-  if (dialect !== 'pg' && dialect !== 'mysql') {
-    const err = new Error(`release.toml 的 [release].dialect 非法: ${dialect}（允许 pg | mysql）`);
-    err.code = 'RELEASE_DIALECT_INVALID';
-    throw err;
-  }
   const host = typeof registry.host === 'string' && registry.host ? registry.host : DEFAULT_REGISTRY_HOST;
   const repo = typeof registry.repo === 'string' && registry.repo ? registry.repo : DEFAULT_REGISTRY_REPO;
 
   return {
     file,
     raw,
-    dialect,
     registry: host,
     repo,
     sdk: {
@@ -143,7 +134,6 @@ function readReleaseConfig(root) {
 
 module.exports = {
   RELEASE_FILE,
-  DEFAULT_DIALECT,
   DEFAULT_REGISTRY_HOST,
   DEFAULT_REGISTRY_REPO,
   DEFAULT_SDK,

@@ -13,13 +13,11 @@ ENV SWAGGER_UI_DOWNLOAD_URL=file:///tmp/swagger-ui.zip
 COPY . .
 
 ENV CARGO_CREDENTIALS_PATH=/app/.cargo/credentials.toml
-# 方言开关: mysql(默认,与 default features 等价) | postgres(发布 PG 变体时由 --build-arg 传入)
-ARG SERVICE_FEATURES=mysql
 
 RUN --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=cargo-git,target=/usr/local/cargo/git \
     --mount=type=cache,id=cargo-target-prue-backend,target=/app/target,sharing=locked \
-    cargo build --release --target x86_64-unknown-linux-musl --bin prue_backend  --features "${SERVICE_FEATURES}" && \
+    cargo build --release --target x86_64-unknown-linux-musl --bin prue_backend && \
     cp /app/target/x86_64-unknown-linux-musl/release/prue_backend /app/prue_backend
 
 ARG BASE_REGISTRY=zhcoder-docker-registry.com:8000/official

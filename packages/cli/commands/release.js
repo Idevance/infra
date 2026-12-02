@@ -14,8 +14,8 @@
 //                                           内网仍走发布机本地脚本）
 //
 // 版本真相源：根 Cargo.toml 的 [workspace.package].version（8 个 services 继承）
-// 镜像参数：  release.toml（dialect / registry）
-// 部署钉版：  examples/docker-deploy/.image.env（由 release images 自动写）
+// 镜像参数：  release.toml（registry / sdk）
+// 部署钉版：  examples/docker-deploy*/.image.env（由 release images 自动写）
 //
 // 设计见 docs/superpowers/specs/2026-11-09-image-env-driven-deploy-design.md。
 
@@ -60,7 +60,7 @@ function latestGitTag(root) {
 function pinnedVersions(root) {
   return imageEnv.DEPLOY_UNITS.map((unit) => {
     const file = path.join(root, unit.dir, imageEnv.ENV_FILE);
-    const derived = fs.existsSync(file) ? imageEnv.deriveVersionDialect(file) : null;
+    const derived = fs.existsSync(file) ? imageEnv.deriveVersion(file) : null;
     return { unit: unit.dir, file, version: derived ? derived.version : null };
   });
 }
@@ -123,7 +123,6 @@ const commands = {
         version: versions.version,
         workspaceVersion: versions.workspaceVersion,
         services: versions.services.map((s) => ({ dir: s.dir, crate: s.crate, version: s.version, inherited: s.inherited })),
-        dialect: cfg.dialect,
         registry: `${cfg.registry}/${cfg.repo}`,
         gitTag: tag,
         pinned: pinned.map((p) => ({ unit: p.unit, version: p.version })),
@@ -133,7 +132,7 @@ const commands = {
       const human = [
         `服务版本（workspace）: ${versions.workspaceVersion || '(缺失)'}`,
         `服务版本（解析后）  : ${versions.version || '(不一致)'}`,
-        `方言 / 镜像源        : ${cfg.dialect} / ${cfg.registry}/${cfg.repo}`,
+        `镜像源              : ${cfg.registry}/${cfg.repo}`,
         `最新 git tag        : ${tag || '(无)'}`,
         ...pinned.map((p) => `钉版 ${p.unit.padEnd(28)}: ${p.version || '(无)'}`),
         ...versions.services.map((s) => `  · ${s.dir.padEnd(24)} ${s.version}${s.inherited ? '（继承）' : '（写死!）'}`),
@@ -180,12 +179,10 @@ const commands = {
       const versions = requireConsistentVersion(ctx.root);
       const version = versions.version;
 
-      // 方言 → 构建批次。
-      // pg 方言下 docker-build 只构建带 DB 的服务，api-gateway（无 DB）会被跳过；
-      // 但 .image.env 里 api-gateway 用的是**无后缀** tag —— 部署时照样要拉它。
-      // 所以 pg 发布必须两段：先发方言无关服务（无后缀），再发 pg 变体。
+      // 平台服务统一镜像（默认同时内置 MySQL + PostgreSQL 驱动，不再按方言分批或加 -pg 后缀）。
+      // 显式使用 imageEnv.SERVICES（7 个服务镜像），避免把 docs-site 混进平台服务发布。
       const baseArgs = {
-        services: [],
+        services: imageEnv.SERVICES.map((s) => s.image),
         version,
         push: Boolean(flags['--push']),
         loadAndPush: false,
@@ -196,18 +193,14 @@ const commands = {
         latest: false,
         unknown: [],
       };
-      const batches = cfg.dialect === 'pg'
-        ? [
-            { label: 'dialect-agnostic（无后缀）', plan: resolvePlan({ args: { ...baseArgs, dialect: 'mysql', services: ['api-gateway'] }, isTTY: false }) },
-            { label: 'pg（-pg 后缀）', plan: resolvePlan({ args: { ...baseArgs, dialect: 'pg' }, isTTY: false }) },
-          ]
-        : [{ label: 'mysql（无后缀）', plan: resolvePlan({ args: { ...baseArgs, dialect: 'mysql' }, isTTY: false }) }];
+      const batches = [
+        { label: 'services（统一多方言镜像）', plan: resolvePlan({ args: baseArgs, isTTY: false }) },
+      ];
 
       for (const b of batches) for (const w of b.plan.warnings) ctx.out.warn(w);
 
       const refs = imageEnv.imageRefs({
         version,
-        dialect: cfg.dialect,
         registry: cfg.registry,
         repo: cfg.repo,
       });
@@ -216,7 +209,7 @@ const commands = {
       if (flags['--dry-run']) {
         const noPin = Boolean(flags['--no-pin']);
         const human = [
-          `version : ${version}（来自 services/* crate 版本，dialect=${cfg.dialect}）`,
+          `version : ${version}（来自 services/* crate 版本）`,
           `registry: ${cfg.registry}/${cfg.repo}`,
           `mode    : ${flags['--push'] ? 'push' : 'local'}${noPin ? '（--no-pin：不写钉版）' : ''}`,
           ...batches.map((b) => `batch   : ${b.label} → ${b.plan.services.join(', ')}`),
@@ -263,7 +256,6 @@ const commands = {
           const existingRaw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
           imageEnv.writeImageEnv(file, imageEnv.buildImageEnv({
             version,
-            dialect: cfg.dialect,
             registry: cfg.registry,
             repo: cfg.repo,
             includeBase: unit.base,
