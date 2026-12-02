@@ -47,3 +47,30 @@ SQL **逐字**迁入 `store/sql.rs`（INSERT 列清单/QueryBuilder 片段/is_te
 ## 4. 门禁与复测
 
 同 S1 流程：fmt/clippy/check postgres/5 CI 脚本/openapi 无漂移；默认臂逐 target pass2 复测对比。
+
+## 6. HTTP 层切内存 store（用户裁决 2026-12-02，替代 §3 的"全部保留"）
+
+原 §3 以"HTTP+JWT+LocalStorage+DB 组合不等价"为由保留全部组合用例，实测净收益 ≈ 0。用户裁决改为分层：
+**HTTP 测试不必模拟到真落库——HTTP → handler → service 走注入的内存 store；store 单独由 contract 测试（InMemory ≡ SQL）验证。**
+
+### 6.1 生产侧
+- `FileService::with_store(pool, metadata_store, …)`：注入装配入口；`new` 委托之，生产装配路径不变。
+- `routes::create_state_with_store(…)`：与 `create_state` 并列；`create_state` 仍是唯一的生产装配点。
+- `FileService.pool` 仅剩 `pool_ref()`（migration_state 路由）使用；零 DB 测试传入惰性"绊线池"。
+
+### 6.2 内存实现进默认编译（修改任务书 §3 / 05 模板的一条约定）
+- `store::in_memory` 去掉 `#[cfg(any(test, feature = "test-kit"))]`，三个 test target 去掉 `required-features`。
+- 原因：CI 不带 `--features test-kit`（workflows 中无任何引用），上一轮新增的 contract/inmemory 在 CI 上一次都没跑过；HTTP 测试要注入内存 store，就必须在默认 build 可用。
+- 影响面：无生产代码路径引用；回退方式为恢复 1 行 cfg 并给 CI 全线加 feature。
+
+### 6.3 测试改造（22 例：21 例零 DB + 1 例真库冒烟）
+| target | 改造 |
+|---|---|
+| `query_files_test`(12) | 全切内存；裸 SQL seed → `store.insert`；`service_query` 复用 router 同一 state |
+| `tenant_isolation_test`(5) | 全切内存；`seed_file` 经 store；行存在性经 `get_file_info(CrossTenant)` 断言 |
+| `upload_hash_test`(5) | 4 例切内存；**`upload_persists_sha256_of_known_content` 保留真库**——覆盖"默认装配（`create_state` 装 SQL store）+ 真列写入"，这是注入绕过的唯一缝隙 |
+
+SQL 特有语义不下沉丢失：巨大 OFFSET、LIKE、租户谓词进 SQL 由 contract MySQL 臂断言（既有步骤 1-5 + 写路径 1-8）。
+
+### 6.4 验收标准
+除全绿外必须有**突变验证**：分别弄坏生产行为与内存 store，确认对应 HTTP 测试变红（证明测试仍经由注入路径且断言有效）。

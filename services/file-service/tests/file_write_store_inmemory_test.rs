@@ -11,7 +11,6 @@
 //! Note: `cleanup_expired_with_store` reads `Utc::now()` internally, so the
 //! cleanup test hand-seeds expired rows instead of sleeping for a TTL.
 
-#[allow(dead_code)]
 mod common;
 
 use bytes::Bytes;

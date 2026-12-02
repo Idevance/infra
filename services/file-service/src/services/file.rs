@@ -347,12 +347,27 @@ impl FileService {
     pub fn new(
         pool: DbPool,
         storage: Arc<dyn ObjectStore>,
-        _base_url: String,
+        base_url: String,
         max_file_size: u64,
         jwks: Arc<digua_common_jwt::JWKSCache>,
     ) -> Self {
         let metadata_store: Arc<dyn FileMetadataStore> =
             Arc::new(SqlFileMetadataStore::new(pool.clone()));
+        Self::with_store(pool, metadata_store, storage, base_url, max_file_size, jwks)
+    }
+
+    /// Assemble the service around an injected metadata store. Production
+    /// wiring goes through [`Self::new`] (SQL store); tests pass the in-memory
+    /// implementation to exercise the HTTP layer without a database. SQL
+    /// fidelity is owned by the store contract suite, not by the HTTP tests.
+    pub fn with_store(
+        pool: DbPool,
+        metadata_store: Arc<dyn FileMetadataStore>,
+        storage: Arc<dyn ObjectStore>,
+        _base_url: String,
+        max_file_size: u64,
+        jwks: Arc<digua_common_jwt::JWKSCache>,
+    ) -> Self {
         Self {
             pool,
             metadata_store,

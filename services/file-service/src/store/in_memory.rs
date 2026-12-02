@@ -66,10 +66,11 @@ fn like_match(text: &[char], pattern: &[char]) -> bool {
     dp[m]
 }
 
-/// Test-only in-memory implementation of `FileMetadataStore`.
+/// In-memory implementation of `FileMetadataStore` (test double).
 ///
-/// Compiled only under `#[cfg(any(test, feature = "test-kit"))]` so it never
-/// enters default production builds.
+/// Compiled unconditionally so the default test build (and CI) can inject it
+/// into the HTTP layer; see `store/mod.rs`. No production code path
+/// references it.
 #[derive(Debug, Default, Clone)]
 pub struct InMemoryFileMetadataStore {
     rows: Arc<RwLock<Vec<FileInfo>>>,

@@ -6,6 +6,9 @@
 //! - caller with ct=true (platform-admin class service) reads any tenant
 //! - tenant-scoped caller only sees files in their own tenant
 //! - user-jwt (aud=coder-micro-services) is rejected outright (401)
+//!
+//! 分层（WP-1C-S2）：经注入的内存 store 走 HTTP → service → store，不连数据库；
+//! 租户谓词真正进入 SQL 由 store contract 测试（MySQL 臂）承担。
 #![allow(deprecated)]
 mod common;
 
@@ -13,10 +16,14 @@ use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
 };
+use chrono::Utc;
 use digua_common_jwt::JWKSCache;
-use digua_jwt_ctx::Principal;
-use file_service::routes::{self, create_state};
+use digua_jwt_ctx::{Principal, TenantScope};
+use file_service::models::file_info::FileInfo;
+use file_service::routes::{self, create_state_with_store};
 use file_service::storage::ObjectStore;
+use file_service::store::in_memory::InMemoryFileMetadataStore;
+use file_service::store::FileMetadataStore;
 use jwt_simple::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,34 +32,39 @@ use uuid::Uuid;
 
 struct Ctx {
     app: axum::Router,
-    pool: sqlx::MySqlPool,
+    /// Injected store: every seed and assertion goes through it (zero DB).
+    store: Arc<InMemoryFileMetadataStore>,
+    /// Keeps the LocalStorage tempdir alive for the test's lifetime.
+    _storage_dir: tempfile::TempDir,
     key_pair: Arc<RS256KeyPair>,
 }
 
 async fn setup() -> Ctx {
-    let h = common::spawn_mysql().await;
-    let pool = h.pool;
+    let (storage, storage_dir) = common::local_storage();
     let key_pair = Arc::new(RS256KeyPair::generate(2048).unwrap());
     // 注册公钥到 JWKSCache：HTTP 路径上 Principal::from_request_parts 会
     // verify_token，cache 找不到公钥就 401。
     let public_pem = key_pair.public_key().to_pem().unwrap();
     let jwks = Arc::new(JWKSCache::from_pem(&public_pem).unwrap());
-    let app = build_app(pool.clone(), h.storage, jwks);
+    let store = Arc::new(InMemoryFileMetadataStore::new());
+    let app = build_app(storage, jwks, store.clone());
     Ctx {
         app,
-        pool,
+        store,
+        _storage_dir: storage_dir,
         key_pair,
     }
 }
 
 fn build_app(
-    pool: sqlx::MySqlPool,
     storage: Arc<dyn ObjectStore>,
     jwks: Arc<JWKSCache>,
+    store: Arc<InMemoryFileMetadataStore>,
 ) -> axum::Router {
-    let state = create_state(
-        // create_state 吃 DbPool（S3 双方言改造）；fixture 保证是 MySQL 池。
-        digua_common_db::DbPool::Mysql(pool),
+    let state = create_state_with_store(
+        // 绊线池：惰性连接到不可达地址——请求路径若有任何触库会立即失败。
+        common::inert_pool(),
+        store,
         storage,
         "http://test/file/".into(),
         100 * 1024 * 1024,
@@ -61,21 +73,27 @@ fn build_app(
     routes::routes(state)
 }
 
-/// Insert a file row directly, bypassing upload flow (faster, isolates HTTP-path test).
-async fn seed_file(pool: &sqlx::MySqlPool, tenant_id: i64) -> String {
+/// Seed a file row through the injected store (bypasses the upload flow:
+/// faster, isolates the HTTP-path test). Same column values the original
+/// bare INSERT used.
+fn seed_file(store: &InMemoryFileMetadataStore, tenant_id: i64) -> String {
     let id = Uuid::new_v4().to_string();
-    let storage_path = format!("test/{}-seed.txt", id);
-    sqlx::query(
-        r#"INSERT INTO file_files
-           (id, filename, content_type, size, hash, storage_path, tenant_id, user_id, is_temporary, expires_at, created_at, updated_at)
-           VALUES (?, 'seed.txt', 'text/plain', 0, NULL, ?, ?, 'seed-user', 0, NULL, NOW(), NOW())"#,
-    )
-    .bind(&id)
-    .bind(&storage_path)
-    .bind(tenant_id)
-    .execute(pool)
-    .await
-    .expect("seed file row");
+    let now = Utc::now();
+    store.insert(FileInfo {
+        url: String::new(),
+        id: id.clone(),
+        filename: "seed.txt".to_string(),
+        content_type: Some("text/plain".to_string()),
+        size: 0,
+        hash: None,
+        storage_path: format!("test/{id}-seed.txt"),
+        tenant_id,
+        user_id: Some("seed-user".to_string()),
+        is_temporary: false,
+        expires_at: None,
+        created_at: now,
+        updated_at: now,
+    });
     id
 }
 
@@ -134,8 +152,8 @@ fn verify_principal(token: &str, expected_tenant: i64, expected_cross: bool) {
 async fn platform_admin_cross_tenant_file() {
     let ctx = setup().await;
 
-    let t1_file = seed_file(&ctx.pool, 1).await;
-    let t2_file = seed_file(&ctx.pool, 2).await;
+    let t1_file = seed_file(&ctx.store, 1);
+    let t2_file = seed_file(&ctx.store, 2);
 
     // 1. platform_admin (cross_tenant=true) reads both files
     let admin_token = make_token(&ctx.key_pair, "platform_admin", 1, true);
@@ -265,7 +283,7 @@ async fn platform_admin_cross_tenant_file() {
 async fn user_jwt_rejected_on_file_routes() {
     let ctx = setup().await;
 
-    let t1_file = seed_file(&ctx.pool, 1).await;
+    let t1_file = seed_file(&ctx.store, 1);
     let user_token = make_user_token(&ctx.key_pair, "user-1", 1);
 
     let resp = ctx
@@ -345,11 +363,7 @@ async fn cross_tenant_upload_is_rejected() {
         "CrossTenant upload must be rejected with 403"
     );
 
-    let (rows,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files")
-        .fetch_one(&ctx.pool)
-        .await
-        .unwrap();
-    assert_eq!(rows, 0, "拒绝后不得留下任何文件记录（含租户 1）");
+    assert_eq!(ctx.store.len(), 0, "拒绝后不得留下任何文件记录（含租户 1）");
 }
 
 /// FIX1-3.1：租户 A 不能删除租户 B 的文件（delete 走 get_file_info 的
@@ -358,7 +372,7 @@ async fn cross_tenant_upload_is_rejected() {
 async fn tenant_a_cannot_delete_tenant_b_file() {
     let ctx = setup().await;
 
-    let t2_file = seed_file(&ctx.pool, 2).await;
+    let t2_file = seed_file(&ctx.store, 2);
     let t1_token = make_token(&ctx.key_pair, "user-1", 1, false);
 
     let resp = ctx
@@ -380,12 +394,15 @@ async fn tenant_a_cannot_delete_tenant_b_file() {
         "tenant-1 must not delete tenant-2 file"
     );
 
-    let (rows,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files WHERE id = ?")
-        .bind(&t2_file)
-        .fetch_one(&ctx.pool)
-        .await
-        .unwrap();
-    assert_eq!(rows, 1, "tenant-2 文件必须原样保留");
+    // 行存在性经注入的 store 断言：CrossTenant 不加租户谓词，等价于按 id 计数。
+    assert!(
+        ctx.store
+            .get_file_info(&t2_file, &TenantScope::CrossTenant)
+            .await
+            .unwrap()
+            .is_some(),
+        "tenant-2 文件必须原样保留"
+    );
 }
 
 /// FIX1-3.1：缺失租户上下文（无 Authorization）必须 fail closed（401），
@@ -393,7 +410,7 @@ async fn tenant_a_cannot_delete_tenant_b_file() {
 #[tokio::test]
 async fn missing_authorization_is_rejected() {
     let ctx = setup().await;
-    let t1_file = seed_file(&ctx.pool, 1).await;
+    let t1_file = seed_file(&ctx.store, 1);
 
     let resp = ctx
         .app
@@ -440,9 +457,9 @@ async fn missing_authorization_is_rejected() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "upload needs auth");
 
-    let (rows,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files")
-        .fetch_one(&ctx.pool)
-        .await
-        .unwrap();
-    assert_eq!(rows, 1, "只有 seed 的一行，无 Authorization 不得写入");
+    assert_eq!(
+        ctx.store.len(),
+        1,
+        "只有 seed 的一行，无 Authorization 不得写入"
+    );
 }

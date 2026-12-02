@@ -1,7 +1,6 @@
 //! Shared contract test suite verifying behavioral parity between
 //! `InMemoryFileMetadataStore` and `SqlFileMetadataStore` (real MySQL).
 
-#[allow(dead_code)]
 mod common;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};

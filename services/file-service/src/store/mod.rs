@@ -1,6 +1,8 @@
 pub mod sql;
 
-#[cfg(any(test, feature = "test-kit"))]
+/// Compiled unconditionally (WP-1C-S2 follow-up): HTTP-layer tests inject the
+/// in-memory store to run without a database, so it must exist in the default
+/// test build that CI runs. No production code path references it.
 pub mod in_memory;
 
 use crate::error::AppError;
