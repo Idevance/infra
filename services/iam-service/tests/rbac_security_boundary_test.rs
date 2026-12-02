@@ -21,7 +21,7 @@ use axum::{
     http::{Method, Request, StatusCode},
 };
 use digua_common_cache::MemoryCache;
-use digua_common_db::{db_execute, db_fetch_all, DbPool};
+use digua_common_db::{db_fetch_all, DbPool};
 use digua_common_event::MySqlOutboxRepo;
 use digua_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
 use iam_service::{
@@ -149,38 +149,9 @@ async fn send_json(
     app.clone().oneshot(req).await.unwrap().status()
 }
 
-async fn seed_mixed_permissions(db: &DbPool) {
-    let rows = [
-        ("perm-user-read", "IAM_USER_READ", "user", "read"),
-        ("perm-role-create", "IAM_ROLE_CREATE", "role", "create"),
-        (
-            "perm-tenant-create",
-            "IAM_TENANT_CREATE",
-            "tenant",
-            "create",
-        ),
-        ("perm-token-bt", "TOKEN_BOOTSTRAP_CREATE", "token", "create"),
-        ("perm-sys-update", "SYS_SETTING_UPDATE", "sys", "update"),
-        ("perm-cfg-reveal", "CFG_CONFIG_REVEAL", "cfg", "reveal"),
-        ("perm-aud-export", "AUD_LOG_EXPORT", "aud", "export"),
-    ];
-    for (id, code, res, act) in rows {
-        db_execute!(
-            db,
-            "INSERT INTO iam_permissions (id, name, code, category, resource, action, status, created_at, updated_at) \
-             VALUES (?, ?, ?, 'api', ?, ?, 'enabled', NOW(), NOW())",
-            id,
-            code,
-            code,
-            res,
-            act
-        )
-        .expect("seed permission");
-    }
-}
-
 async fn run_security_boundary_suite(db: DbPool, url: String) {
-    seed_mixed_permissions(&db).await;
+    // V013 (merged via FIX-D) seeds all 70 contract permissions including
+    // perm-iam-user-read and perm-token-bootstrap-create.
     let state = make_state(db.clone(), url);
     let app = build_router(state.clone());
 
@@ -310,7 +281,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
         send_json(
             &app,
             Method::GET,
-            "/iam/permissions/perm-user-read",
+            "/iam/permissions/perm-iam-user-read",
             None,
             None
         )
@@ -363,7 +334,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
             Some(json!({"role_ids": []})),
         ),
         (Method::GET, "/iam/permissions?page=1&size=10", None),
-        (Method::GET, "/iam/permissions/perm-user-read", None),
+        (Method::GET, "/iam/permissions/perm-iam-user-read", None),
         (
             Method::POST,
             "/iam/permissions",
@@ -373,10 +344,10 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
         ),
         (
             Method::PUT,
-            "/iam/permissions/perm-user-read",
+            "/iam/permissions/perm-iam-user-read",
             Some(json!({"name": "x"})),
         ),
-        (Method::DELETE, "/iam/permissions/perm-user-read", None),
+        (Method::DELETE, "/iam/permissions/perm-iam-user-read", None),
         (Method::GET, "/iam/org-units", None),
         (
             Method::POST,
@@ -461,7 +432,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
         Method::PUT,
         &format!("/iam/roles/{}/permissions", beta_role.id),
         Some(&beta_admin_tok),
-        Some(json!({"permission_ids": ["perm-token-bt"]})),
+        Some(json!({"permission_ids": ["perm-token-bootstrap-create"]})),
     )
     .await;
     assert_eq!(

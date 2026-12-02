@@ -201,7 +201,7 @@ impl AuthService {
         user_agent: &str,
     ) -> Result<LoginResponse, IamError> {
         let roles = self.get_user_roles(&user.id, user.tenant_id).await?;
-        let permissions = self.get_user_permissions(&user.id).await?;
+        let permissions = self.get_user_permissions(&user.id, user.tenant_id).await?;
 
         let cross_tenant = crate::authz::can_grant_cross_tenant(user.tenant_id, &roles);
         let ttl_secs = self.state.config.jwt.access_token_ttl_minutes * 60;
@@ -288,7 +288,7 @@ impl AuthService {
         }
 
         let roles = self.get_user_roles(&user.id, user.tenant_id).await?;
-        let permissions = self.get_user_permissions(&user.id).await?;
+        let permissions = self.get_user_permissions(&user.id, user.tenant_id).await?;
 
         let cross_tenant = crate::authz::can_grant_cross_tenant(user.tenant_id, &roles);
         let ttl_secs = self.state.config.jwt.access_token_ttl_minutes * 60;
@@ -420,7 +420,8 @@ impl AuthService {
         let roles: Vec<(String,)> = db_fetch_all!(
             &self.state.db,
             (String,),
-            "SELECT r.code FROM iam_roles r INNER JOIN iam_user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ? AND r.tenant_id = ? AND r.status = 'active' AND r.deleted_at IS NULL",
+            "SELECT r.code FROM iam_roles r INNER JOIN iam_user_roles ur ON r.id = ur.role_id \
+             WHERE ur.user_id = ? AND r.tenant_id = ? AND r.status = 'active' AND r.deleted_at IS NULL",
             user_id,
             tenant_id
         )?;
@@ -428,12 +429,30 @@ impl AuthService {
         Ok(roles.into_iter().map(|(code,)| code).collect())
     }
 
-    async fn get_user_permissions(&self, user_id: &str) -> Result<Vec<String>, IamError> {
+    async fn get_user_permissions(
+        &self,
+        user_id: &str,
+        tenant_id: i64,
+    ) -> Result<Vec<String>, IamError> {
+        // WP-IAM-SECURITY-01 FIX-D (IAM-P0-7): join iam_roles to filter out disabled
+        // and soft-deleted roles as well as disabled/soft-deleted permissions and
+        // enforce same-tenant role membership.
         let permissions: Vec<(String,)> = db_fetch_all!(
             &self.state.db,
             (String,),
-            "SELECT DISTINCT p.code FROM iam_permissions p INNER JOIN iam_role_permissions rp ON p.id = rp.permission_id INNER JOIN iam_user_roles ur ON rp.role_id = ur.role_id WHERE ur.user_id = ? AND p.status = 'enabled' AND p.deleted_at IS NULL",
-            user_id
+            "SELECT DISTINCT p.code \
+             FROM iam_permissions p \
+             INNER JOIN iam_role_permissions rp ON p.id = rp.permission_id \
+             INNER JOIN iam_user_roles ur ON rp.role_id = ur.role_id \
+             INNER JOIN iam_roles r ON ur.role_id = r.id \
+             WHERE ur.user_id = ? \
+               AND r.tenant_id = ? \
+               AND r.status = 'active' \
+               AND r.deleted_at IS NULL \
+               AND p.status = 'enabled' \
+               AND p.deleted_at IS NULL",
+            user_id,
+            tenant_id
         )?;
 
         Ok(permissions.into_iter().map(|(code,)| code).collect())

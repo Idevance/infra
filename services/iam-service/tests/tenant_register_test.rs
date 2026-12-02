@@ -243,7 +243,8 @@ async fn v004_migration_adds_tenant_id_and_rescopes_seed_role() {
     .unwrap();
     assert_eq!(tid, 1, "seed tenant_admin must be scoped to default tenant");
 
-    // seed role got all enabled permissions
+    // seed tenant_admin receives all enabled tenant-delegable permissions (platform-only
+    // permissions IAM_TENANT_*/TOKEN_*/SYS_*/CFG_CONFIG_REVEAL/AUD_LOG_EXPORT are platform_admin-only)
     let (pn,): (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM iam_role_permissions rp \
          JOIN iam_permissions p ON p.id = rp.permission_id \
@@ -253,15 +254,20 @@ async fn v004_migration_adds_tenant_id_and_rescopes_seed_role() {
     .fetch_one(&common::mysql_of(&ctx.state))
     .await
     .unwrap();
-    let (total,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM iam_permissions WHERE status = 'enabled' AND deleted_at IS NULL",
+    let (delegable_total,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM iam_permissions \
+         WHERE status = 'enabled' AND deleted_at IS NULL \
+           AND code NOT LIKE 'IAM_TENANT_%' \
+           AND code NOT LIKE 'TOKEN_%' \
+           AND code NOT LIKE 'SYS_%' \
+           AND code NOT IN ('CFG_CONFIG_REVEAL', 'AUD_LOG_EXPORT')",
     )
     .fetch_one(&common::mysql_of(&ctx.state))
     .await
     .unwrap();
     assert_eq!(
-        pn, total,
-        "seed tenant_admin must have all enabled permissions"
+        pn, delegable_total,
+        "seed tenant_admin must have all tenant-delegable enabled permissions"
     );
 
     // unique key rebuilt: uk_tenant_role_code (tenant_id, code) present, old code index gone

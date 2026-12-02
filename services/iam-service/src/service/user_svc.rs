@@ -483,31 +483,125 @@ impl UserService {
         let email = req.email.or(existing.email);
         let phone = req.phone.or(existing.phone);
         let avatar = req.avatar.or(existing.avatar);
+        let was_active = existing.status == "active";
         let status = req.status.unwrap_or(existing.status);
+        let newly_inactive = was_active && status != "active";
 
-        // 池级 QueryBuilder UPDATE → 双臂子函数（push_bind 自动产出方言占位符）。
-        match &self.state.db {
-            #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
-                update_profile_mysql(
-                    p, user_id, &nickname, &email, &phone, &avatar, &status, scope,
-                )
-                .await?
+        // WP-IAM-SECURITY-01 FIX-D: when disabling/locking a user, atomically revoke all
+        // refresh tokens and enqueue `iam.permission.changed` in the same transaction, then
+        // stamp Redis `perm_epoch` post-commit so active JWTs are rejected immediately.
+        if newly_inactive {
+            match &self.state.db {
+                #[cfg(feature = "mysql")]
+                digua_common_db::DbPool::Mysql(p) => {
+                    let mut tx = p.begin().await?;
+                    let mut qb =
+                        QueryBuilder::<sqlx::MySql>::new("UPDATE iam_users SET nickname = ");
+                    qb.push_bind(&nickname);
+                    qb.push(", email = ");
+                    qb.push_bind(&email);
+                    qb.push(", phone = ");
+                    qb.push_bind(&phone);
+                    qb.push(", avatar = ");
+                    qb.push_bind(&avatar);
+                    qb.push(", status = ");
+                    qb.push_bind(&status);
+                    qb.push(", updated_at = NOW()");
+                    qb.where_id(user_id);
+                    qb.and_tenant(scope);
+                    qb.push(" AND deleted_at IS NULL");
+                    qb.build().execute(&mut *tx).await?;
+
+                    sqlx::query(
+                        "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW() \
+                         WHERE user_id = ? AND revoked = FALSE",
+                    )
+                    .bind(user_id)
+                    .execute(&mut *tx)
+                    .await?;
+
+                    crate::service::perm_change::enqueue_permission_changed(
+                        &mut AnyTx::Mysql(&mut tx),
+                        self.state.outbox_repo.as_ref(),
+                        &[user_id.to_string()],
+                        "user_disabled",
+                        None,
+                    )
+                    .await?;
+                    tx.commit().await?;
+                }
+                #[cfg(feature = "postgres")]
+                digua_common_db::DbPool::Postgres(p) => {
+                    let mut tx = p.begin().await?;
+                    let mut qb =
+                        QueryBuilder::<sqlx::Postgres>::new("UPDATE iam_users SET nickname = ");
+                    qb.push_bind(&nickname);
+                    qb.push(", email = ");
+                    qb.push_bind(&email);
+                    qb.push(", phone = ");
+                    qb.push_bind(&phone);
+                    qb.push(", avatar = ");
+                    qb.push_bind(&avatar);
+                    qb.push(", status = ");
+                    qb.push_bind(&status);
+                    qb.push(", updated_at = NOW()");
+                    qb.where_id(user_id);
+                    qb.and_tenant(scope);
+                    qb.push(" AND deleted_at IS NULL");
+                    qb.build().execute(&mut *tx).await?;
+
+                    sqlx::query(
+                        "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW() \
+                         WHERE user_id = $1 AND revoked = FALSE",
+                    )
+                    .bind(user_id)
+                    .execute(&mut *tx)
+                    .await?;
+
+                    crate::service::perm_change::enqueue_permission_changed(
+                        &mut AnyTx::Postgres(&mut tx),
+                        self.state.outbox_repo.as_ref(),
+                        &[user_id.to_string()],
+                        "user_disabled",
+                        None,
+                    )
+                    .await?;
+                    tx.commit().await?;
+                }
+                #[allow(unreachable_patterns)]
+                _ => {
+                    return Err(IamError::Internal(
+                        "user disable tx: dialect feature not enabled".into(),
+                    ))
+                }
             }
-            #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
-                update_profile_pg(
-                    p, user_id, &nickname, &email, &phone, &avatar, &status, scope,
-                )
-                .await?
-            }
-            #[allow(unreachable_patterns)]
-            _ => {
-                return Err(IamError::Internal(
-                    "user update write: dialect feature not enabled".into(),
-                ))
-            }
-        };
+            crate::service::perm_change::stamp_perm_epochs(&self.state, &[user_id.to_string()])
+                .await;
+        } else {
+            // 池级 QueryBuilder UPDATE → 双臂子函数（push_bind 自动产出方言占位符）。
+            match &self.state.db {
+                #[cfg(feature = "mysql")]
+                digua_common_db::DbPool::Mysql(p) => {
+                    update_profile_mysql(
+                        p, user_id, &nickname, &email, &phone, &avatar, &status, scope,
+                    )
+                    .await?
+                }
+                #[cfg(feature = "postgres")]
+                digua_common_db::DbPool::Postgres(p) => {
+                    update_profile_pg(
+                        p, user_id, &nickname, &email, &phone, &avatar, &status, scope,
+                    )
+                    .await?
+                }
+                #[allow(unreachable_patterns)]
+                _ => {
+                    return Err(IamError::Internal(
+                        "user update write: dialect feature not enabled".into(),
+                    ))
+                }
+            };
+        }
 
         let user = match &self.state.db {
             #[cfg(feature = "mysql")]
@@ -547,6 +641,23 @@ impl UserService {
                     return Err(IamError::UserNotFound);
                 }
 
+                sqlx::query(
+                    "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW() \
+                     WHERE user_id = ? AND revoked = FALSE",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                crate::service::perm_change::enqueue_permission_changed(
+                    &mut AnyTx::Mysql(&mut tx),
+                    self.state.outbox_repo.as_ref(),
+                    &[user_id.to_string()],
+                    "user_deleted",
+                    None,
+                )
+                .await?;
+
                 let mut envelope = Envelope::new(
                     "iam-service",
                     IamUserDeleted {
@@ -578,6 +689,23 @@ impl UserService {
                     return Err(IamError::UserNotFound);
                 }
 
+                sqlx::query(
+                    "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW() \
+                     WHERE user_id = $1 AND revoked = FALSE",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                crate::service::perm_change::enqueue_permission_changed(
+                    &mut AnyTx::Postgres(&mut tx),
+                    self.state.outbox_repo.as_ref(),
+                    &[user_id.to_string()],
+                    "user_deleted",
+                    None,
+                )
+                .await?;
+
                 let mut envelope = Envelope::new(
                     "iam-service",
                     IamUserDeleted {
@@ -600,6 +728,8 @@ impl UserService {
                 ))
             }
         }
+
+        crate::service::perm_change::stamp_perm_epochs(&self.state, &[user_id.to_string()]).await;
 
         Ok(())
     }
@@ -889,10 +1019,13 @@ impl UserService {
         // tenant 1, yielding empty/wrong role sets for users in other tenants.
         // For Single scope the user row already passed the tenant filter, so
         // `tenant_id == scope.tenant_id()` holds there.
+        // WP-IAM-SECURITY-01 FIX-D (IAM-P0-7): strictly exclude disabled/soft-deleted
+        // roles and disabled/soft-deleted permissions from OAuth2/refresh claims.
         let roles: Vec<String> = db_fetch_all!(
             &self.state.db,
             (String,),
-            "SELECT r.code FROM iam_roles r JOIN iam_user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ? AND r.tenant_id = ? AND r.deleted_at IS NULL",
+            "SELECT r.code FROM iam_roles r JOIN iam_user_roles ur ON r.id = ur.role_id \
+             WHERE ur.user_id = ? AND r.tenant_id = ? AND r.status = 'active' AND r.deleted_at IS NULL",
             user_id,
             tenant_id
         )?
@@ -903,8 +1036,17 @@ impl UserService {
         let permissions: Vec<String> = db_fetch_all!(
             &self.state.db,
             (String,),
-
-            "SELECT p.code FROM iam_permissions p JOIN iam_role_permissions rp ON p.id = rp.permission_id JOIN iam_user_roles ur ON rp.role_id = ur.role_id JOIN iam_roles r ON ur.role_id = r.id WHERE ur.user_id = ? AND r.tenant_id = ? AND p.deleted_at IS NULL",
+            "SELECT DISTINCT p.code \
+             FROM iam_permissions p \
+             JOIN iam_role_permissions rp ON p.id = rp.permission_id \
+             JOIN iam_user_roles ur ON rp.role_id = ur.role_id \
+             JOIN iam_roles r ON ur.role_id = r.id \
+             WHERE ur.user_id = ? \
+               AND r.tenant_id = ? \
+               AND r.status = 'active' \
+               AND r.deleted_at IS NULL \
+               AND p.status = 'enabled' \
+               AND p.deleted_at IS NULL",
             user_id,
             tenant_id
         )?
