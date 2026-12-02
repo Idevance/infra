@@ -120,7 +120,7 @@ pub async fn get_file_info_with_store<S: FileMetadataStore + ?Sized>(
 /// (WP-1C-S2): size limit, scope ruling, temporary TTL, SHA-256 over the
 /// uploaded bytes, object write, metadata persistence, and the compensating
 /// object delete when persistence fails.
-// check-tenant-scope: tenant_id only from the verified TenantScope (fail-closed)
+// check-tenant-scope: delegated (tenant_id only from the verified TenantScope, fail-closed)
 pub async fn upload_with_store<S: FileMetadataStore + ?Sized>(
     store: &S,
     storage: &dyn ObjectStore,
@@ -366,6 +366,7 @@ impl FileService {
         &self.pool
     }
 
+    // check-tenant-scope: delegated (upload_with_store resolves tenant_id from the verified TenantScope)
     pub async fn upload(
         &self,
         data: Bytes,
