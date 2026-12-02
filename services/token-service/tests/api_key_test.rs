@@ -28,7 +28,7 @@ fn app(state: token_service::TokenServerState) -> axum::Router {
 
 #[tokio::test]
 async fn create_api_key_with_user_and_expiry() {
-    let state = common::build_state(common::spawn_mysql().await);
+    let state = common::build_state_inmemory();
 
     let req = Request::builder()
         .method("POST")
@@ -55,6 +55,24 @@ async fn create_api_key_with_user_and_expiry() {
     assert!(!v["api_key_id"].as_str().unwrap().is_empty());
     assert!(!v["api_key_secret"].as_str().unwrap().is_empty());
 
+    // 第二个 key 的名字不匹配 keyword：只有一个 key 时，即使 handler 丢掉
+    // keyword 过滤、返回全部，下面的 find 也会"通过"。
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api-keys")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "name": "other-tool",
+                "permissions": ["PM_MCP_READ"],
+                "grant_types": ["client_credentials"]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let resp = app(state.clone()).oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
     // 列表里该条必须带出 user_id / expires_at
     let req = Request::builder()
         .method("GET")
@@ -78,11 +96,15 @@ async fn create_api_key_with_user_and_expiry() {
         item["expires_at"].as_str().is_some(),
         "expires_at should be serialized in list item"
     );
+    assert_eq!(
+        v["total"], 1,
+        "keyword 过滤必须真正生效：不匹配的 key 不得出现在结果里"
+    );
 }
 
 #[tokio::test]
 async fn create_api_key_with_invalid_expiry_is_400() {
-    let state = common::build_state(common::spawn_mysql().await);
+    let state = common::build_state_inmemory();
 
     let req = Request::builder()
         .method("POST")
@@ -103,7 +125,7 @@ async fn create_api_key_with_invalid_expiry_is_400() {
 
 #[tokio::test]
 async fn create_admin_client_with_user_and_expiry() {
-    let state = common::build_state(common::spawn_mysql().await);
+    let state = common::build_state_inmemory();
 
     let req = Request::builder()
         .method("POST")

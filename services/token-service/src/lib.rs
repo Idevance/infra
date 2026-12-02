@@ -121,6 +121,13 @@ pub struct TokenServerState {
     /// `service_jwt_bootstrap_token_admins`；与 grant 清单**完全独立**
     /// （能管 grant ≠ 能管服务身份凭据）。**空 = fail-closed**。
     pub service_jwt_bootstrap_token_admins: Arc<Vec<String>>,
+    /// Ephemeral token state (revoked JTIs / refresh markers / auth codes).
+    /// Production wires `SqlTokenStore`; tests inject `InMemoryTokenStore` to
+    /// run the HTTP layer without a database. SQL fidelity is owned by the
+    /// store contract suite, not by the HTTP tests.
+    pub token_store: Arc<dyn crate::store::TokenStore>,
+    /// OAuth client registry (`token_oauth_clients`), same injection model.
+    pub oauth_client_store: Arc<dyn crate::store::OAuthClientStore>,
 }
 
 impl TokenServerState {

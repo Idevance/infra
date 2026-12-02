@@ -20,10 +20,16 @@ use tower::ServiceExt;
 
 use common::TEST_PUBLIC_PEM;
 
-/// 真实 DB pool + 测试密钥的 state（client 查询必须走真库）。
-async fn build_state() -> token_service::TokenServerState {
-    let pool = common::spawn_mysql().await;
-    common::build_state(pool)
+/// 零 DB：经注入的内存 store 走 HTTP → handler → service。client 查询"真正
+/// 落库"由 store contract 测试（MySQL 臂）承担。
+fn build_state() -> token_service::TokenServerState {
+    common::build_state_inmemory()
+}
+
+/// Real MySQL + the default (SQL) store assembly — only the assembly smoke
+/// case (`client_credentials_issues_token_for_bound_user`) uses this.
+async fn build_state_real_db() -> token_service::TokenServerState {
+    common::build_state(common::spawn_mysql().await)
 }
 
 fn app(state: token_service::TokenServerState) -> axum::Router {
@@ -37,7 +43,7 @@ fn app(state: token_service::TokenServerState) -> axum::Router {
 
 /// user_id 绑定 + 未过期的 client。
 async fn seed_client(
-    pool: &token_service::db::DbPool,
+    store: &dyn token_service::store::OAuthClientStore,
     client_id: &str,
     secret: &str,
     user_id: Option<&str>,
@@ -55,15 +61,20 @@ async fn seed_client(
         user_id: user_id.map(|s| s.into()),
         expires_at,
     };
-    token_service::service::oauth_client_svc::insert(pool, &c)
-        .await
-        .unwrap();
+    store.insert(&c).await.unwrap();
 }
 
 #[tokio::test]
 async fn client_credentials_issues_token_for_bound_user() {
-    let state = build_state().await;
-    seed_client(&state.db, "ak-mcp", "mcp-secret", Some("usr-abc123"), None).await;
+    let state = build_state_real_db().await;
+    seed_client(
+        state.oauth_client_store.as_ref(),
+        "ak-mcp",
+        "mcp-secret",
+        Some("usr-abc123"),
+        None,
+    )
+    .await;
 
     // 表单编码（SDK 的实际格式）
     let req = Request::builder()
@@ -99,8 +110,15 @@ async fn client_credentials_issues_token_for_bound_user() {
 
 #[tokio::test]
 async fn client_credentials_accepts_json_body_too() {
-    let state = build_state().await;
-    seed_client(&state.db, "ak-json", "json-secret", Some("usr-json"), None).await;
+    let state = build_state();
+    seed_client(
+        state.oauth_client_store.as_ref(),
+        "ak-json",
+        "json-secret",
+        Some("usr-json"),
+        None,
+    )
+    .await;
 
     // 既有调用方可能用 JSON —— 两种编码都要接受
     let req = Request::builder()
@@ -123,9 +141,16 @@ async fn client_credentials_accepts_json_body_too() {
 
 #[tokio::test]
 async fn client_credentials_rejects_machine_identity_client() {
-    let state = build_state().await;
+    let state = build_state();
     // user_id 为 NULL 的 client 不能走 client_credentials（无 sub 可签）
-    seed_client(&state.db, "ak-machine", "machine-secret", None, None).await;
+    seed_client(
+        state.oauth_client_store.as_ref(),
+        "ak-machine",
+        "machine-secret",
+        None,
+        None,
+    )
+    .await;
 
     let req = Request::builder()
         .method("POST")
@@ -142,9 +167,9 @@ async fn client_credentials_rejects_machine_identity_client() {
 
 #[tokio::test]
 async fn client_credentials_rejects_expired_key() {
-    let state = build_state().await;
+    let state = build_state();
     seed_client(
-        &state.db,
+        state.oauth_client_store.as_ref(),
         "ak-expired",
         "expired-secret",
         Some("usr-expired"),
@@ -167,9 +192,9 @@ async fn client_credentials_rejects_expired_key() {
 
 #[tokio::test]
 async fn client_credentials_rejects_wrong_secret() {
-    let state = build_state().await;
+    let state = build_state();
     seed_client(
-        &state.db,
+        state.oauth_client_store.as_ref(),
         "ak-wrong",
         "right-secret",
         Some("usr-wrong"),
@@ -192,7 +217,7 @@ async fn client_credentials_rejects_wrong_secret() {
 
 #[tokio::test]
 async fn client_credentials_rejects_unknown_client() {
-    let state = build_state().await;
+    let state = build_state();
 
     let req = Request::builder()
         .method("POST")
@@ -210,10 +235,15 @@ async fn client_credentials_rejects_unknown_client() {
 #[tokio::test]
 async fn authorization_code_still_works_with_json_body() {
     // 既有分支行为不能被新编码分发破坏
-    let state = build_state().await;
-    token_service::service::auth_code_svc::save(&state.db, "ac-1", "user-42", 3600)
-        .await
-        .unwrap();
+    let state = build_state();
+    token_service::service::auth_code_svc::save_with_store(
+        state.token_store.as_ref(),
+        "ac-1",
+        "user-42",
+        3600,
+    )
+    .await
+    .unwrap();
 
     let req = Request::builder()
         .method("POST")
