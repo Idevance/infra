@@ -3,6 +3,8 @@
 name: Logic Tests Cache Experiment
 
 on:
+  push:
+    branches: [refactor/cargo-feature-forwarding]
   pull_request:
     branches: [main]
 
