@@ -5,6 +5,18 @@ use axum::{
     http::header,
     Router,
 };
+use digua_authz::perms::perms;
+use digua_jwt_ctx::{Principal, TenantScope};
+
+fn require_export_perm(principal: &Principal) -> AppResult<()> {
+    if !principal.has_permission(perms::AUD_LOG_EXPORT) {
+        return Err(AppError::forbidden(
+            "AUD_AUTHZ_4002",
+            "AUD_LOG_EXPORT permission required",
+        ));
+    }
+    Ok(())
+}
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -35,11 +47,18 @@ pub fn routes(state: AppState) -> Router {
     ),
     tag = "compliance"
 )]
+// check-tenant-scope: delegated
 pub async fn export_operation_csv(
     State(state): State<AppState>,
+    principal: Principal,
+    scope: TenantScope,
     Path(user_id): Path<String>,
 ) -> AppResult<impl axum::response::IntoResponse> {
-    let logs = state.audit.get_user_operation_logs(&user_id, 10000).await?;
+    require_export_perm(&principal)?;
+    let logs = state
+        .audit
+        .get_user_operation_logs_scoped(&user_id, 10000, &scope)
+        .await?;
 
     let mut csv =
         String::from("id,user_id,action,resource,resource_id,request_id,ip_address,created_at\n");
@@ -72,11 +91,18 @@ pub async fn export_operation_csv(
     ),
     tag = "compliance"
 )]
+// check-tenant-scope: delegated
 pub async fn export_operation_json(
     State(state): State<AppState>,
+    principal: Principal,
+    scope: TenantScope,
     Path(user_id): Path<String>,
 ) -> AppResult<impl axum::response::IntoResponse> {
-    let logs = state.audit.get_user_operation_logs(&user_id, 10000).await?;
+    require_export_perm(&principal)?;
+    let logs = state
+        .audit
+        .get_user_operation_logs_scoped(&user_id, 10000, &scope)
+        .await?;
     let json = serde_json::to_string_pretty(&logs)
         .map_err(|e| AppError::internal("EXPORT_JSON", e.to_string()))?;
 
@@ -95,11 +121,18 @@ pub async fn export_operation_json(
     ),
     tag = "compliance"
 )]
+// check-tenant-scope: delegated
 pub async fn export_login_csv(
     State(state): State<AppState>,
+    principal: Principal,
+    scope: TenantScope,
     Path(user_id): Path<String>,
 ) -> AppResult<impl axum::response::IntoResponse> {
-    let logs = state.audit.get_user_login_logs(&user_id, 10000).await?;
+    require_export_perm(&principal)?;
+    let logs = state
+        .audit
+        .get_user_login_logs_scoped(&user_id, 10000, &scope)
+        .await?;
 
     let mut csv = String::from("id,user_id,username,success,fail_reason,ip_address,location,user_agent,request_id,created_at\n");
     for log in logs {

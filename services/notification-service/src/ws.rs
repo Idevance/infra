@@ -28,11 +28,11 @@ pub async fn upgrade(
     principal: Principal,
     ws: WebSocketUpgrade,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle(socket, principal.user_id, s.hub))
+    ws.on_upgrade(move |socket| handle(socket, principal.tenant_id, principal.user_id, s.hub))
 }
 
-async fn handle(socket: WebSocket, user_id: String, hub: WsHub) {
-    let mut rx = hub.subscribe(user_id).await;
+async fn handle(socket: WebSocket, tenant_id: i64, user_id: String, hub: WsHub) {
+    let mut rx = hub.subscribe(tenant_id, user_id).await;
     let (mut tx, mut rx_in) = socket.split();
     loop {
         tokio::select! {

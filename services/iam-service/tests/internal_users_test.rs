@@ -182,12 +182,12 @@ async fn call(app: axum::Router, path: &str, tenant_id: i64) -> (StatusCode, ser
     // Phase 5-B: /iam/internal/* requires service-jwt with aud=iam-service.
     // Mint one using the test fixture private key.
     let now = chrono::Utc::now().timestamp();
+    let jwt_tid: i64 = tenant_id;
     let claims = serde_json::json!({
         "iss": "token-service",
         "sub": "test-caller",
         "aud": "iam-service",
-        "tid": 1i64,  // JWT must always have valid i64; the path's tid
-                       // (which may be "abc" or missing) is tested separately
+        "tid": jwt_tid,
         "iat": now,
         "exp": now + 3600,
         "roles": ["service"],
@@ -259,6 +259,40 @@ async fn internal_users_tenant_isolation() {
     seed_tenant_user(&ctx.state, 2, "u2").await;
     bind_user_to_role(&ctx.state, "u1", "r1").await;
     bind_user_to_role(&ctx.state, "u2", "r1").await;
+
+    // Negative check (WP-RELEASE-FIX-2 TEN-P1-2): tid=1 service-jwt querying ?tenant_id=2 MUST get 403.
+    let now = chrono::Utc::now().timestamp();
+    let t1_jwt = sign_token(
+        TEST_TOKEN_PRIVATE_PEM,
+        &serde_json::json!({
+            "iss": "token-service",
+            "sub": "test-caller",
+            "aud": "iam-service",
+            "tid": 1i64,
+            "iat": now,
+            "exp": now + 3600,
+            "roles": ["service"],
+        }),
+        Duration::from_secs(3600),
+    )
+    .expect("sign t1 service jwt");
+    let denied_resp = ctx
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/iam/internal/users/by-role/r1?tenant_id=2")
+                .header("Authorization", format!("Bearer {t1_jwt}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        denied_resp.status(),
+        StatusCode::FORBIDDEN,
+        "single-tenant tid=1 service-jwt must NOT query ?tenant_id=2"
+    );
 
     let (status, body) = call(ctx.app, "/iam/internal/users/by-role/r1", 2).await;
     assert_eq!(status, StatusCode::OK);

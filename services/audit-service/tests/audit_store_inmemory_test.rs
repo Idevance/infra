@@ -63,6 +63,7 @@ fn log(
 ) -> audit_service::models::OperationLog {
     audit_service::models::OperationLog {
         id,
+        tenant_id: 1,
         user_id: user_id.to_string(),
         action: action.to_string(),
         resource: resource.to_string(),

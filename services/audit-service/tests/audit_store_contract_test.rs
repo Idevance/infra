@@ -75,6 +75,7 @@ fn contract_dataset() -> Vec<OperationLog> {
     let now = Utc::now();
     let mk = |id, user: &str, action: &str, resource: &str, age_min: i64| OperationLog {
         id,
+        tenant_id: 1,
         user_id: user.to_string(),
         action: action.to_string(),
         resource: resource.to_string(),

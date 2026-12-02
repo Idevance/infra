@@ -7,12 +7,13 @@ use axum::{
 };
 use digua_jwt_ctx::Principal;
 
-/// 2026-11-05 review (P0-4): retention write endpoints physically delete
-/// audit data — they require an admin-class principal (platform admin or an
-/// explicit admin role), on top of the router-level user-jwt gate.
+/// 2026-11-05 review (P0-4) + WP-RELEASE-FIX-2 (TEN-P0-1): retention write
+/// endpoints physically delete audit data across ALL tenants — they now
+/// require a **trusted platform administrator** (cross_tenant, tenant_id == 1,
+/// explicit `platform_admin` role), closing the loophole where any single
+/// tenant's `admin` could wipe global logs.
 fn require_audit_admin(principal: &Principal) -> AppResult<()> {
-    if principal.cross_tenant || principal.has_role("admin") || principal.has_role("platform_admin")
-    {
+    if principal.cross_tenant && principal.tenant_id == 1 && principal.has_role("platform_admin") {
         Ok(())
     } else {
         Err(AppError::forbidden(
@@ -20,6 +21,17 @@ fn require_audit_admin(principal: &Principal) -> AppResult<()> {
             "audit retention admin required",
         ))
     }
+}
+
+/// WP-RELEASE-FIX-2 (TEN-P0-1): retention READ endpoints also require `AUD_LOG_READ`.
+fn require_audit_read(principal: &Principal) -> AppResult<()> {
+    if !principal.has_permission(digua_authz::perms::perms::AUD_LOG_READ) {
+        return Err(AppError::forbidden(
+            "AUD_AUTHZ_4001",
+            "AUD_LOG_READ permission required",
+        ));
+    }
+    Ok(())
 }
 
 /// 2026-11-05 review (P0-4): minimum audit retention. Previously there was
@@ -55,7 +67,11 @@ pub fn routes(state: AppState) -> Router {
     ),
     tag = "retention"
 )]
-pub async fn get_retention_stats(State(state): State<AppState>) -> AppResult<Json<RetentionStats>> {
+pub async fn get_retention_stats(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> AppResult<Json<RetentionStats>> {
+    require_audit_read(&principal)?;
     let stats = state.cleanup.get_stats().await?;
     Ok(Json(stats))
 }
@@ -71,7 +87,9 @@ pub async fn get_retention_stats(State(state): State<AppState>) -> AppResult<Jso
 )]
 pub async fn get_retention_policy(
     State(state): State<AppState>,
+    principal: Principal,
 ) -> AppResult<Json<crate::models::RetentionPolicy>> {
+    require_audit_read(&principal)?;
     let policy = state.cleanup.get_policy().await;
     Ok(Json(policy))
 }
@@ -157,8 +175,10 @@ pub async fn trigger_cleanup(
 )]
 pub async fn get_data_stage(
     State(state): State<AppState>,
+    principal: Principal,
     Path(created_at): Path<String>,
 ) -> AppResult<Json<serde_json::Value>> {
+    require_audit_read(&principal)?;
     use chrono::{DateTime, Utc};
 
     let created = DateTime::parse_from_rfc3339(&created_at)

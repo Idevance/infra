@@ -40,6 +40,7 @@ impl AuthService {
             Some((id,)) => id,
             None => {
                 self.record_login_failure(
+                    1,
                     &req.username,
                     None,
                     ip_address,
@@ -63,6 +64,7 @@ impl AuthService {
             Some(u) => u,
             None => {
                 self.record_login_failure(
+                    tenant_id,
                     &req.username,
                     None,
                     ip_address,
@@ -76,6 +78,7 @@ impl AuthService {
 
         if !user.status.is_active() {
             self.record_login_failure(
+                user.tenant_id,
                 &user.username,
                 Some(&user.id),
                 ip_address,
@@ -89,6 +92,7 @@ impl AuthService {
         if let Some(expired_at) = user.password_expired_at {
             if expired_at < Utc::now() {
                 self.record_login_failure(
+                    user.tenant_id,
                     &user.username,
                     Some(&user.id),
                     ip_address,
@@ -105,6 +109,7 @@ impl AuthService {
 
         if !valid {
             self.record_login_failure(
+                user.tenant_id,
                 &user.username,
                 Some(&user.id),
                 ip_address,
@@ -486,8 +491,10 @@ impl AuthService {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn record_login_failure(
         &self,
+        tenant_id: i64,
         username: &str,
         user_id: Option<&str>,
         ip: &str,
@@ -500,11 +507,12 @@ impl AuthService {
             digua_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
-                    "INSERT INTO iam_login_logs (id, user_id, username, ip_address, user_agent, \
+                    "INSERT INTO iam_login_logs (id, tenant_id, user_id, username, ip_address, user_agent, \
                      login_type, success, error_message, created_at) \
-                     VALUES (?, ?, ?, ?, ?, 'password', false, ?, NOW())",
+                     VALUES (?, ?, ?, ?, ?, ?, 'password', false, ?, NOW())",
                 )
                 .bind(nanoid!())
+                .bind(tenant_id)
                 .bind(user_id)
                 .bind(username)
                 .bind(ip)
@@ -522,7 +530,7 @@ impl AuthService {
                         reason: reason.to_string(),
                     },
                 )
-                .with_tenant_id("1");
+                .with_tenant_id(tenant_id.to_string());
                 self.state
                     .outbox_repo
                     .enqueue(&mut AnyTx::Mysql(&mut tx), &mut envelope)
@@ -535,11 +543,12 @@ impl AuthService {
             digua_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
-                    "INSERT INTO iam_login_logs (id, user_id, username, ip_address, user_agent, \
+                    "INSERT INTO iam_login_logs (id, tenant_id, user_id, username, ip_address, user_agent, \
                      login_type, success, error_message, created_at) \
-                     VALUES ($1, $2, $3, $4, $5, 'password', false, $6, NOW())",
+                     VALUES ($1, $2, $3, $4, $5, $6, 'password', false, $7, NOW())",
                 )
                 .bind(nanoid!())
+                .bind(tenant_id)
                 .bind(user_id)
                 .bind(username)
                 .bind(ip)
@@ -557,7 +566,7 @@ impl AuthService {
                         reason: reason.to_string(),
                     },
                 )
-                .with_tenant_id("1");
+                .with_tenant_id(tenant_id.to_string());
                 self.state
                     .outbox_repo
                     .enqueue(&mut AnyTx::Postgres(&mut tx), &mut envelope)

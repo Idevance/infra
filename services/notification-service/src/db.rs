@@ -1056,7 +1056,33 @@ impl Db {
         for (t, id) in scopes {
             match t {
                 crate::models::ScopeType::User => {
-                    out.insert(id.clone());
+                    // WP-RELEASE-FIX-2 (TEN-P1-3): prevent cross-tenant ScopeType::User injection.
+                    // If `id` is known in `ntf_user_projection` ONLY under a different tenant,
+                    // reject it. (Allows same-tenant users or unprojected legacy test IDs when
+                    // no foreign tenant owns that user_id.)
+                    let foreign_owner: Option<(i64,)> = db_fetch_optional!(
+                        &self.pool,
+                        (i64,),
+                        "SELECT tenant_id FROM ntf_user_projection WHERE user_id = ? AND tenant_id != ? LIMIT 1",
+                        id,
+                        tenant_id
+                    )?;
+                    let same_tenant_owner: Option<(i64,)> = db_fetch_optional!(
+                        &self.pool,
+                        (i64,),
+                        "SELECT tenant_id FROM ntf_user_projection WHERE user_id = ? AND tenant_id = ? LIMIT 1",
+                        id,
+                        tenant_id
+                    )?;
+                    if same_tenant_owner.is_some() || foreign_owner.is_none() {
+                        out.insert(id.clone());
+                    } else {
+                        tracing::warn!(
+                            target_user_id = %id,
+                            announcement_tenant = tenant_id,
+                            "blocked cross-tenant ScopeType::User recipient"
+                        );
+                    }
                 }
                 crate::models::ScopeType::Role => {
                     // 归属表 #6 类：JSON 包含判断两侧语法不同（US-6 显式分支，

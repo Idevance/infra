@@ -4,7 +4,10 @@ use crate::models::{
 };
 use crate::store::OperationLogStore;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
-use digua_common_db::{db_fetch_all, db_fetch_optional, db_qb_fetch_all, db_qb_fetch_one, DbPool};
+use digua_common_db::{
+    db_fetch_all, db_fetch_optional, db_qb_fetch_all, db_qb_fetch_one, DbPool, WithTenantScope,
+};
+use digua_jwt_ctx::TenantScope;
 
 /// 审计日志查询服务。
 ///
@@ -82,12 +85,157 @@ impl AuditService {
     /// - **`if let` 必须包住整段 `push` + `push_bind`**。把 `Option` 直接 `push_bind`
     ///   会生成 `AND user_id = $1`（`$1` 为 NULL），在三值逻辑下永不匹配 →
     ///   静默返回空集，且不报任何错。
+    pub async fn get_user_operation_logs_scoped(
+        &self,
+        user_id: &str,
+        limit: i64,
+        scope: &TenantScope,
+    ) -> AppResult<Vec<OperationLog>> {
+        let logs: Vec<OperationLog> = db_qb_fetch_all!(&self.pool, OperationLog, |qb| {
+            qb.push("SELECT * FROM audit_operation_logs WHERE user_id = ")
+                .push_bind(user_id);
+            qb.and_tenant(scope);
+            qb.push(" ORDER BY created_at DESC LIMIT ").push_bind(limit);
+        })?;
+        Ok(logs)
+    }
+
+    pub async fn get_user_login_logs_scoped(
+        &self,
+        user_id: &str,
+        limit: i64,
+        scope: &TenantScope,
+    ) -> AppResult<Vec<LoginLog>> {
+        let logs: Vec<LoginLog> = db_qb_fetch_all!(&self.pool, LoginLog, |qb| {
+            qb.push("SELECT * FROM audit_login_logs WHERE user_id = ")
+                .push_bind(user_id);
+            qb.and_tenant(scope);
+            qb.push(" ORDER BY created_at DESC LIMIT ").push_bind(limit);
+        })?;
+        Ok(logs)
+    }
+
+    /// Tenant-scoped operation log query (WP-RELEASE-FIX-2 TEN-P0-1).
+    pub async fn query_operation_logs_scoped(
+        &self,
+        query: QueryOperationLogs,
+        scope: &TenantScope,
+    ) -> AppResult<PagedOperationLogs> {
+        let page = query.page.unwrap_or(1).max(1);
+        let size = query.size.unwrap_or(20).clamp(1, 200);
+        let offset = ((page - 1) * size) as i64;
+
+        let user_id_ref = query.user_id.as_deref();
+        let action_ref = query.action.as_deref();
+        let resource_ref = query.resource.as_deref();
+        let start_time = parse_time_bound(query.start_time.as_deref(), "start_time")?;
+        let end_time = parse_time_bound(query.end_time.as_deref(), "end_time")?;
+
+        let total: (i64,) = db_qb_fetch_one!(&self.pool, (i64,), |qb| {
+            qb.push("SELECT COUNT(*) FROM audit_operation_logs WHERE 1 = 1");
+            qb.and_tenant(scope);
+            if let Some(v) = user_id_ref {
+                qb.push(" AND user_id = ").push_bind(v);
+            }
+            if let Some(v) = action_ref {
+                qb.push(" AND action = ").push_bind(v);
+            }
+            if let Some(v) = resource_ref {
+                qb.push(" AND resource = ").push_bind(v);
+            }
+        })?;
+
+        let logs: Vec<OperationLog> = db_qb_fetch_all!(&self.pool, OperationLog, |qb| {
+            qb.push("SELECT * FROM audit_operation_logs WHERE 1 = 1");
+            qb.and_tenant(scope);
+            if let Some(v) = user_id_ref {
+                qb.push(" AND user_id = ").push_bind(v);
+            }
+            if let Some(v) = action_ref {
+                qb.push(" AND action = ").push_bind(v);
+            }
+            if let Some(v) = resource_ref {
+                qb.push(" AND resource = ").push_bind(v);
+            }
+            if let Some(v) = start_time {
+                qb.push(" AND created_at >= ").push_bind(v);
+            }
+            if let Some(v) = end_time {
+                qb.push(" AND created_at <= ").push_bind(v);
+            }
+            qb.push(" ORDER BY created_at DESC LIMIT ")
+                .push_bind(size as i64);
+            qb.push(" OFFSET ").push_bind(offset);
+        })?;
+
+        Ok(PagedOperationLogs {
+            items: logs,
+            total: total.0,
+            page,
+            size,
+        })
+    }
+
+    /// Tenant-scoped login log query (WP-RELEASE-FIX-2 TEN-P0-1).
+    pub async fn query_login_logs_scoped(
+        &self,
+        query: QueryLoginLogs,
+        scope: &TenantScope,
+    ) -> AppResult<PagedLoginLogs> {
+        let page = query.page.unwrap_or(1).max(1);
+        let size = query.size.unwrap_or(20).clamp(1, 200);
+        let offset = ((page - 1) * size) as i64;
+
+        let username_ref = query.username.as_deref();
+        let success = query.success;
+        let start_time = parse_time_bound(query.start_time.as_deref(), "start_time")?;
+        let end_time = parse_time_bound(query.end_time.as_deref(), "end_time")?;
+
+        let total: (i64,) = db_qb_fetch_one!(&self.pool, (i64,), |qb| {
+            qb.push("SELECT COUNT(*) FROM audit_login_logs WHERE 1 = 1");
+            qb.and_tenant(scope);
+            if let Some(v) = username_ref {
+                qb.push(" AND username = ").push_bind(v);
+            }
+            if let Some(v) = success {
+                qb.push(" AND success = ").push_bind(v);
+            }
+        })?;
+
+        let logs: Vec<LoginLog> = db_qb_fetch_all!(&self.pool, LoginLog, |qb| {
+            qb.push("SELECT * FROM audit_login_logs WHERE 1 = 1");
+            qb.and_tenant(scope);
+            if let Some(v) = username_ref {
+                qb.push(" AND username = ").push_bind(v);
+            }
+            if let Some(v) = success {
+                qb.push(" AND success = ").push_bind(v);
+            }
+            if let Some(v) = start_time {
+                qb.push(" AND created_at >= ").push_bind(v);
+            }
+            if let Some(v) = end_time {
+                qb.push(" AND created_at <= ").push_bind(v);
+            }
+            qb.push(" ORDER BY created_at DESC LIMIT ")
+                .push_bind(size as i64);
+            qb.push(" OFFSET ").push_bind(offset);
+        })?;
+
+        Ok(PagedLoginLogs {
+            items: logs,
+            total: total.0,
+            page,
+            size,
+        })
+    }
+
     pub async fn query_operation_logs(
         &self,
         query: QueryOperationLogs,
     ) -> AppResult<PagedOperationLogs> {
-        let page = query.page.unwrap_or(1);
-        let size = query.size.unwrap_or(20);
+        let page = query.page.unwrap_or(1).max(1);
+        let size = query.size.unwrap_or(20).clamp(1, 200);
         let offset = ((page - 1) * size) as i64;
 
         let user_id_ref = query.user_id.as_deref();
@@ -127,8 +275,8 @@ impl AuditService {
 
     /// 分页查询登录日志（用户名 / 成功与否 / 时间区间）。
     pub async fn query_login_logs(&self, query: QueryLoginLogs) -> AppResult<PagedLoginLogs> {
-        let page = query.page.unwrap_or(1);
-        let size = query.size.unwrap_or(20);
+        let page = query.page.unwrap_or(1).max(1);
+        let size = query.size.unwrap_or(20).clamp(1, 200);
         let offset = ((page - 1) * size) as i64;
 
         let username_ref = query.username.as_deref();

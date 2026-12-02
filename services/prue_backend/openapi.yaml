@@ -18,6 +18,10 @@ paths:
           content:
             application/json:
               schema: {}
+        '401':
+          description: Unauthorized
+      security:
+      - bearer_auth: []
   /prue/internal/migrations/state:
     get:
       tags:
@@ -50,6 +54,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MenuConfigListResponse'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+      security:
+      - bearer_auth: []
     post:
       tags:
       - menu-configs
@@ -88,8 +98,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MenuConfigDetail'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
         '404':
           description: Not found
+      security:
+      - bearer_auth: []
     put:
       tags:
       - menu-configs

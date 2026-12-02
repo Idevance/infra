@@ -47,6 +47,7 @@ anyhow = "1"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
 uuid = { version = "1", features = ["v4"] }
 testcontainers = "0.20"
 testcontainers-modules = { version = "0.8", features = ["mysql"] }

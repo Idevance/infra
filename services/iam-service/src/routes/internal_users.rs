@@ -22,6 +22,31 @@ pub struct TenantIdQuery {
     pub tenant_id: i64,
 }
 
+/// WP-RELEASE-FIX-2 (TEN-P1-2): bind `?tenant_id=` query parameter to the verified
+/// Service JWT's `tid`/`ct` claims. Single-tenant service callers (`tid > 0 && !ct`)
+/// cannot override their tenant via query string (403); only cross-tenant callers or
+/// platform `token-service` (`sub == "token-service"` with `tid == 0`) may query across tenants.
+fn enforce_internal_tenant_binding(
+    principal: &Principal,
+    requested_tid: i64,
+) -> Result<TenantScope, (axum::http::StatusCode, String)> {
+    if requested_tid <= 0 {
+        return Err((
+            axum::http::StatusCode::BAD_REQUEST,
+            "tenant_id must be positive".to_string(),
+        ));
+    }
+    let is_global_caller = principal.cross_tenant
+        || (principal.tenant_id == 0 && principal.user_id == "token-service");
+    if !is_global_caller && principal.tenant_id > 0 && principal.tenant_id != requested_tid {
+        return Err((
+            axum::http::StatusCode::FORBIDDEN,
+            "cross-tenant internal query denied".to_string(),
+        ));
+    }
+    Ok(TenantScope::Single(requested_tid))
+}
+
 /// Token-service fetches a user's claims (roles/permissions) to stamp onto
 /// issued tokens. 2026-11-05 review (P0-3): this endpoint used to live in
 /// `users.rs` with only a `TenantScope` extractor — any valid user-jwt could
@@ -46,17 +71,37 @@ pub struct TenantIdQuery {
     security(("bearer_auth" = [])),
     tag = "internal"
 )]
-// check-tenant-scope: delegated (caller is the token-service service-jwt;
-// tenant resolved server-side from the user row)
+// check-tenant-scope: delegated (caller is a verified service-jwt; tenant bound below)
 pub async fn get_user_claims(
     State(state): State<AppState>,
-    _principal: Principal,
+    principal: Principal,
     Path(user_id): Path<String>,
     Query(tq): Query<Option<TenantIdQuery>>,
 ) -> Result<Json<UserClaimsResponse>, (axum::http::StatusCode, &'static str)> {
+    let is_global_caller = principal.cross_tenant
+        || (principal.tenant_id == 0 && principal.user_id == "token-service");
     let scope = match tq {
-        Some(q) if q.tenant_id > 0 => TenantScope::Single(q.tenant_id),
-        _ => TenantScope::CrossTenant,
+        Some(q) if q.tenant_id > 0 => {
+            if !is_global_caller && principal.tenant_id > 0 && principal.tenant_id != q.tenant_id {
+                return Err((
+                    axum::http::StatusCode::FORBIDDEN,
+                    "cross-tenant internal query denied",
+                ));
+            }
+            TenantScope::Single(q.tenant_id)
+        }
+        _ => {
+            if is_global_caller {
+                TenantScope::CrossTenant
+            } else if principal.tenant_id > 0 {
+                TenantScope::Single(principal.tenant_id)
+            } else {
+                return Err((
+                    axum::http::StatusCode::FORBIDDEN,
+                    "cross-tenant internal query denied",
+                ));
+            }
+        }
     };
     let service = UserService::new(state);
     let response = service
@@ -91,13 +136,13 @@ pub async fn get_user_claims(
 )]
 pub async fn list_users_by_role(
     State(state): State<AppState>,
-    _principal: Principal,
+    principal: Principal,
     Path(role_id): Path<String>,
     Query(q): Query<UserListQuery>,
     Query(tq): Query<TenantIdQuery>,
 ) -> Result<Json<UserIdListResponse>, (axum::http::StatusCode, String)> {
+    let scope = enforce_internal_tenant_binding(&principal, tq.tenant_id)?;
     let svc = UserService::new(state);
-    let scope = TenantScope::Single(tq.tenant_id);
     let (items, total, truncated) = svc
         .list_by_role(&role_id, q.page, q.size, &scope)
         .await
@@ -133,13 +178,13 @@ pub async fn list_users_by_role(
 )]
 pub async fn list_users_by_dept(
     State(state): State<AppState>,
-    _principal: Principal,
+    principal: Principal,
     Path(dept_id): Path<String>,
     Query(q): Query<UserListQuery>,
     Query(tq): Query<TenantIdQuery>,
 ) -> Result<Json<UserIdListResponse>, (axum::http::StatusCode, String)> {
+    let scope = enforce_internal_tenant_binding(&principal, tq.tenant_id)?;
     let svc = UserService::new(state);
-    let scope = TenantScope::Single(tq.tenant_id);
     let (items, total, truncated) = svc
         .list_by_dept(&dept_id, q.page, q.size, &scope)
         .await
@@ -172,12 +217,12 @@ pub async fn list_users_by_dept(
 )]
 pub async fn batch_get_users_by_ids(
     State(state): State<AppState>,
-    _principal: Principal,
+    principal: Principal,
     Query(tq): Query<TenantIdQuery>,
     Json(req): Json<BatchGetUsersRequest>,
 ) -> Result<Json<BatchGetUsersResponse>, (axum::http::StatusCode, String)> {
+    let scope = enforce_internal_tenant_binding(&principal, tq.tenant_id)?;
     let svc = UserService::new(state);
-    let scope = TenantScope::Single(tq.tenant_id);
     let users = svc
         .batch_get_by_ids(&req.user_ids, &scope)
         .await
@@ -204,10 +249,11 @@ pub async fn batch_get_users_by_ids(
 )]
 pub async fn list_users_by_org_and_role(
     State(state): State<AppState>,
-    _principal: Principal,
+    principal: Principal,
     Query(tq): Query<TenantIdQuery>,
     Json(req): Json<QueryUsersByOrgAndRoleRequest>,
 ) -> Result<Json<BatchGetUsersResponse>, (axum::http::StatusCode, String)> {
+    let scope = enforce_internal_tenant_binding(&principal, tq.tenant_id)?;
     let tid = tq.tenant_id;
     let db = &state.db;
 
@@ -251,7 +297,6 @@ pub async fn list_users_by_org_and_role(
     ))?;
 
     let svc = UserService::new(state);
-    let scope = TenantScope::Single(tid);
     let users = svc
         .list_by_org_and_role(&org_unit_id, &role_id, &scope)
         .await
