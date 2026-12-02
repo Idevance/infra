@@ -85,3 +85,19 @@ The job log contains 95 Rust test-harness result summaries: **640 passed, 0 fail
 
 Do not use 228.2s as evidence that the harness instrumentation or baseline change regressed performance. It is confounded by a partial cache restore, a different merge base, and a changed test count. Before measuring optimization, pin the comparison to the same source tree and cache key (or run both variants sequentially in the same job after a controlled clean/warm cycle).
 
+
+
+## Same-HEAD Follow-up CI Run #218
+
+- Workflow: [Logic Tests (no infra) #218](https://github.com/luqizheng/lmms/actions/runs/46881446119)
+- PR head: `b30ddac6abbca32906247a6ccfe0cf3509627f88`
+- Tested merge commit: the PR head merged into base `bedd964e512ac0ebaa28f9dd0640c9213ae85972` (same base as this PR's current target at run time).
+- Result: passed; all workflow steps succeeded.
+- Cache: **full cache-key match** (`full match: true`), unlike #211.
+- Script-reported total: **224.4s**; Stage A 44.0s; Stage B sum of rounded package timings 180.1s.
+- Test result counts: 97 harness summaries; **646 passed, 0 failed, 2 ignored**, 0 measured, 0 filtered.
+- Runner: Linux x64; Stage A Cargo jobs: 4.
+
+### Interpretation
+
+Run #218 is a valid full-cache observation for the current PR HEAD and gives a repeatable target count relative to #211 (646 passed, 2 ignored). However, it is only one full-cache sample and its total is not directly comparable with #206: #206 ran against a different merge base and had 640 passed, 2 ignored. #218 also shows that Stage B remains the dominant measured phase (180.1s of package wall time). Keep the package timings as diagnostic evidence, not as proof of a specific optimization until a controlled before/after experiment uses the exact same source tree and cache conditions.
