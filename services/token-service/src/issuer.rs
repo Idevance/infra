@@ -113,6 +113,7 @@ impl TokenIssuer {
         claims.subject = Some(sub.to_string());
         claims.jwt_id = Some(Uuid::new_v4().to_string());
         claims.issuer = Some(self.issuer.clone());
+        claims.audiences = Some(Audiences::AsString("coder-micro-services".to_string()));
         claims.expires_at = Some(Self::now() + Duration::from_secs(ttl_sec as u64));
 
         let mut custom = HashMap::new();

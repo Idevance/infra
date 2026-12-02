@@ -6,36 +6,18 @@
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 
 function parseYaml(content) {
-  // 与 gen-rust.js 相同的解析逻辑
-  const lines = content.split('\n');
-  const result = { codes: {}, permissions: {} };
-  let currentSection = null;
-  let currentKey = null;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('#') || trimmed === '') continue;
-
-    if (trimmed.startsWith('version:')) {
-      result.version = trimmed.split(':')[1].trim().replace(/"/g, '');
-    } else if (trimmed === 'codes:') {
-      currentSection = 'codes';
-    } else if (trimmed === 'permissions:') {
-      currentSection = 'permissions';
-    } else if (currentSection && /^[A-Z_0-9]+:$/.test(trimmed)) {
-      currentKey = trimmed.replace(':', '');
-      result[currentSection][currentKey] = {};
-    } else if (currentKey && trimmed.startsWith('message:')) {
-      result[currentSection][currentKey].message = trimmed.split(':')[1].trim().replace(/"/g, '');
-    } else if (currentKey && trimmed.startsWith('kind:')) {
-      result[currentSection][currentKey].kind = trimmed.split(':')[1].trim();
-    } else if (currentKey && trimmed.startsWith('description:')) {
-      result[currentSection][currentKey].description = trimmed.split(':')[1].trim().replace(/"/g, '');
-    }
+  const doc = yaml.load(content);
+  if (!doc || typeof doc !== 'object') {
+    throw new Error('invalid contract YAML document');
   }
-  return result;
+  return {
+    version: doc.version,
+    codes: doc.codes && typeof doc.codes === 'object' ? doc.codes : {},
+    permissions: doc.permissions && typeof doc.permissions === 'object' ? doc.permissions : {},
+  };
 }
 
 function generateTsErrors(data) {

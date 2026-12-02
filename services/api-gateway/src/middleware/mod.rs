@@ -285,6 +285,21 @@ pub async fn auth_middleware(
         return (StatusCode::UNAUTHORIZED, "Invalid token type").into_response();
     }
 
+    // WP-IAM-SECURITY-01 FIX-E (IAM-P1-1): enforce public audience isolation.
+    if let Some(aud) = claims.custom.get("aud") {
+        let valid_aud = match aud {
+            Value::String(s) => s == "coder-micro-services",
+            Value::Array(arr) => arr
+                .iter()
+                .any(|v| v.as_str() == Some("coder-micro-services")),
+            _ => false,
+        };
+        if !valid_aud {
+            tracing::warn!(aud = ?aud, sub = %claims.sub, "rejected token with mismatched audience at gateway");
+            return (StatusCode::UNAUTHORIZED, "Invalid token audience").into_response();
+        }
+    }
+
     // Phase 8.3: fail-fast on missing tid claim
     if !claims.custom.contains_key("tid") {
         return (StatusCode::UNAUTHORIZED, "missing tenant claim").into_response();

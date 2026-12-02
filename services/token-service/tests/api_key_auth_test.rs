@@ -83,7 +83,8 @@ async fn admin_client_create_without_service_jwt_is_rejected() {
 
 #[tokio::test]
 async fn create_api_key_with_service_jwt_succeeds() {
-    let state = common::build_state_inmemory();
+    let mut state = common::build_state_inmemory();
+    state.oauth_client_admins = std::sync::Arc::new(vec!["test-admin".into()]);
     let app = token_service::routes::api_key::routes(state);
 
     let req = Request::builder()
@@ -108,7 +109,8 @@ async fn create_api_key_with_service_jwt_succeeds() {
 
 #[tokio::test]
 async fn admin_client_list_with_service_jwt_succeeds() {
-    let state = common::build_state_inmemory();
+    let mut state = common::build_state_inmemory();
+    state.oauth_client_admins = std::sync::Arc::new(vec!["test-admin".into()]);
     let app = token_service::routes::admin::routes(state);
 
     let req = Request::builder()

@@ -113,6 +113,26 @@ pub struct Config {
     /// `TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS`。
     #[serde(default)]
     pub service_jwt_bootstrap_token_admins: Vec<String>,
+    /// WP-IAM-SECURITY-01 FIX-E (IAM-P1-2): allowlist for `/admin/keys*`. Empty = fail-closed.
+    #[serde(default)]
+    pub key_admins: Vec<String>,
+    /// Allowlist for `/admin/oauth-clients*`, `/api-keys`, `/tokens/resource`. Empty = fail-closed.
+    #[serde(default)]
+    pub oauth_client_admins: Vec<String>,
+    /// Allowlist for `/tokens/user-jwt`. Defaults to `["iam-service"]`.
+    #[serde(default = "default_iam_only_callers")]
+    pub user_jwt_callers: Vec<String>,
+    /// Allowlist for `/internal/bootstrap/*`. Defaults to `["iam-service"]`.
+    #[serde(default = "default_iam_only_callers")]
+    pub internal_bootstrap_callers: Vec<String>,
+    /// WP-IAM-SECURITY-01 FIX-E (IAM-P1-1): allowlist of services permitted to mint `ct=true`
+    /// service-jwt tokens. Defaults to `["iam-service"]`.
+    #[serde(default = "default_iam_only_callers")]
+    pub cross_tenant_service_callers: Vec<String>,
+}
+
+fn default_iam_only_callers() -> Vec<String> {
+    vec!["iam-service".to_string()]
 }
 
 impl Default for Config {
@@ -144,6 +164,11 @@ impl Default for Config {
             user_service_url: String::new(),
             service_jwt_grant_admins: Vec::new(),
             service_jwt_bootstrap_token_admins: Vec::new(),
+            key_admins: Vec::new(),
+            oauth_client_admins: Vec::new(),
+            user_jwt_callers: default_iam_only_callers(),
+            internal_bootstrap_callers: default_iam_only_callers(),
+            cross_tenant_service_callers: default_iam_only_callers(),
         }
     }
 }
@@ -303,6 +328,23 @@ where
     // ── Bootstrap Token 管理主体清单（WP-LMMS-SERVICE-AUTH-FIX1）──
     if let Some(v) = env("TOKEN_SERVICE_BOOTSTRAP_TOKEN_ADMINS") {
         cfg.service_jwt_bootstrap_token_admins = parse_admin_subjects(&v);
+    }
+
+    // ── WP-IAM-SECURITY-01 FIX-E (IAM-P1-1 & IAM-P1-2) caller allowlists ──
+    if let Some(v) = env("TOKEN_SERVICE_KEY_ADMINS") {
+        cfg.key_admins = parse_admin_subjects(&v);
+    }
+    if let Some(v) = env("TOKEN_SERVICE_OAUTH_CLIENT_ADMINS") {
+        cfg.oauth_client_admins = parse_admin_subjects(&v);
+    }
+    if let Some(v) = env("TOKEN_SERVICE_USER_JWT_CALLERS") {
+        cfg.user_jwt_callers = parse_admin_subjects(&v);
+    }
+    if let Some(v) = env("TOKEN_SERVICE_BOOTSTRAP_CALLERS") {
+        cfg.internal_bootstrap_callers = parse_admin_subjects(&v);
+    }
+    if let Some(v) = env("TOKEN_SERVICE_CROSS_TENANT_CALLERS") {
+        cfg.cross_tenant_service_callers = parse_admin_subjects(&v);
     }
 }
 

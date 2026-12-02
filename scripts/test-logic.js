@@ -58,7 +58,7 @@ const PURE_TEST_FILES = {
   ],
   digua_common_health: ['health_test'],
   digua_common_http: ['http_test', 'resilient_test', 'resilient_streaming_test'],
-  digua_common_jwt: ['cache_test', 'verify_test', 'service_jwt_test'],
+  digua_common_jwt: ['cache_test', 'verify_test', 'service_jwt_test', 'kid_on_demand_refresh_test'],
   digua_common_log: ['log_test', 'audit_test'],
   digua_common_ratelimit: ['unit_test'],
   digua_common_telemetry: ['current_trace_id_test'],
@@ -87,6 +87,7 @@ const PURE_TEST_FILES = {
     'blacklist_key_test',
     'token_security_test',
     'perm_epoch_collision_test',
+    'audience_isolation_test',
   ],
   audit_service: ['models_test'],
   file_service: ['error_codes_test', 'models_test', 'local_storage_test'],
@@ -101,7 +102,7 @@ const PURE_TEST_FILES = {
     'menu_config_service_test',
     'menu_tenant_security_test',
   ],
-  token_service: ['issuer_test', 'swagger_test'],
+  token_service: ['issuer_test', 'swagger_test', 'admin_allowlist_and_aud_test'],
 };
 
 // 个别包跑白名单测试需要的额外 feature（均为 opt-in、纯 HTTP/嵌入式，不拉任何服务端）。
@@ -149,6 +150,7 @@ const INFRA_TEST_FILES = new Set([
   'outbox_archive_test',
   'permission_changed_test',
   'user_roles_assign_test',
+  'refresh_rotation_fix_e_test',
   'session_revoke_idor_test',
   'rbac_security_boundary_test',
   'permissions_integrity_fix_d_test',

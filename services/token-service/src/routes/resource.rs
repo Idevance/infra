@@ -52,6 +52,10 @@ pub fn routes(state: crate::TokenServerState) -> axum::Router {
         .route("/tokens/resource", axum::routing::post(handle_resource))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
+            crate::require_oauth_client_admin_middleware,
+        ))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
             digua_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
                 "token-service",
             ),

@@ -58,5 +58,11 @@ export const ErrorMessagesZhCN: Record<ErrorCode, string> = {
   FILE_QUERY_2005: "查询参数不合法",
   FILE_PRESIGN_3001: "预签名 URL 已过期",
   FILE_READ_4001: "文件读取失败",
-  FILE_DELETE_4002: "文件删除失败"
+  FILE_DELETE_4002: "文件删除失败",
+  PMD_PROJECT_1001: "项目不存在",
+  PMD_MILESTONE_1002: "里程碑不存在",
+  PMD_TASK_1003: "任务不存在",
+  PMD_PROJECT_3001: "项目编码已存在",
+  PMD_TASK_4001: "任务状态流转不合法",
+  PMD_LLM_REFINE_5001: "当前调用方无权执行优化"
 };

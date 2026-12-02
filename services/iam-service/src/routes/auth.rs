@@ -126,6 +126,7 @@ pub async fn logout(
     request_body = ChangePasswordRequest,
     responses(
         (status = 200, description = "password changed"),
+        (status = 400, description = "invalid request"),
         (status = 401, description = "invalid credentials"),
     ),
     security(("bearer_auth" = [])),
@@ -136,6 +137,9 @@ pub async fn change_password(
     principal: Principal,
     Json(req): Json<ChangePasswordRequest>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
+    use validator::Validate;
+    req.validate()
+        .map_err(|_| (StatusCode::BAD_REQUEST, "invalid request"))?;
     let service = AuthService::new(state);
     service
         .change_password(&principal.user_id, req)
