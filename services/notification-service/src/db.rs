@@ -18,12 +18,11 @@
 
 use crate::error::{AppError, AppResult};
 use crate::models::*;
+use crate::store::{AnnouncementReadStore, SqlAnnouncementReadStore};
 use chrono::{DateTime, Utc};
 use digua_common_db::dialect::DialectKind;
 use digua_common_db::WithTenantScope;
-use digua_common_db::{
-    db_execute, db_fetch_all, db_fetch_optional, db_fetch_scalar, migration_state, DbPool,
-};
+use digua_common_db::{db_execute, db_fetch_all, db_fetch_optional, migration_state, DbPool};
 use digua_common_event::events::NotificationAnnouncementPublished;
 use digua_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
 use digua_jwt_ctx::TenantScope;
@@ -116,16 +115,8 @@ pub const MIGRATIONS: &[Migration] = &[
 const DELIVERED_ACCESSIBLE: &str = "d.user_id = ? AND a.tenant_id = ? AND a.status = 'published' \
      AND (a.expire_at IS NULL OR a.expire_at > NOW())";
 
-/// `mark_delivered_read` 的三态结果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReadOutcome {
-    /// 本次新增了已读记录。
-    NewlyRead,
-    /// 公告对当前用户可访问，且此前已标记过（幂等重复）。
-    AlreadyRead,
-    /// 公告不存在 / 未投递给本人 / 跨租户 / 未发布（含已撤销）/ 已过期。
-    Inaccessible,
-}
+// `ReadOutcome` 已移入 `store`（WP-1C-S3）；此处 re-export 保持既有引用路径。
+pub use crate::store::ReadOutcome;
 
 #[derive(Clone)]
 pub struct Db {
@@ -449,151 +440,33 @@ impl Db {
         page: u32,
         size: u32,
     ) -> AppResult<(Vec<Announcement>, i64)> {
-        const SELECT_COLS: &str = "SELECT a.id, a.title, a.body, a.publish_at, a.expire_at, \
-               a.pinned, a.popover, a.status, a.created_by, a.created_at ";
-        const FROM_JOINS: &str = "FROM ntf_announcements a \
-             JOIN ntf_announcement_deliveries d ON d.announcement_id = a.id";
-
-        let offset = ((page - 1) * size) as i64;
-        let (mut items, total) = match &self.pool {
-            #[cfg(feature = "mysql")]
-            DbPool::Mysql(p) => {
-                let mut cq = QueryBuilder::<sqlx::MySql>::new("SELECT COUNT(*) ");
-                cq.push(FROM_JOINS);
-                push_user_filters(&mut cq, user_id, tenant_id, pinned, active);
-                let (total,): (i64,) = cq.build_query_as().fetch_one(p).await?;
-
-                let mut pq = QueryBuilder::<sqlx::MySql>::new(SELECT_COLS);
-                pq.push(FROM_JOINS);
-                push_user_filters(&mut pq, user_id, tenant_id, pinned, active);
-                pq.push(" ORDER BY a.pinned DESC, a.publish_at DESC, a.id DESC LIMIT ")
-                    .push_bind(i64::from(size))
-                    .push(" OFFSET ")
-                    .push_bind(offset);
-                let items: Vec<Announcement> = pq.build_query_as().fetch_all(p).await?;
-                (items, total)
-            }
-            #[cfg(feature = "postgres")]
-            DbPool::Postgres(p) => {
-                let mut cq = QueryBuilder::<sqlx::Postgres>::new("SELECT COUNT(*) ");
-                cq.push(FROM_JOINS);
-                push_user_filters(&mut cq, user_id, tenant_id, pinned, active);
-                let (total,): (i64,) = cq.build_query_as().fetch_one(p).await?;
-
-                let mut pq = QueryBuilder::<sqlx::Postgres>::new(SELECT_COLS);
-                pq.push(FROM_JOINS);
-                push_user_filters(&mut pq, user_id, tenant_id, pinned, active);
-                pq.push(" ORDER BY a.pinned DESC, a.publish_at DESC, a.id DESC LIMIT ")
-                    .push_bind(i64::from(size))
-                    .push(" OFFSET ")
-                    .push_bind(offset);
-                let items: Vec<Announcement> = pq.build_query_as().fetch_all(p).await?;
-                (items, total)
-            }
-            other => {
-                return Err(AppError::from(anyhow::anyhow!(
-                    "notification-service: dialect {other:?} is not enabled for list_for_user"
-                )))
-            }
-        };
-        // `read` 非存储列：批量填已读标记（用户 read 记录量级有限，HashSet 足够）。
-        let read_ids: Vec<(i64,)> = db_fetch_all!(
-            &self.pool,
-            (i64,),
-            "SELECT announcement_id FROM ntf_announcement_reads WHERE user_id = ?",
-            user_id
-        )?;
-        let read_ids: HashSet<i64> = read_ids.into_iter().map(|(id,)| id).collect();
-        for item in &mut items {
-            item.read = read_ids.contains(&item.id);
-        }
-        Ok((items, total))
+        SqlAnnouncementReadStore::new(self.pool.clone())
+            .list_for_user(user_id, tenant_id, pinned, active, page, size)
+            .await
+            .map_err(AppError::from)
     }
 
     /// Marks every currently-delivered, unexpired announcement **in the user's
     /// tenant** as read.
     pub async fn mark_all_read(&self, user_id: &str, tenant_id: i64) -> AppResult<u64> {
-        const SQL_MYSQL: &str = "INSERT IGNORE INTO ntf_announcement_reads \
-             (announcement_id, user_id, read_at) \
-             SELECT a.id, ?, NOW() FROM ntf_announcements a \
-             JOIN ntf_announcement_deliveries d ON d.announcement_id = a.id \
-             WHERE d.user_id = ? AND a.tenant_id = ? AND a.status='published' \
-               AND (a.expire_at IS NULL OR a.expire_at > NOW())";
-        const SQL_PG: &str = "INSERT INTO ntf_announcement_reads \
-             (announcement_id, user_id, read_at) \
-             SELECT a.id, ?, NOW() FROM ntf_announcements a \
-             JOIN ntf_announcement_deliveries d ON d.announcement_id = a.id \
-             WHERE d.user_id = ? AND a.tenant_id = ? AND a.status='published' \
-               AND (a.expire_at IS NULL OR a.expire_at > NOW()) \
-             ON CONFLICT (announcement_id, user_id) DO NOTHING";
-
-        let sql = match self.pool.dialect() {
-            DialectKind::Postgres => SQL_PG,
-            _ => SQL_MYSQL,
-        };
-        Ok(db_execute!(&self.pool, sql, user_id, user_id, tenant_id)?)
+        SqlAnnouncementReadStore::new(self.pool.clone())
+            .mark_all_read(user_id, tenant_id)
+            .await
+            .map_err(AppError::from)
     }
 
-    /// 标记单条公告已读，区分三态（见 [`ReadOutcome`]）。
-    ///
-    /// 两步、无事务、无锁，但不存在"先查后写"的 TOCTOU：
-    /// 1. **先写** —— `INSERT .. SELECT` 把全部访问条件（`DELIVERED_ACCESSIBLE`）
-    ///    内嵌在写入语句里，条件不满足时根本不会产生 read 行；受影响 1 行即首次已读。
-    /// 2. **后判** —— 0 行时才执行判定查询，且与写入共用同一条件片段：只有
-    ///    "read 行已存在 **且** 公告当前仍可访问"才算重复已读，其余一律不可访问。
-    ///
-    /// 两步之间状态若变化（如恰好过期 / 被撤销），最坏结果是重复已读被判为不可
-    /// 访问而返回 404 —— 正是"过期 / 撤销后统一不可访问"的期望行为，既无错误写入，
-    /// 也不泄露存在性。
+    /// 标记单条公告已读，区分三态（见 [`ReadOutcome`]）。语义细节见
+    /// `store::SqlAnnouncementReadStore::mark_delivered_read`（WP-1C-S3 逐字迁移）。
     pub async fn mark_delivered_read(
         &self,
         ann_id: i64,
         user_id: &str,
         tenant_id: i64,
     ) -> AppResult<ReadOutcome> {
-        // 归属表 #8：INSERT IGNORE 仅 MySQL 有；PG 用 ON CONFLICT DO NOTHING。
-        let insert_sql = match self.pool.dialect() {
-            DialectKind::Postgres => format!(
-                "INSERT INTO ntf_announcement_reads \
-                 (announcement_id, user_id, read_at) \
-                 SELECT d.announcement_id, ?, NOW() \
-                 FROM ntf_announcement_deliveries d \
-                 JOIN ntf_announcements a ON a.id = d.announcement_id \
-                 WHERE d.announcement_id = ? AND {DELIVERED_ACCESSIBLE} \
-                 ON CONFLICT (announcement_id, user_id) DO NOTHING"
-            ),
-            _ => format!(
-                "INSERT IGNORE INTO ntf_announcement_reads \
-                 (announcement_id, user_id, read_at) \
-                 SELECT d.announcement_id, ?, NOW() \
-                 FROM ntf_announcement_deliveries d \
-                 JOIN ntf_announcements a ON a.id = d.announcement_id \
-                 WHERE d.announcement_id = ? AND {DELIVERED_ACCESSIBLE}"
-            ),
-        };
-        let affected = db_execute!(&self.pool, insert_sql, user_id, ann_id, user_id, tenant_id)?;
-        if affected > 0 {
-            return Ok(ReadOutcome::NewlyRead);
-        }
-        let already_read: i64 = db_fetch_scalar!(
-            &self.pool,
-            i64,
-            format!(
-                "SELECT COUNT(*) FROM ntf_announcement_reads r \
-                 JOIN ntf_announcement_deliveries d \
-                   ON d.announcement_id = r.announcement_id AND d.user_id = r.user_id \
-                 JOIN ntf_announcements a ON a.id = r.announcement_id \
-                 WHERE r.announcement_id = ? AND {DELIVERED_ACCESSIBLE}"
-            ),
-            ann_id,
-            user_id,
-            tenant_id
-        )?;
-        Ok(if already_read > 0 {
-            ReadOutcome::AlreadyRead
-        } else {
-            ReadOutcome::Inaccessible
-        })
+        SqlAnnouncementReadStore::new(self.pool.clone())
+            .mark_delivered_read(ann_id, user_id, tenant_id)
+            .await
+            .map_err(AppError::from)
     }
 
     /// 未读数数据库事实查询（Redis 缓存不可用时的回退）：
@@ -601,20 +474,10 @@ impl Db {
     /// 与 `mark_all_read` / `list_for_user(active=true)` 使用同一组条件，
     /// 保证缓存重建后与列表页语义一致。
     pub async fn unread_count_db(&self, user_id: &str, tenant_id: i64) -> AppResult<i64> {
-        let rows: Vec<(i64,)> = db_fetch_all!(
-            &self.pool,
-            (i64,),
-            "SELECT COUNT(*) FROM ntf_announcement_deliveries d \
-             JOIN ntf_announcements a ON a.id = d.announcement_id \
-             LEFT JOIN ntf_announcement_reads r \
-               ON r.announcement_id = d.announcement_id AND r.user_id = d.user_id \
-             WHERE d.user_id = ? AND a.tenant_id = ? AND a.status = 'published' \
-               AND (a.expire_at IS NULL OR a.expire_at > NOW()) \
-               AND r.announcement_id IS NULL",
-            user_id,
-            tenant_id
-        )?;
-        Ok(rows.into_iter().next().map(|(c,)| c).unwrap_or(0))
+        SqlAnnouncementReadStore::new(self.pool.clone())
+            .unread_count(user_id, tenant_id)
+            .await
+            .map_err(AppError::from)
     }
 
     /// Admin view: every announcement in the tenant, including drafts,

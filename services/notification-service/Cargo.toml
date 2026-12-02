@@ -13,6 +13,8 @@ default = ["mysql"]
 mysql = ["sqlx/mysql", "digua_common_db/mysql", "digua_common_event/mysql"]
 postgres = ["sqlx/postgres", "digua_common_db/postgres", "digua_common_event/postgres"]
 sqlite = ["sqlx/sqlite", "digua_common_db/sqlite"]
+# Explicit test-only feature exposing the InMemory read store and ManualClock
+test-kit = []
 
 [dependencies]
 digua_common_consul = { path = "../../libs/common-consul" }
@@ -78,3 +80,13 @@ path = "src/bin/outbox_publisher.rs"
 [[bin]]
 name = "dump_openapi_notification_service"
 path = "src/bin/dump-openapi.rs"
+
+[[test]]
+name = "announcement_read_store_inmemory_test"
+path = "tests/announcement_read_store_inmemory_test.rs"
+required-features = ["test-kit"]
+
+[[test]]
+name = "announcement_read_store_contract_test"
+path = "tests/announcement_read_store_contract_test.rs"
+required-features = ["test-kit"]
