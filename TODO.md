@@ -2,10 +2,29 @@
 
 > 已完成的项归档于 [done.md](./done.md)，勿手动编辑。
 
-（已清空：原 P1.1 prue_backend 草稿并发控制 与 P1.2 sanitize active routes 输出
-已于 2026-06-25 完成，详见
-`docs/superpowers/specs/2026-06-25-prue-backend-concurrency-design.md`
-与对应实现 commit。）
+---
+
+## 文档卫生清理工单（2026-12-02）
+
+> 来源：docs-site 全站重写（分支 `docs/docs-site-rewrite`）中发现范围外的失效引用。
+> spec：`docs/superpowers/specs/2026-12-02-docs-hygiene-cleanup-design.md`。
+> 原则：只删/改指向不存在文件或已移除组件的引用，不改行为；涉及 CI 的删除均为"开启 `LMMS_CI_ENABLED=true` 后会必然失败的幽灵 job"。
+
+- [x] 根 `AGENTS.md`：删 `.trae/rules|skills` 全部引用（规则文件与 5 个平台 skill 已不存在）、`run-tests-docker.js` 段落改写为当前集成测试方式、`dev:infra` → `dev:infra:pg|mysql`、`cfg_` 表前缀删除、契约产物改 5 路清单、迁移描述改双方言、`MySqlOutboxRepo` → `SqlOutboxRepo`、auth-rules 引用删除
+- [x] `package.json`：删 `dev:pg`（指向不存在的 `lmms-postgres-dev`）、`bench:config`、`sdk:generate:config`；`dev:mysql` 改指实际存在的 `infrastructure/lmms-dev/`；`sdk:generate:all` 去掉 config
+- [x] `.gitlab-ci.yml`：删 4 个幽灵 job（`doc_links_check` / `reconcile_todo_docs_check` / `java_sdk_drift_check` / `e2e_migration_state_test`，引用的 4 个脚本均已不存在）
+- [x] `.pre-commit-config.yaml`：删 `doc-links-check` hook（脚本不存在）；`openapi-drift-check` 的 `dump-openapi-specs.sh` → `node scripts/dump-openapi-specs.js`
+- [x] `docs/deploy-topologies.md`：重写为当前拓扑（examples 两单元 + infra-postgres/infra-mysql/observability 三基础设施单元；删 start-prod.sh / 旧三目录 / dev:infra / 旧 crate 名引用；保留跨主机寻址契约与 `.image.env` 钉版机制）
+- [x] `services/api-gateway/AGENTS.md`：egress 段改当前默认表（pm-api:8090、file 走部署单元 override、config-service 已移除）、配置路径改部署单元
+- [x] `services/token-service/AGENTS.md`：`/tokens/revoke` 改写 DB `token_revoked_jtis` 表（非 Redis）；配置加载改手写 env overlay；registrator 描述改服务自注册
+- [x] `services/file-service/AGENTS.md`：`SERVER_PORT` 默认 8080 → 8082（与代码 `src/config.rs` 一致）
+
+### 未清项（后续任务）
+
+- [ ] `docs-site/guides` 之外的散落旧文档：`docs/prism/`、`docs/releases/`、`docs/architecture/` 等历史目录未盘点（本工单只处理了被高频引用的 deploy-topologies.md）
+- [ ] `tests/e2e/README.md`、`tests/e2e/AGENTS.md` 仍写 `D:\projects\coder-micro-services` 旧路径与不存在的 `dev:infra:e2e`
+- [ ] `sdk/rust/README.md` 仍列已删除的 `digua_config_sdk`；`sdk/java/README.md` 的 `mvn.kudi.repos` 与 pom 权威值（`192.168.2.12:18181`）不一致
+- [ ] `.agents/skills/coder-new-service` / `coder-new-java-service` / `coder-sdk-publish-maven` 正文中的失效接线路径与旧 CLI 子命令
 
 ---
 

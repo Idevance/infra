@@ -1,11 +1,11 @@
 # coder-micro-services AI 协作指南
 
 > 深度上下文（服务地图、架构、完整 pitfall 列表、ADR 索引）见 [`docs-site/ai-context.md`](docs-site/ai-context.md) — 接手本仓库时**先读它**。
-> 强制规则（分支/提交、spec 纪律、路径触发器、CI 门禁）见 [`.trae/rules/project_rules.md`](.trae/rules/project_rules.md)。本文件只收最高频、最易踩坑的要点。
+> 端到端开发流程与 push 前门禁见 [`docs-site/developer-workflow.md`](docs-site/developer-workflow.md)。本文件只收最高频、最易踩坑的要点。
 
 ## 语言偏好
 
-AI 的**思考过程、文档撰写、对话回复必须使用中文**。代码注释、commit message、技术术语保持英文。同一规则写入 `.trae/rule/project_rules.md` §1.1，全仓库（含 `.trae/rules/*`）统一执行。
+AI 的**思考过程、文档撰写、对话回复必须使用中文**。代码注释、commit message、技术术语保持英文。
 
 ## 回复风格
 
@@ -31,14 +31,9 @@ AI 的**思考过程、文档撰写、对话回复必须使用中文**。代码�
     `ring` / `aws-lc-sys` 的 C 依赖会在 build script 阶段报 `D8050 无法加载 c1.dll`
     / `C1083 stddef.h`。装了 VS 2022 / VS 18 任一版本的 Build Tools 即可，脚本自动发现。
   - Linux / macOS：host 原生 gcc/clang，直接本机 cargo。
-  - 测试直接连 Docker 里的共享 MySQL（`127.0.0.1:33306`）与 Redis（`127.0.0.1:36379`）。
+  - 测试直接连 Docker 里的共享中间件：MySQL 单元默认 `127.0.0.1:33306`、Redis `127.0.0.1:36379`（`infra-mysql/.env`）；PG 单元导出 `127.0.0.1:5434`（`infra-postgres` dev overlay）。
   - 设计细节见 `docs/superpowers/specs/2026-10-27-host-native-build-test-design.md`。
-- **CI 与发布前回归：集成测试（含 MySQL / testcontainers）跑容器**：
-  ```bash
-  node scripts/run-tests-docker.js                 # 全部服务
-  node scripts/run-tests-docker.js iam-service     # 单个/多个服务
-  ```
-  基础镜像 `zhcoder-docker-registry.com:8000/builder/rust:1.96-slim-musl`，target `x86_64-unknown-linux-musl`，源码 bind mount、`registry`/`git`/`target` 命名 volume 复用增量编译。TLS 统一 `reqwest 0.12 + rustls`，禁用 native-tls。
+- **集成测试（含 MySQL / testcontainers）**：本机起好中间件（`pnpm run dev:infra:mysql` 或 `dev:infra:pg`）后直接 `cargo test -p <svc>`；CI 当前被 `LMMS_CI_ENABLED` 门暂停（2026-11-07 起），需要时在 GitLab 手动 Run pipeline 并传 `LMMS_CI_ENABLED=true`。
   发布镜像（多架构 / musl）只能走 `node packages/cli/bin/coder.js build images`，主机侧产物与之不等价。
 - **纯单元测试可以脱离容器跑**（前提：本机有 MSVC Build Tools / cc / gcc）：
   ```bash
@@ -48,8 +43,8 @@ AI 的**思考过程、文档撰写、对话回复必须使用中文**。代码�
   两个常见坑：
   - `utoipa-swagger-ui` 已切 `vendored` feature（2026-11-30，WP-LMMS-SERVICE-AUTH-FIX1）：zip 由 `utoipa-swagger-ui-vendored` crate 内嵌提供（同为 swagger-ui 5.17.14），build.rs 走离线分支——**裸 `cargo` 任何机器 / CI / bind-mount 容器都不再需要 `SWAGGER_UI_DOWNLOAD_URL`**（`scripts/build-cargo.js` 的自动注入保留，显式 env 优先）。`infrastructure/vendor/` 的 zip 保留作离线兜底（可手动 `SWAGGER_UI_DOWNLOAD_URL=file://...` 引用）。
   - 不要 `sudo chown` repo 根目录的 `target/`——会被 docker volume `coder-cargo-target` 抢回去。用 `CARGO_TARGET_DIR` 指向用户-writable 目录。
-- crates.io 已在 `.cargo/config` 替换为 `rsproxy.cn` 镜像；CI 走内网 `crates.kudi.repos`。
-- 起本地开发：`pnpm run dev:infra`（Consul/Redis/MySQL）→ `pnpm run dev`。`pnpm run check:env` 检查环境。
+- crates.io 已在 `.cargo/config.toml` 替换为 `rsproxy.cn` 镜像；CI 走内网 `crates.kudi.repos`。
+- 起本地开发：`pnpm run dev:infra:pg`（或 `dev:infra:mysql`，Consul/Redis/RabbitMQ/DB）→ 各服务 `cargo run`。`pnpm run check:env` 检查环境。
 
 ## Git 与提交规范
 
@@ -67,14 +62,14 @@ node scripts/check-db-naming.js             # 表名服务前缀（migrations + 
 node scripts/dump-openapi-specs.js && git diff --exit-code -- 'services/*/openapi.yaml'
 ```
 
-GitLab CI `test` 阶段跑其中部分门禁（service-standard / spec / contracts / openapi-drift）+ `cargo test --workspace` + E2E；失败阻断 build/deploy。也可装 pre-commit（`.pre-commit-config.yaml`）本地拦截。
+GitLab CI `test` 阶段跑其中部分门禁（service-standard / spec / contracts / openapi-drift / image-env）+ `cargo test --workspace --lib` + E2E；**当前 pipeline 全局被 `LMMS_CI_ENABLED` 门暂停**，push / MR / tag 均不触发。也可装 pre-commit（`.pre-commit-config.yaml`）本地拦截。
 
 ## 契约层与代码生成
 
 `contracts/` 是前后端单一真相源：`error-codes.yaml` / `permissions.yaml` / `events.yaml` / `http-conventions.md` / `db-conventions.md`。
 
-- 改 YAML 后跑 `node scripts/contracts-gen.js` 重新生成 `libs/digua_common-error/src/codes.rs`、`libs/digua_authz/src/perms.rs`。**禁止手改这两个生成文件**。
-- **表名必须带服务前缀**（共享 MySQL `superpowers` 库）：`iam_` / `audit_` / `token_` / `ntf_` / `cfg_` / `file_` / `prue_`。规则见 `contracts/db-conventions.md`，违例由 `check-db-naming.js` 拦截。
+- 改 YAML 后跑 `node scripts/contracts-gen.js` 重新生成 5 路产物：`libs/common-error/src/codes.rs`、`libs/authz/src/perms.rs`、`libs/common-event/src/{routing_keys,events}.rs`、`packages/contracts/src/{error-codes,permissions}.ts`、`packages/cli/lib/tool-codes.js`。**禁止手改这些生成文件**。
+- **表名必须带服务前缀**（共享库 + tenant_id 隔离，PG/MySQL 双方言）：`iam_` / `audit_` / `token_` / `ntf_` / `file_` / `prue_`。规则见 `contracts/db-conventions.md`，违例由 `check-db-naming.js` 拦截。
 
 ## 前端集成
 
@@ -91,8 +86,8 @@ GitLab CI `test` 阶段跑其中部分门禁（service-standard / spec / contrac
 
 ## 数据库迁移
 
-- **默认 forward-only**：不编辑已发布迁移，新增 `V{N+1}__*.sql`（CI 与 `project_rules.md` 强制）。
-- prue_backend 必须同时出 MySQL + SQLite 两版（`migrations/{mysql,sqlite}/`）；其余服务仅 MySQL。
+- **默认 forward-only**：不编辑已发布迁移，新增 `V{N+1}__*.sql`；门禁 `pnpm run check:gates`（check-db-naming + check-pg-migrations）。
+- 每个有 DB 的服务同时维护 `migrations/mysql/` 与 `migrations/postgres/` 两套；`prue_backend` 另有 `migrations/sqlite/`（三方言）。
 - 项目处于开发阶段、**无生产数据**：可大胆重构、删废弃代码，无需向后兼容；大规模重构时可整体重建迁移集（无数据需保留）。
 
 ## 工程原则：低并发优先、事务原子性与实现简单
@@ -124,20 +119,18 @@ GitLab CI `test` 阶段跑其中部分门禁（service-standard / spec / contrac
 
 ## 身份认证
 
-遵循 [`.trae/rules/auth-rules.md`](.trae/rules/auth-rules.md)：
-
 - **禁止使用 `X-User-*` headers**；下游服务从 `Authorization: Bearer <jwt>` 解码 payload（不验签，信任网关已验签）。
-- 用 `libs/jwt-ctx::Principal` extractor 取身份。网关负责 RSA 验签 + Redis 黑名单 + exp 检查，Authorization 原样透传。
+- 用 `libs/jwt-ctx::Principal` extractor 取身份。网关负责 RSA 验签 + exp 检查，Authorization 原样透传；注销/权限变更失效由 Redis 黑名单 + perm_epoch 兜底（详见 `services/api-gateway/AGENTS.md`）。
 
 ## 服务规范
 
 每个 `services/<svc>/` 下有 `AGENTS.md` 声明本服务约定（端口、DB、端点域、env、豁免项）— **改该服务前先读**。8-item 规范覆盖 Dockerfile / Swagger / 健康检查 / 迁移 / README / tests 等。关键 env：`SWAGGER_ENABLED`、`HEALTH_CHECK_REQUIRED`、`MIGRATIONS_REQUIRED`。
 
-> 跨服务审计写不再走直连 HTTP，走 RabbitMQ + transactional outbox（`digua_common_event::MySqlOutboxRepo::enqueue`，同事务入队）。详见 `docs-site/ai-context.md` §7 pitfall 19。
+> 跨服务审计写不再走直连 HTTP，走 RabbitMQ + transactional outbox（`digua_common_event::SqlOutboxRepo::enqueue`，同事务入队）。详见 `docs-site/ai-context.md` §3.4。
 
 ## Skill 目录
 
-Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类；路径触发器见 `project_rules.md` §4。
+Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类，全部在 `.agents/skills/`。
 
 ### ① 下游（downstream）——供下游创建/维护 Java & Rust 业务微服务
 
@@ -145,7 +138,7 @@ Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类；路�
 | --- | --- | --- |
 | 新建 Rust 服务 | `coder-new-service` | 8-item 服务标准 |
 | 加路由 | `coder-add-route` | 改完跑 `node scripts/dump-openapi-specs.js` |
-| 加迁移 | `coder-migrate-db` | Rust 双（MySQL/SQLite）语义迁移 |
+| 加迁移 | `coder-migrate-db` | 多方言语义迁移（mysql + postgres；prue 另有 sqlite） |
 | 新建 Java 服务 | `coder-new-java-service` | Spring Boot 3 + JDK 21 |
 | 加路由 | `coder-add-java-route` | 加 Controller/DTO |
 | 加迁移 | `coder-migrate-java-db` | Java Flyway 迁移 |
@@ -167,11 +160,6 @@ Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类；路�
 | **壳升级同步** | `.agents/skills/update-shell` | 上游壳 diff 同步到下游 |
 | **生成业务页面** | `.agents/skills/gen-page` | 列表页 + 弹框编辑页 |
 | 审查计划 | `.agents/skills/plan-eng-review` | — |
-| 同步基础镜像 | `.trae/skills/coder-base-images-sync`（平台） | `node scripts/base-images-sync.js` |
-| 审计服务规范 | `.trae/skills/coder-service-audit`（平台） | `node scripts/check-service-standard.js` |
-| 跑 E2E | `.trae/skills/coder-e2e-test`（平台） | `node scripts/run-e2e-local.js` |
-| 升级通用库 | `.trae/skills/coder-lib-upgrade`（平台） | `cargo upgrade -p <lib>` |
-| 引导开发环境 | `.trae/skills/coder-dev-bootstrap`（平台） | — |
 
 ## 网络规则
 
