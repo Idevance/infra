@@ -45,8 +45,6 @@ jobs:
       - name: Run logic tests
         env:
           TEST_LOGIC_TIMINGS_FILE: test-logic-timings.json
-          # CI does not need local debugger symbols; keep assertions and test profile optimization unchanged.
-          CARGO_PROFILE_TEST_DEBUG: "0"
         run: node scripts/test-logic.js
 
       - name: Upload timing report
