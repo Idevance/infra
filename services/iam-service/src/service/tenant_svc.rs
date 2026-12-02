@@ -75,13 +75,18 @@ impl TenantService {
                 .execute(&mut *tx)
                 .await?;
 
-                sqlx::query(
+                // Grant only tenant-delegable permissions; exclude platform-only permissions
+                // (IAM_TENANT_*, TOKEN_*, SYS_*, CFG_CONFIG_REVEAL, AUD_LOG_EXPORT).
+                let grant_sql = format!(
                     "INSERT INTO iam_role_permissions (role_id, permission_id, created_at) \
-                     SELECT ?, id, NOW() FROM iam_permissions WHERE status = 'enabled' AND deleted_at IS NULL",
-                )
-                .bind(&role_id)
-                .execute(&mut *tx)
-                .await?;
+                     SELECT ?, id, NOW() FROM iam_permissions \
+                     WHERE status = 'enabled' AND deleted_at IS NULL AND {}",
+                    crate::authz::TENANT_DELEGABLE_PERM_SQL_PREDICATE
+                );
+                sqlx::query(&grant_sql)
+                    .bind(&role_id)
+                    .execute(&mut *tx)
+                    .await?;
 
                 sqlx::query(
                     "INSERT INTO iam_user_roles (user_id, role_id, created_at) VALUES (?, ?, NOW())",
@@ -165,13 +170,17 @@ impl TenantService {
                 .execute(&mut *tx)
                 .await?;
 
-                sqlx::query(
+                // Grant only tenant-delegable permissions; exclude platform-only permissions.
+                let grant_sql = format!(
                     "INSERT INTO iam_role_permissions (role_id, permission_id, created_at) \
-                     SELECT $1, id, NOW() FROM iam_permissions WHERE status = 'enabled' AND deleted_at IS NULL",
-                )
-                .bind(&role_id)
-                .execute(&mut *tx)
-                .await?;
+                     SELECT $1, id, NOW() FROM iam_permissions \
+                     WHERE status = 'enabled' AND deleted_at IS NULL AND {}",
+                    crate::authz::TENANT_DELEGABLE_PERM_SQL_PREDICATE
+                );
+                sqlx::query(&grant_sql)
+                    .bind(&role_id)
+                    .execute(&mut *tx)
+                    .await?;
 
                 sqlx::query(
                     "INSERT INTO iam_user_roles (user_id, role_id, created_at) VALUES ($1, $2, NOW())",

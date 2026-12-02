@@ -1,4 +1,5 @@
 use crate::{
+    authz::{require_permission, require_platform_permission},
     dto::{
         CreatePermissionRequest, PermissionListResponse, PermissionQuery, PermissionResponse,
         UpdatePermissionRequest,
@@ -11,6 +12,7 @@ use axum::{
     routing::get,
     Router,
 };
+use digua_authz::perms::perms;
 use digua_jwt_ctx::Principal;
 
 pub fn routes(state: AppState) -> Router {
@@ -32,14 +34,19 @@ pub fn routes(state: AppState) -> Router {
     get,
     path = "/iam/permissions",
     params(PermissionQuery),
-    responses((status = 200, body = PermissionListResponse)),
+    responses(
+        (status = 200, body = PermissionListResponse),
+        (status = 403, description = "permission denied"),
+    ),
     security(("bearer_auth" = [])),
     tag = "permissions"
 )]
 async fn list_permissions(
     State(state): State<AppState>,
+    principal: Principal,
     Query(query): Query<PermissionQuery>,
 ) -> Result<Json<PermissionListResponse>, (axum::http::StatusCode, &'static str)> {
+    require_permission(&principal, perms::IAM_PERM_READ)?;
     let service = PermissionService::new(state);
     let response = service.list(query).await.map_err(|_| {
         (
@@ -56,6 +63,7 @@ async fn list_permissions(
     request_body = CreatePermissionRequest,
     responses(
         (status = 200, body = PermissionResponse),
+        (status = 403, description = "permission denied"),
         (status = 409, description = "duplicate permission"),
     ),
     security(("bearer_auth" = [])),
@@ -63,12 +71,13 @@ async fn list_permissions(
 )]
 async fn create_permission(
     State(state): State<AppState>,
-    Principal { user_id: p, .. }: Principal,
+    principal: Principal,
     Json(req): Json<CreatePermissionRequest>,
 ) -> Result<Json<PermissionResponse>, (axum::http::StatusCode, &'static str)> {
+    require_platform_permission(&principal, perms::IAM_PERM_ASSIGN)?;
     let service = PermissionService::new(state);
     let response = service
-        .create(req, Some(p.as_str()))
+        .create(req, Some(principal.user_id.as_str()))
         .await
         .map_err(|e| match e {
             crate::error::IamError::DuplicatePermission => {
@@ -88,6 +97,7 @@ async fn create_permission(
     params(("permission_id" = String, Path, description = "Permission ID")),
     responses(
         (status = 200, body = PermissionResponse),
+        (status = 403, description = "permission denied"),
         (status = 404, description = "permission not found"),
     ),
     security(("bearer_auth" = [])),
@@ -95,8 +105,10 @@ async fn create_permission(
 )]
 async fn get_permission(
     State(state): State<AppState>,
+    principal: Principal,
     Path(permission_id): Path<String>,
 ) -> Result<Json<PermissionResponse>, (axum::http::StatusCode, &'static str)> {
+    require_permission(&principal, perms::IAM_PERM_READ)?;
     let service = PermissionService::new(state);
     let response = service.get(&permission_id).await.map_err(|e| match e {
         crate::error::IamError::PermissionNotFound => {
@@ -117,6 +129,7 @@ async fn get_permission(
     request_body = UpdatePermissionRequest,
     responses(
         (status = 200, body = PermissionResponse),
+        (status = 403, description = "permission denied"),
         (status = 404, description = "permission not found"),
     ),
     security(("bearer_auth" = [])),
@@ -125,12 +138,13 @@ async fn get_permission(
 async fn update_permission(
     State(state): State<AppState>,
     Path(permission_id): Path<String>,
-    Principal { user_id: p, .. }: Principal,
+    principal: Principal,
     Json(req): Json<UpdatePermissionRequest>,
 ) -> Result<Json<PermissionResponse>, (axum::http::StatusCode, &'static str)> {
+    require_platform_permission(&principal, perms::IAM_PERM_ASSIGN)?;
     let service = PermissionService::new(state);
     let response = service
-        .update(&permission_id, req, Some(p.as_str()))
+        .update(&permission_id, req, Some(principal.user_id.as_str()))
         .await
         .map_err(|e| match e {
             crate::error::IamError::PermissionNotFound => {
@@ -150,6 +164,7 @@ async fn update_permission(
     params(("permission_id" = String, Path, description = "Permission ID")),
     responses(
         (status = 204, description = "permission deleted"),
+        (status = 403, description = "permission denied"),
         (status = 404, description = "permission not found"),
     ),
     security(("bearer_auth" = [])),
@@ -158,11 +173,12 @@ async fn update_permission(
 async fn delete_permission(
     State(state): State<AppState>,
     Path(permission_id): Path<String>,
-    Principal { user_id: p, .. }: Principal,
+    principal: Principal,
 ) -> Result<axum::http::StatusCode, (axum::http::StatusCode, &'static str)> {
+    require_platform_permission(&principal, perms::IAM_PERM_ASSIGN)?;
     let service = PermissionService::new(state);
     service
-        .delete(&permission_id, Some(p.as_str()))
+        .delete(&permission_id, Some(principal.user_id.as_str()))
         .await
         .map_err(|e| match e {
             crate::error::IamError::PermissionNotFound => {

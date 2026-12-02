@@ -373,6 +373,20 @@ async fn platform_admin_point_query_cross_tenant() {
         .unwrap();
 
     sqlx::query(
+        "INSERT IGNORE INTO iam_permissions (id, name, code, category, resource, action, status, created_at, updated_at) \
+         VALUES ('perm-iam-user-read', 'Read Users', 'IAM_USER_READ', 'api', 'user', 'read', 'enabled', NOW(), NOW())",
+    )
+    .execute(&common::mysql_of(&ctx.state))
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT IGNORE INTO iam_role_permissions (role_id, permission_id, created_at) \
+         VALUES ('role-platform-admin-seed', 'perm-iam-user-read', NOW())",
+    )
+    .execute(&common::mysql_of(&ctx.state))
+    .await
+    .unwrap();
+    sqlx::query(
         "INSERT IGNORE INTO iam_user_roles (user_id, role_id, created_at) \
          VALUES (?, 'role-platform-admin-seed', NOW())",
     )

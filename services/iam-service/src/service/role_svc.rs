@@ -39,6 +39,11 @@ impl RoleService {
         req: CreateRoleRequest,
         scope: &TenantScope,
     ) -> Result<RoleResponse, IamError> {
+        // Block creating system reserved roles (platform_admin, tenant_admin) via regular API.
+        if crate::authz::is_reserved_role_code(&req.code) {
+            return Err(IamError::PermissionDenied);
+        }
+
         let role_id = nanoid!();
         let data_scope_str = data_scope_to_str(req.data_scope);
         // tenant_id 统一按有符号 i64 绑定（PG 列即 BIGINT；MySQL UNSIGNED 列存正数无损）。
@@ -152,6 +157,18 @@ impl RoleService {
             Some(r) => r,
             None => return Err(IamError::RoleNotFound),
         };
+
+        // Protect reserved roles: cannot be disabled; platform_admin cannot be mutated by non-platform admins.
+        if crate::authz::is_reserved_role_code(&role.code) {
+            if role.code.eq_ignore_ascii_case("platform_admin")
+                && !matches!(scope, TenantScope::CrossTenant)
+            {
+                return Err(IamError::PermissionDenied);
+            }
+            if req.status.as_deref().is_some_and(|s| s != "active") {
+                return Err(IamError::PermissionDenied);
+            }
+        }
 
         let name = req.name.unwrap_or(role.name);
         let description = req.description.or(role.description);
@@ -281,6 +298,11 @@ impl RoleService {
         actor_id: Option<&str>,
         scope: &TenantScope,
     ) -> Result<(), IamError> {
+        let role = self.get(role_id, scope).await?;
+        if crate::authz::is_reserved_role_code(&role.code) {
+            return Err(IamError::PermissionDenied);
+        }
+
         let user_ids: Vec<String> = db_fetch_all!(
             &self.state.db,
             (String,),
@@ -388,7 +410,54 @@ impl RoleService {
         actor_id: Option<&str>,
         scope: &TenantScope,
     ) -> Result<(), IamError> {
-        self.get(role_id, scope).await?;
+        let role = self.get(role_id, scope).await?;
+        let is_cross_tenant = matches!(scope, TenantScope::CrossTenant);
+        if role.code.eq_ignore_ascii_case("platform_admin") && !is_cross_tenant {
+            return Err(IamError::PermissionDenied);
+        }
+
+        let dedup_perm_ids: Vec<String> = {
+            let s: BTreeSet<String> = permission_ids.iter().cloned().collect();
+            s.into_iter().collect()
+        };
+        if !dedup_perm_ids.is_empty() {
+            let found_perms: Vec<(String, String)> = match &self.state.db {
+                #[cfg(feature = "mysql")]
+                digua_common_db::DbPool::Mysql(p) => {
+                    let mut qb = QueryBuilder::<sqlx::MySql>::new(
+                        "SELECT id, code FROM iam_permissions WHERE id IN (",
+                    );
+                    push_id_list(&mut qb, &dedup_perm_ids);
+                    qb.push(") AND deleted_at IS NULL");
+                    qb.build_query_as::<(String, String)>().fetch_all(p).await?
+                }
+                #[cfg(feature = "postgres")]
+                digua_common_db::DbPool::Postgres(p) => {
+                    let mut qb = QueryBuilder::<sqlx::Postgres>::new(
+                        "SELECT id, code FROM iam_permissions WHERE id IN (",
+                    );
+                    push_id_list_pg(&mut qb, &dedup_perm_ids);
+                    qb.push(") AND deleted_at IS NULL");
+                    qb.build_query_as::<(String, String)>().fetch_all(p).await?
+                }
+                #[allow(unreachable_patterns)]
+                _ => {
+                    return Err(IamError::Internal(
+                        "assign_permissions check: dialect feature not enabled".into(),
+                    ))
+                }
+            };
+            if found_perms.len() != dedup_perm_ids.len() {
+                return Err(IamError::PermissionNotFound);
+            }
+            if !is_cross_tenant
+                && found_perms
+                    .iter()
+                    .any(|(_, code)| crate::authz::is_platform_only_permission(code))
+            {
+                return Err(IamError::PermissionDenied);
+            }
+        }
 
         let user_ids: Vec<String> = db_fetch_all!(
             &self.state.db,
@@ -490,29 +559,26 @@ impl RoleService {
             s.into_iter().collect()
         };
         if !dedup.is_empty() {
-            let invalid = match &self.state.db {
+            let found: Vec<(String, String)> = match &self.state.db {
                 #[cfg(feature = "mysql")]
                 digua_common_db::DbPool::Mysql(p) => {
-                    let mut qb =
-                        QueryBuilder::<sqlx::MySql>::new("SELECT id FROM iam_roles WHERE id IN (");
+                    let mut qb = QueryBuilder::<sqlx::MySql>::new(
+                        "SELECT id, code FROM iam_roles WHERE id IN (",
+                    );
                     push_id_list(&mut qb, &dedup);
                     qb.push(") AND status='active' AND deleted_at IS NULL");
                     qb.and_tenant(scope);
-                    let found: Vec<(String,)> =
-                        qb.build_query_as::<(String,)>().fetch_all(p).await?;
-                    invalid_ids(&found, &dedup)
+                    qb.build_query_as::<(String, String)>().fetch_all(p).await?
                 }
                 #[cfg(feature = "postgres")]
                 digua_common_db::DbPool::Postgres(p) => {
                     let mut qb = QueryBuilder::<sqlx::Postgres>::new(
-                        "SELECT id FROM iam_roles WHERE id IN (",
+                        "SELECT id, code FROM iam_roles WHERE id IN (",
                     );
                     push_id_list_pg(&mut qb, &dedup);
                     qb.push(") AND status='active' AND deleted_at IS NULL");
                     qb.and_tenant(scope);
-                    let found: Vec<(String,)> =
-                        qb.build_query_as::<(String,)>().fetch_all(p).await?;
-                    invalid_ids(&found, &dedup)
+                    qb.build_query_as::<(String, String)>().fetch_all(p).await?
                 }
                 #[allow(unreachable_patterns)]
                 _ => {
@@ -521,8 +587,17 @@ impl RoleService {
                     ))
                 }
             };
+            let found_ids: Vec<(String,)> = found.iter().map(|(id, _)| (id.clone(),)).collect();
+            let invalid = invalid_ids(&found_ids, &dedup);
             if !invalid.is_empty() {
                 return Err(IamError::InvalidRoleIds(invalid));
+            }
+            if !matches!(scope, TenantScope::CrossTenant)
+                && found
+                    .iter()
+                    .any(|(_, code)| code.eq_ignore_ascii_case("platform_admin"))
+            {
+                return Err(IamError::PermissionDenied);
             }
         }
 

@@ -1,4 +1,5 @@
 use crate::{
+    authz::{require_permission, require_permission_app},
     dto::{
         CreateUserRequest, UpdateSelfRequest, UpdateUserRequest, UserListResponse, UserQuery,
         UserResponse, UserSimpleListResponse, UserSimpleQuery,
@@ -11,6 +12,7 @@ use axum::{
     routing::get,
     Router,
 };
+use digua_authz::perms::perms;
 use digua_common_error::AppError;
 use digua_jwt_ctx::{Principal, TenantScope};
 use validator::Validate;
@@ -99,9 +101,11 @@ pub async fn update_me(
 // check-tenant-scope: delegated
 pub async fn list_users(
     State(state): State<AppState>,
+    principal: Principal,
     scope: TenantScope,
     Query(query): Query<UserQuery>,
 ) -> Result<Json<UserListResponse>, (axum::http::StatusCode, &'static str)> {
+    require_permission(&principal, perms::IAM_USER_READ)?;
     let service = UserService::new(state);
     let response = service.list(query, &scope).await.map_err(|_| {
         (
@@ -118,6 +122,7 @@ pub async fn list_users(
     request_body = CreateUserRequest,
     responses(
         (status = 200, body = UserResponse),
+        (status = 403, description = "permission denied"),
         (status = 409, description = "duplicate user"),
     ),
     security(("bearer_auth" = [])),
@@ -126,9 +131,11 @@ pub async fn list_users(
 // check-tenant-scope: delegated
 pub async fn create_user(
     State(state): State<AppState>,
+    principal: Principal,
     scope: TenantScope,
     Json(req): Json<CreateUserRequest>,
 ) -> Result<Json<UserResponse>, AppError> {
+    require_permission_app(&principal, perms::IAM_USER_CREATE)?;
     req.validate()
         .map_err(|e| AppError::bad_request("IAM_SYS_9005", e.to_string()))?;
 
@@ -160,6 +167,7 @@ pub async fn create_user(
     params(("user_id" = String, Path,)),
     responses(
         (status = 200, body = UserResponse),
+        (status = 403, description = "permission denied"),
         (status = 404, description = "not found"),
     ),
     security(("bearer_auth" = [])),
@@ -169,8 +177,10 @@ pub async fn create_user(
 pub async fn get_user(
     State(state): State<AppState>,
     Path(user_id): Path<String>,
+    principal: Principal,
     scope: TenantScope,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, &'static str)> {
+    require_permission(&principal, perms::IAM_USER_READ)?;
     let service = UserService::new(state);
     let response = service.get(&user_id, &scope).await.map_err(|e| match e {
         crate::error::IamError::UserNotFound => {
@@ -191,6 +201,7 @@ pub async fn get_user(
     request_body = UpdateUserRequest,
     responses(
         (status = 200, body = UserResponse),
+        (status = 403, description = "permission denied"),
         (status = 404, description = "not found"),
     ),
     security(("bearer_auth" = [])),
@@ -200,9 +211,11 @@ pub async fn get_user(
 pub async fn update_user(
     State(state): State<AppState>,
     Path(user_id): Path<String>,
+    principal: Principal,
     scope: TenantScope,
     Json(req): Json<UpdateUserRequest>,
 ) -> Result<Json<UserResponse>, (axum::http::StatusCode, &'static str)> {
+    require_permission(&principal, perms::IAM_USER_UPDATE)?;
     let service = UserService::new(state);
     let response = service
         .update(&user_id, req, &scope)
@@ -225,6 +238,7 @@ pub async fn update_user(
     params(("user_id" = String, Path,)),
     responses(
         (status = 204, description = "deleted"),
+        (status = 403, description = "permission denied"),
         (status = 404, description = "not found"),
     ),
     security(("bearer_auth" = [])),
@@ -234,8 +248,10 @@ pub async fn update_user(
 pub async fn delete_user(
     State(state): State<AppState>,
     Path(user_id): Path<String>,
+    principal: Principal,
     scope: TenantScope,
 ) -> Result<axum::http::StatusCode, (axum::http::StatusCode, &'static str)> {
+    require_permission(&principal, perms::IAM_USER_DELETE)?;
     let service = UserService::new(state);
     service
         .delete(&user_id, &scope)
@@ -256,16 +272,21 @@ pub async fn delete_user(
     get,
     path = "/iam/users/simple",
     params(UserSimpleQuery),
-    responses((status = 200, body = UserSimpleListResponse)),
+    responses(
+        (status = 200, body = UserSimpleListResponse),
+        (status = 403, description = "permission denied"),
+    ),
     security(("bearer_auth" = [])),
     tag = "users"
 )]
 // check-tenant-scope: delegated
 pub async fn list_users_simple(
     State(state): State<AppState>,
+    principal: Principal,
     scope: TenantScope,
     Query(query): Query<UserSimpleQuery>,
 ) -> Result<Json<UserSimpleListResponse>, (axum::http::StatusCode, &'static str)> {
+    require_permission(&principal, perms::IAM_USER_READ)?;
     let service = UserService::new(state);
     let response = service.list_simple(query, &scope).await.map_err(|_| {
         (

@@ -141,6 +141,7 @@ const INFRA_TEST_FILES = new Set([
   'outbox_archive_test',
   'permission_changed_test',
   'user_roles_assign_test',
+  'rbac_security_boundary_test',
   'pg_roundtrip_test',
   // notification-service
   'announcement_publish_test',

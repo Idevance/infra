@@ -306,22 +306,23 @@ async fn register_creates_per_tenant_admin_role_with_permissions() {
     .unwrap();
     assert_eq!(tid, resp.tenant_id);
 
-    // role has all enabled global permissions
+    // role has only tenant-delegable enabled permissions (platform-only permissions excluded)
     let (pn,): (i64,) =
         sqlx::query_as("SELECT COUNT(*) FROM iam_role_permissions WHERE role_id = ?")
             .bind(&role_id)
             .fetch_one(&common::mysql_of(&ctx.state))
             .await
             .unwrap();
-    let (total,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM iam_permissions WHERE status = 'enabled' AND deleted_at IS NULL",
-    )
+    let (delegable_total,): (i64,) = sqlx::query_as(&format!(
+        "SELECT COUNT(*) FROM iam_permissions WHERE status = 'enabled' AND deleted_at IS NULL AND {}",
+        iam_service::authz::TENANT_DELEGABLE_PERM_SQL_PREDICATE
+    ))
     .fetch_one(&common::mysql_of(&ctx.state))
     .await
     .unwrap();
     assert_eq!(
-        pn, total,
-        "per-tenant tenant_admin must have all enabled perms"
+        pn, delegable_total,
+        "per-tenant tenant_admin must receive only tenant-delegable enabled perms"
     );
 
     // admin user bound to the per-tenant role

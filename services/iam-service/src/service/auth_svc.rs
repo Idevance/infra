@@ -200,10 +200,10 @@ impl AuthService {
         ip_address: &str,
         user_agent: &str,
     ) -> Result<LoginResponse, IamError> {
-        let roles = self.get_user_roles(&user.id).await?;
+        let roles = self.get_user_roles(&user.id, user.tenant_id).await?;
         let permissions = self.get_user_permissions(&user.id).await?;
 
-        let cross_tenant = roles.iter().any(|r| r == "platform_admin");
+        let cross_tenant = crate::authz::can_grant_cross_tenant(user.tenant_id, &roles);
         let ttl_secs = self.state.config.jwt.access_token_ttl_minutes * 60;
         let claims = serde_json::json!({
             "tid": user.tenant_id,
@@ -287,10 +287,10 @@ impl AuthService {
             return Err(IamError::UserDisabled);
         }
 
-        let roles = self.get_user_roles(&user.id).await?;
+        let roles = self.get_user_roles(&user.id, user.tenant_id).await?;
         let permissions = self.get_user_permissions(&user.id).await?;
 
-        let cross_tenant = roles.iter().any(|r| r == "platform_admin");
+        let cross_tenant = crate::authz::can_grant_cross_tenant(user.tenant_id, &roles);
         let ttl_secs = self.state.config.jwt.access_token_ttl_minutes * 60;
         let claims = serde_json::json!({
             "tid": user.tenant_id,
@@ -416,12 +416,13 @@ impl AuthService {
         Ok(())
     }
 
-    async fn get_user_roles(&self, user_id: &str) -> Result<Vec<String>, IamError> {
+    async fn get_user_roles(&self, user_id: &str, tenant_id: i64) -> Result<Vec<String>, IamError> {
         let roles: Vec<(String,)> = db_fetch_all!(
             &self.state.db,
             (String,),
-            "SELECT r.code FROM iam_roles r INNER JOIN iam_user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ? AND r.status = 'active' AND r.deleted_at IS NULL",
-            user_id
+            "SELECT r.code FROM iam_roles r INNER JOIN iam_user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ? AND r.tenant_id = ? AND r.status = 'active' AND r.deleted_at IS NULL",
+            user_id,
+            tenant_id
         )?;
 
         Ok(roles.into_iter().map(|(code,)| code).collect())

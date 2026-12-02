@@ -4,9 +4,12 @@ use axum::{
     routing::post,
     Json as AxumJson, Router,
 };
+use digua_authz::perms::perms;
+use digua_jwt_ctx::Principal;
 use validator::Validate;
 
 use crate::{
+    authz::require_platform_permission,
     dto::{CreateTenantRequest, CreateTenantResponse},
     error::IamError,
     service::TenantService,
@@ -26,14 +29,19 @@ pub fn routes(state: AppState) -> Router {
     responses(
         (status = 201, body = CreateTenantResponse),
         (status = 400, description = "invalid request"),
+        (status = 401, description = "unauthorized"),
+        (status = 403, description = "permission denied"),
         (status = 409, description = "tenant slug already exists"),
     ),
+    security(("bearer_auth" = [])),
     tag = "tenants"
 )]
 pub async fn register_tenant(
     State(state): State<AppState>,
+    principal: Principal,
     Json(req): Json<CreateTenantRequest>,
 ) -> Result<(StatusCode, AxumJson<CreateTenantResponse>), (StatusCode, &'static str)> {
+    require_platform_permission(&principal, perms::IAM_TENANT_CREATE)?;
     req.validate()
         .map_err(|_| (StatusCode::BAD_REQUEST, "invalid request"))?;
     let svc = TenantService::new(state);

@@ -111,3 +111,18 @@ service    = "iam-service"
     assert_eq!(table.routes[0].upstream, "/v1/iam/auth/login");
     assert_eq!(table.routes[1].upstream, "/v1/iam/{rest}");
 }
+
+#[test]
+fn production_iam_tenants_route_is_not_public() {
+    let routes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config/routes");
+    let table = load_routes(&routes_dir).expect("load production gateway routes");
+    let tenant_route = table
+        .routes
+        .iter()
+        .find(|r| r.upstream == "/v1/iam/tenants")
+        .expect("/v1/iam/tenants route must exist");
+    assert!(
+        !tenant_route.public,
+        "WP-IAM-SECURITY-01 FIX-A: /v1/iam/tenants must NOT be public"
+    );
+}
