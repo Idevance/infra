@@ -17,6 +17,7 @@ jobs:
         with:
           shared-key: logic-test-precompile-v1
           add-job-id-key: false
+          cache-workspace-crates: true
       - name: Compile all logic-test targets without executing tests
         run: |
           node scripts/test-logic.js --compile-only
