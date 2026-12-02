@@ -46,6 +46,10 @@ const V011_SQL_POSTGRES: &str = include_str!("../migrations/postgres/V011__boots
 const V012_SQL_MYSQL: &str = include_str!("../migrations/mysql/V012__bootstrap_admin_claim.sql");
 const V012_SQL_POSTGRES: &str =
     include_str!("../migrations/postgres/V012__bootstrap_admin_claim.sql");
+const V013_SQL_MYSQL: &str =
+    include_str!("../migrations/mysql/V013__seed_contract_permissions.sql");
+const V013_SQL_POSTGRES: &str =
+    include_str!("../migrations/postgres/V013__seed_contract_permissions.sql");
 
 /// V001 的 marker 表：它创建的第一张业务表（与 `migration_state` 端点自描述一致）。
 const SCHEMA_MARKER_TABLE: &str = "iam_users";
@@ -72,6 +76,8 @@ const V010_MARKER_TABLE: &str = "iam_migration_v010_applied";
 const V011_MARKER_TABLE: &str = "iam_migration_v011_applied";
 /// V012: bootstrap admin claim 列（ALTER 型，哨兵表探测）。
 const V012_MARKER_TABLE: &str = "iam_migration_v012_applied";
+/// V013: 播种全部 70 个契约权限码并分别绑定 platform_admin / tenant_admin（WP-IAM-SECURITY-01 FIX-D）。
+const V013_MARKER_TABLE: &str = "iam_migration_v013_applied";
 
 pub async fn connect(config: &DatabaseConfig) -> anyhow::Result<DbPool> {
     // 按URL判方言建池（PG 分支由 `init_pool_with` 锁定会话时区为 UTC）。
@@ -197,6 +203,16 @@ pub async fn ensure_schema(pool: &DbPool) -> anyhow::Result<()> {
     .await?;
     apply_v011(pool, dialect).await?;
     apply_v012(pool, dialect).await?;
+    apply_with_sentinel(
+        pool,
+        dialect,
+        V013_MARKER_TABLE,
+        "V013",
+        "seed 70 contract permissions",
+        V013_SQL_MYSQL,
+        V013_SQL_POSTGRES,
+    )
+    .await?;
 
     Ok(())
 }

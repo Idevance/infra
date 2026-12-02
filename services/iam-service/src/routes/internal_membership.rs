@@ -92,11 +92,12 @@ async fn fetch_membership_rows_mysql(
     sqlx::query_as::<sqlx::MySql, (String, Option<String>, Option<String>)>(
         "SELECT u.id, \
                 uox.org_unit_id AS dept_id, \
-                GROUP_CONCAT(ur.role_id) AS role_ids \
+                GROUP_CONCAT(r.id) AS role_ids \
          FROM iam_users u \
          LEFT JOIN iam_user_roles ur ON ur.user_id = u.id \
+         LEFT JOIN iam_roles r ON r.id = ur.role_id AND r.tenant_id = u.tenant_id AND r.status = 'active' AND r.deleted_at IS NULL \
          LEFT JOIN iam_user_org_units uox ON uox.user_id = u.id AND uox.is_primary = TRUE \
-         WHERE u.tenant_id = ? AND u.deleted_at IS NULL \
+         WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND u.status = 'active' \
          GROUP BY u.id, uox.org_unit_id",
     )
     .bind(tenant_id)
@@ -120,11 +121,12 @@ async fn fetch_membership_rows_pg(
     sqlx::query_as::<sqlx::Postgres, (String, Option<String>, Option<String>)>(
         "SELECT u.id, \
                 uox.org_unit_id AS dept_id, \
-                STRING_AGG(ur.role_id::text, ',') AS role_ids \
+                STRING_AGG(r.id::text, ',') AS role_ids \
          FROM iam_users u \
          LEFT JOIN iam_user_roles ur ON ur.user_id = u.id \
+         LEFT JOIN iam_roles r ON r.id = ur.role_id AND r.tenant_id = u.tenant_id AND r.status = 'active' AND r.deleted_at IS NULL \
          LEFT JOIN iam_user_org_units uox ON uox.user_id = u.id AND uox.is_primary = TRUE \
-         WHERE u.tenant_id = $1 AND u.deleted_at IS NULL \
+         WHERE u.tenant_id = $1 AND u.deleted_at IS NULL AND u.status = 'active' \
          GROUP BY u.id, uox.org_unit_id",
     )
     .bind(tenant_id)

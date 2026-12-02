@@ -137,6 +137,9 @@ impl SelfService {
             &user_id
         )?;
         let user = user.ok_or(IamError::UserNotFound)?;
+        if !user.status.is_active() {
+            return Err(IamError::UserDisabled);
+        }
 
         AuthService::new(self.state.clone())
             .issue_session(&user, ip_address, user_agent)
