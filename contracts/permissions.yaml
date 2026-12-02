@@ -145,36 +145,3 @@ permissions:
     description: "启用 / 禁用 Service JWT audience 授权关系"
   TOKEN_SERVICE_JWT_GRANT_DELETE:
     description: "删除 Service JWT audience 授权关系"
-
-  # === 项目管理 ===
-  PM_PROJECT_CREATE:
-    description: "创建项目"
-  PM_PROJECT_READ:
-    description: "查看项目"
-  PM_PROJECT_UPDATE:
-    description: "编辑项目"
-  PM_PROJECT_DELETE:
-    description: "归档项目（软删）"
-  # === 里程碑 ===
-  PM_MILESTONE_CREATE:
-    description: "创建里程碑"
-  PM_MILESTONE_READ:
-    description: "查看里程碑"
-  PM_MILESTONE_UPDATE:
-    description: "编辑里程碑"
-  PM_MILESTONE_DELETE:
-    description: "删除里程碑"
-  # === 任务状态机转移 ===
-  PM_TASK_UPDATE:
-    description: "编辑任务（含状态机转移）"
-  # === LLM 辅助 ===
-  PM_LLM_ASSIST:
-    description: "调用 LLM 细化需求（占位 provider）"
-
-  # === MCP（AI coding 工具接入，spec 2026-10-28-pm-mcp-coding-agent-integration §5.5）===
-  PM_MCP_READ:
-    description: "通过 MCP 读取任务/需求/文档"
-  PM_MCP_DOCUMENT_WRITE:
-    description: "通过 MCP 推送文档并建立任务/需求关联"
-  PM_MCP_TASK_UPDATE:
-    description: "通过 MCP 更新任务状态与工作日志"

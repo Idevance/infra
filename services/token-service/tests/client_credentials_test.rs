@@ -53,7 +53,7 @@ async fn seed_client(
         client_id: client_id.into(),
         client_secret_hash: token_service::secret::hash_client_secret(secret),
         name: format!("{client_id}-name"),
-        permissions: vec!["PM_MCP_READ".into(), "PM_MCP_TASK_UPDATE".into()],
+        permissions: vec!["FILE_READ".into(), "AUD_LOG_READ".into()],
         grant_types: vec!["client_credentials".into()],
         access_token_ttl_sec: 3600,
         refresh_token_ttl_sec: 2592000,

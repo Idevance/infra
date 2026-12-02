@@ -54,7 +54,7 @@ async fn seed_refresh_client(pool: &token_service::db::DbPool, client_id: &str) 
         client_id: client_id.into(),
         client_secret_hash: token_service::secret::hash_client_secret("refresh-secret"),
         name: format!("{client_id}-name"),
-        permissions: vec!["PM_MCP_READ".into()],
+        permissions: vec!["FILE_READ".into()],
         grant_types: vec!["authorization_code".into(), "refresh_token".into()],
         access_token_ttl_sec: 3600,
         refresh_token_ttl_sec: 2592000,
@@ -137,7 +137,7 @@ fn iam_claims(tid: Value) -> Value {
         "email": null,
         "phone": null,
         "roles": ["viewer"],
-        "permissions": ["PM_MCP_READ"],
+        "permissions": ["FILE_READ"],
         "tid": tid,
         "ct": false
     })

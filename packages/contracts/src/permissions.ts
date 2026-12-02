@@ -59,19 +59,6 @@ export type PermissionCode =
   | 'TOKEN_SERVICE_JWT_GRANT_CREATE'
   | 'TOKEN_SERVICE_JWT_GRANT_UPDATE'
   | 'TOKEN_SERVICE_JWT_GRANT_DELETE'
-  | 'PM_PROJECT_CREATE'
-  | 'PM_PROJECT_READ'
-  | 'PM_PROJECT_UPDATE'
-  | 'PM_PROJECT_DELETE'
-  | 'PM_MILESTONE_CREATE'
-  | 'PM_MILESTONE_READ'
-  | 'PM_MILESTONE_UPDATE'
-  | 'PM_MILESTONE_DELETE'
-  | 'PM_TASK_UPDATE'
-  | 'PM_LLM_ASSIST'
-  | 'PM_MCP_READ'
-  | 'PM_MCP_DOCUMENT_WRITE'
-  | 'PM_MCP_TASK_UPDATE'
 ;
 
 export const PermissionDescriptions: Record<PermissionCode, string> = {
@@ -132,17 +119,4 @@ export const PermissionDescriptions: Record<PermissionCode, string> = {
   'TOKEN_SERVICE_JWT_GRANT_CREATE': '创建 Service JWT audience 授权关系',
   'TOKEN_SERVICE_JWT_GRANT_UPDATE': '启用 / 禁用 Service JWT audience 授权关系',
   'TOKEN_SERVICE_JWT_GRANT_DELETE': '删除 Service JWT audience 授权关系',
-  'PM_PROJECT_CREATE': '创建项目',
-  'PM_PROJECT_READ': '查看项目',
-  'PM_PROJECT_UPDATE': '编辑项目',
-  'PM_PROJECT_DELETE': '归档项目（软删）',
-  'PM_MILESTONE_CREATE': '创建里程碑',
-  'PM_MILESTONE_READ': '查看里程碑',
-  'PM_MILESTONE_UPDATE': '编辑里程碑',
-  'PM_MILESTONE_DELETE': '删除里程碑',
-  'PM_TASK_UPDATE': '编辑任务（含状态机转移）',
-  'PM_LLM_ASSIST': '调用 LLM 细化需求（占位 provider）',
-  'PM_MCP_READ': '通过 MCP 读取任务/需求/文档',
-  'PM_MCP_DOCUMENT_WRITE': '通过 MCP 推送文档并建立任务/需求关联',
-  'PM_MCP_TASK_UPDATE': '通过 MCP 更新任务状态与工作日志',
 };
