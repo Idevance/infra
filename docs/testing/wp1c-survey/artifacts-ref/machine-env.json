@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "captured_at": "2026-12-01T19:30:00+08:00",
+  "commit_under_test": "8381301bf336fa15026863416068c52aa19fc703",
+  "branch": "main",
+  "machine": {
+    "os": "Windows 11 (build 26300, win32 x64)",
+    "cpu": "AMD Ryzen 9 9950X 16-Core Processor (32 logical processors)",
+    "ram_gb": 31.1,
+    "pagefile_initial_gb": 17.0,
+    "disk": "NVMe, C: ~180 GB free at start",
+    "shell": "Git Bash (MSYS)"
+  },
+  "toolchain": {
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "node": "v26.13.1",
+    "pnpm": "12.21.0",
+    "maven": "Apache Maven 3.9.16 (-s /c/tools/maven/settings-ali.xml, Aliyun mirror; repo.maven.apache.org unreachable from this host)",
+    "java": "system JAVA_HOME unset; mvn.cmd resolved toolchain",
+    "docker": "Docker Desktop (started during run; containers infra-mysql-mysql-1, infra-mysql-redis-1, infra-postgres-postgres-1)"
+  },
+  "shared_infra": {
+    "mysql": "127.0.0.1:33306 root/<empty> (CI-convention empty password applied via ALTER USER; original .env password was rootpass)",
+    "redis": "127.0.0.1:36379 no password (requirepass cleared to match CI convention; original .env password was yourpassword)",
+    "postgres": "127.0.0.1:5434/coder postgres/coder (ALTER USER applied; pre-existing volume had different password; database coder created manually - POSTGRES_DB only applies on first-volume init)"
+  },
+  "hard_constraints": [
+    "CARGO_BUILD_JOBS=4 required: default 32-way parallel rustc/link triggers os error 1455 (pagefile too small) - reproduced twice before baseline",
+    "testcontainers unusable on host (CreateContainer Os error 53 network path not found) - 7 red targets attributed",
+    "background bash tasks recycled after ~40 min; all cargo work run in foreground segments <10 min"
+  ],
+  "measurement_notes": [
+    "All runs serial: one cargo/test process at a time; JS/Java suites run separately after cargo work",
+    "pass1 = first execution of each test binary (process-cold); pass2 = second execution (warm); PG arm run once (CI-parity)",
+    "Cold compile measured in 5 segments on a dedicated CARGO_TARGET_DIR (19m32s total, dir deleted afterwards to reclaim ~50 GB)",
+    "No test modified, skipped, or deleted for timing; test semantics, parameters, and assertions untouched"
+  ]
+}
