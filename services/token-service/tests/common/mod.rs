@@ -230,6 +230,10 @@ pub fn build_state_with_stores(
         ),
         token_store,
         oauth_client_store,
+        blacklist: Some(digua_common_cache::TokenBlacklistService::new(
+            std::sync::Arc::new(digua_common_cache::MemoryCache::new(1024)),
+            "superpowers:",
+        )),
     }
 }
 

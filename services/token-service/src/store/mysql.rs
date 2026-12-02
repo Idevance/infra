@@ -52,6 +52,11 @@ impl TokenStore for SqlTokenStore {
     }
 
     async fn mark_refresh_jti(&self, jti: &str, ttl_sec: i64) -> Result<(), TokenStoreError> {
+        let _ = self.try_mark_refresh_jti(jti, ttl_sec).await?;
+        Ok(())
+    }
+
+    async fn try_mark_refresh_jti(&self, jti: &str, ttl_sec: i64) -> Result<bool, TokenStoreError> {
         let expires_at = chrono::Utc::now() + chrono::Duration::seconds(ttl_sec);
         let res = db_execute!(
             &self.pool,
@@ -60,8 +65,8 @@ impl TokenStore for SqlTokenStore {
             expires_at
         );
         match res {
-            Ok(_) => Ok(()),
-            Err(ref e) if crate::db::is_duplicate_key(e) => Ok(()),
+            Ok(_) => Ok(true),
+            Err(ref e) if crate::db::is_duplicate_key(e) => Ok(false),
             Err(e) => Err(TokenStoreError::Database(e)),
         }
     }

@@ -138,14 +138,20 @@ impl TokenStore for InMemoryTokenStore {
     }
 
     async fn mark_refresh_jti(&self, jti: &str, ttl_sec: i64) -> Result<(), TokenStoreError> {
+        let _ = self.try_mark_refresh_jti(jti, ttl_sec).await?;
+        Ok(())
+    }
+
+    async fn try_mark_refresh_jti(&self, jti: &str, ttl_sec: i64) -> Result<bool, TokenStoreError> {
         let mut guard = self.state.lock().expect("in-memory store lock poisoned");
         Self::check_forced_error(&guard)?;
-        let expires_at = self.clock.now() + Duration::seconds(ttl_sec);
-        guard
-            .refresh_markers
-            .entry(jti.to_string())
-            .or_insert(expires_at);
-        Ok(())
+        let now = self.clock.now();
+        if guard.refresh_markers.get(jti).is_some_and(|exp| *exp > now) {
+            return Ok(false);
+        }
+        let expires_at = now + Duration::seconds(ttl_sec);
+        guard.refresh_markers.insert(jti.to_string(), expires_at);
+        Ok(true)
     }
 
     async fn is_refresh_jti_marked(&self, jti: &str) -> Result<bool, TokenStoreError> {
