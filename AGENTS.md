@@ -174,7 +174,7 @@ Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类，全�
 
 - **镜像**：`zhcoder-docker-registry.com:8000/micro-server/<svc>:<ver>`，下游改 compose 的 image tag 后 `docker compose pull && up -d`。
 - **Rust**：发布到内部 **Kellnr**（`http://192.168.2.12:16444`，`release.toml [sdk].rust_registry = "kellnr"`）—— 在发布机执行 `pnpm run release:sdk:rust`（凭据 `CARGO_REGISTRIES_KELLNR_TOKEN`）。公开发布（crates.io）不属于当前流程，仅在未来明确的公开 release 任务中另行配置。下游 `cargo update -p <crate>`。
-- **Java**：`sdk/java` 发布到 Maven（`http://mvn.kudi.repos`），下游升 `<dependency>` 版本。
+- **Java**：`sdk/java` 发布到内网 Reposilite（`http://192.168.2.12:18181`，URL 与快照路由由 pom `reposilite-publishing` profile 提供，认证在发布机 `~/.m2/settings.xml`）——执行 `pnpm run release:sdk:java`（即 `coder release sdk java`）。Maven Central 公网发布走 `v*` tag 触发 GitHub Actions（见 `sdk/java/README.md`）。下游升 `<dependency>` 版本。
 - **npm TS**：发布到内部 npm Registry（`http://192.168.2.12:14873/`，`release.toml [sdk].npm_registry` 与各包 `publishConfig`）—— 在发布机执行 `pnpm run release:sdk:npm`（凭据 `~/.npmrc` 的 authToken）。公开发布（npmjs.org）不属于当前流程，仅在未来明确的公开 release 任务中另行配置。下游 `pnpm up @digua/contracts @digua/http` / `pnpm add <svc>-services`。
 
 - **git tag 带 `v`，发布镜像 tag 不带 v**：CI `build_images:tagged` 用 `${CI_COMMIT_TAG#v}` 剥 v 后推送，registry 里实际存在的是 `micro-server/<svc>:1.5.0`（**不是** `:v1.5.0`）。下游 `.env` 的 `IMAGE_TAG` 必须填 no-v 值。

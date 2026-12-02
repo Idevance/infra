@@ -103,7 +103,8 @@ pom profile 方案（本文件现状），回归由 `packages/cli/test/release.t
 
 唯一权威：`sdk/java/pom.xml` `<distributionManagement>`
 （`http://192.168.2.12:18181/releases|snapshots`）。
-`sdk/java/README.md` 的 `mvn.kudi.repos` 域名是未接线的旧值（已知漂移，见 TODO）。
+`sdk/java/README.md` 已按 Maven Central 流程重写（坐标 `io.github.luqizheng`），
+与 pom 无漂移。
 
 ## Rollback
 

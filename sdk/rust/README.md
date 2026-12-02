@@ -12,15 +12,14 @@ paths have diverged in places, so do not copy them blindly.
 
 | Crate | Purpose | Endpoints wrapped |
 |---|---|---|
-| [`digua_http_client`](digua_http_client) | Shared transport + token cache | (not a service client — used by the SDKs below) |
-| [`digua_iam_sdk`](digua_iam_sdk) | `iam-service` (auth + user/role/permission/tenant management) | login/refresh/logout/password + users/roles/permissions CRUD |
-| [`digua_token_sdk`](digua_token_sdk) | `token-service` (OAuth + API key) | access/refresh/revoke + api-keys CRUD |
-| [`digua_audit_sdk`](digua_audit_sdk) | `audit-service` (operation & login logs + retention) | query login/operation logs + retention policy CRUD |
-| [`digua_file_sdk`](digua_file_sdk) | `file-service` (presigned upload/download + metadata) | presign + list + info (binary transfer done via presign URL) |
-| [`digua_notification_sdk`](digua_notification_sdk) | `notification-service` (announcements + unread count) | announcement CRUD + publish/revoke + unread count |
-| [`digua_config_sdk`](digua_config_sdk) | `config-service` (namespaces + items + watch) | namespace + item CRUD (SSE watch left for SSE clients) |
+| [`digua_http_client`](digua-http-client) | Shared transport + token cache | (not a service client — used by the SDKs below) |
+| [`digua_iam_sdk`](iam-service-sdk) | `iam-service` (auth + user/role/permission/tenant management) | login/refresh/logout/password + users/roles/permissions CRUD |
+| [`digua_token_sdk`](token-service-sdk) | `token-service` (OAuth + API key) | access/refresh/revoke + api-keys CRUD |
+| [`digua_audit_sdk`](audit-service-sdk) | `audit-service` (operation & login logs + retention) | query login/operation logs + retention policy CRUD |
+| [`digua_file_sdk`](file-service-sdk) | `file-service` (presigned upload/download + metadata) | presign + list + info (binary transfer done via presign URL) |
+| [`digua_notification_sdk`](notification-service-sdk) | `notification-service` (announcements + unread count) | announcement CRUD + publish/revoke + unread count |
 
-All six service SDKs depend on `digua_http_client` (workspace path).
+All five service SDKs depend on `digua_http_client` (workspace path).
 Bring them in with `path = "..."` while consuming them locally; publishing
 to an internal `crates.io` mirror is a follow-up.
 
@@ -33,16 +32,14 @@ cargo build -p digua_http_client \
   -p digua_token_sdk \
   -p digua_audit_sdk \
   -p digua_file_sdk \
-  -p digua_notification_sdk \
-  -p digua_config_sdk
+  -p digua_notification_sdk
 
 cargo test -p digua_http_client \
   -p digua_iam_sdk \
   -p digua_token_sdk \
   -p digua_audit_sdk \
   -p digua_file_sdk \
-  -p digua_notification_sdk \
-  -p digua_config_sdk
+  -p digua_notification_sdk
 ```
 
 Use `CARGO_TARGET_DIR=/tmp/sdk-target` if the repo-root `target/` is

@@ -19,7 +19,6 @@ variables:
   BASE_REGISTRY: zhcoder-docker-registry.com:8000/official
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   MAVEN_REPO_URL: http://192.168.2.12:18181/releases
-  NUGET_REPO_URL: http://nuget.kudi.repos/v3/index.json
 
   # ─── 部署目标服务器 ───
   # 部署走 SSH 到 192.168.2.127（kudi 用户）。SSH key 在 GitLab Variables 配置。
