@@ -3,8 +3,6 @@
 name: Logic Tests Cache Experiment
 
 on:
-  push:
-    branches: [refactor/cargo-feature-forwarding]
   pull_request:
     branches: [main]
 
@@ -14,10 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Restore or seed shared Cargo build cache
+      - name: Restore or seed the same Cargo cache used by Logic Tests
         uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: logic-test-precompile-v1
       - name: Compile all logic-test targets without executing tests
         run: |
           node scripts/test-logic.js --compile-only
@@ -31,8 +27,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Restore precompiled Cargo artifacts from precompile job
         uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: logic-test-precompile-v1
       - name: Verify Cargo artifacts were restored
         run: |
           test -d target/debug/deps
