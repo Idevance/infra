@@ -19,9 +19,13 @@ use tracing::{info, warn};
 
 const INIT_SQL_MYSQL: &str = include_str!("../migrations/mysql/V001__init.sql");
 const INIT_SQL_POSTGRES: &str = include_str!("../migrations/postgres/V001__init.sql");
+const V002_SQL_MYSQL: &str = include_str!("../migrations/mysql/V002__add_tenant_id.sql");
+const V002_SQL_POSTGRES: &str = include_str!("../migrations/postgres/V002__add_tenant_id.sql");
 
 /// V001 的 marker 表：它创建的第一张业务表（与 `migration_state` 端点自描述一致）。
 const SCHEMA_MARKER_TABLE: &str = "audit_operation_logs";
+/// V002 的哨兵表：4 张审计表加 `tenant_id` 与索引（TEN-P0-1）。
+const V002_MARKER_TABLE: &str = "audit_migration_v002_applied";
 
 /// 按 URL 判定方言并建池（PG 分支由 `init_pool_with` 锁定会话时区为 UTC）。
 pub async fn init_pool(database_url: &str) -> anyhow::Result<DbPool> {
@@ -42,27 +46,48 @@ fn script_for(dialect: DialectKind, mysql: &'static str, postgres: &'static str)
 pub async fn ensure_schema(pool: &DbPool) -> anyhow::Result<()> {
     let dialect = pool.dialect();
 
-    if table_exists(pool, SCHEMA_MARKER_TABLE).await? {
+    if !table_exists(pool, SCHEMA_MARKER_TABLE).await? {
+        info!(
+            marker = SCHEMA_MARKER_TABLE,
+            dialect = ?dialect,
+            "audit-service schema missing, applying V001"
+        );
+        apply_script(
+            pool,
+            script_for(dialect, INIT_SQL_MYSQL, INIT_SQL_POSTGRES),
+            "V001",
+        )
+        .await?;
+        info!("audit-service V001 applied");
+    } else {
         info!(
             marker = SCHEMA_MARKER_TABLE,
             dialect = ?dialect,
             "audit-service schema present, skip V001"
         );
-        return Ok(());
     }
 
-    info!(
-        marker = SCHEMA_MARKER_TABLE,
-        dialect = ?dialect,
-        "audit-service schema missing, applying V001"
-    );
-    apply_script(
-        pool,
-        script_for(dialect, INIT_SQL_MYSQL, INIT_SQL_POSTGRES),
-        "V001",
-    )
-    .await?;
-    info!("audit-service V001 applied");
+    if !table_exists(pool, V002_MARKER_TABLE).await? {
+        info!(
+            marker = V002_MARKER_TABLE,
+            dialect = ?dialect,
+            "applying audit-service V002 (tenant_id)"
+        );
+        apply_script(
+            pool,
+            script_for(dialect, V002_SQL_MYSQL, V002_SQL_POSTGRES),
+            "V002",
+        )
+        .await?;
+        info!("audit-service V002 applied");
+    } else {
+        info!(
+            marker = V002_MARKER_TABLE,
+            dialect = ?dialect,
+            "audit-service V002 already applied, skip"
+        );
+    }
+
     Ok(())
 }
 

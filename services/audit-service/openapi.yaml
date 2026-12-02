@@ -145,6 +145,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PagedLoginLogs'
+        '403':
+          description: AUD_LOG_READ permission required
+      security:
+      - bearer_auth: []
   /audit/operation:
     get:
       tags:
@@ -212,6 +216,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PagedOperationLogs'
+        '403':
+          description: AUD_LOG_READ permission required
+      security:
+      - bearer_auth: []
   /audit/retention/cleanup:
     post:
       tags:
@@ -330,6 +338,9 @@ components:
           type: string
         success:
           type: boolean
+        tenant_id:
+          type: integer
+          format: int64
         user_agent:
           type:
           - string
@@ -430,6 +441,9 @@ components:
           type:
           - string
           - 'null'
+        tenant_id:
+          type: integer
+          format: int64
         user_agent:
           type:
           - string

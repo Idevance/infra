@@ -10,16 +10,16 @@ use digua_common_db::{
 use digua_common_event::Envelope;
 
 /// MySQL 幂等写入（依赖 `uk_audit_events_event_id`）。
-/// （自 `consumer.rs` 逐字迁入，WP-1C-S5。）
+/// WP-RELEASE-FIX-2 (TEN-P0-1)：落库 `env.tenant_id`（不再丢弃）。
 const INSERT_EVENT_SQL_MYSQL: &str = "INSERT INTO audit_events \
-     (event_id, event_type, occurred_at, trace_id, producer, payload_json) \
-     VALUES (?, ?, ?, ?, ?, ?) \
+     (tenant_id, event_id, event_type, occurred_at, trace_id, producer, payload_json) \
+     VALUES (?, ?, ?, ?, ?, ?, ?) \
      ON DUPLICATE KEY UPDATE received_at = CURRENT_TIMESTAMP(3)";
 
 /// PostgreSQL 幂等写入（`ON CONFLICT (event_id)` + json 列显式 cast）。
 const INSERT_EVENT_SQL_POSTGRES: &str = "INSERT INTO audit_events \
-     (event_id, event_type, occurred_at, trace_id, producer, payload_json) \
-     VALUES (?, ?, ?, ?, ?, ?::json) \
+     (tenant_id, event_id, event_type, occurred_at, trace_id, producer, payload_json) \
+     VALUES (?, ?, ?, ?, ?, ?, ?::json) \
      ON CONFLICT (event_id) DO UPDATE SET received_at = CURRENT_TIMESTAMP(3)";
 
 /// SQL-backed `AuditEventStore` (MySQL / PostgreSQL). SQL 逐字迁自
@@ -47,11 +47,19 @@ impl AuditEventStore for SqlAuditEventStore {
             _ => INSERT_EVENT_SQL_MYSQL,
         };
 
+        let tenant_id: i64 = env
+            .tenant_id
+            .as_deref()
+            .and_then(|s| s.parse::<i64>().ok())
+            .filter(|t| *t > 0)
+            .unwrap_or(1);
+
         // env.payload is already a serde_json::Value — bind it directly
-        // （PG 分支的 `?::json` 由置位符改写器转成 `$6::json`）。
+        // （PG 分支的 `?::json` 由置位符改写器转成 `$7::json`）。
         db_execute!(
             &self.pool,
             sql,
+            tenant_id,
             env.event_id.to_string(),
             &env.event_type,
             env.occurred_at,

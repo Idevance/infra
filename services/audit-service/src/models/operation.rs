@@ -6,6 +6,8 @@ use utoipa::{IntoParams, ToSchema};
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct OperationLog {
     pub id: i64,
+    #[serde(default = "default_tenant_id")]
+    pub tenant_id: i64,
     pub user_id: String,
     pub action: String,
     pub resource: String,
@@ -29,6 +31,10 @@ pub struct QueryOperationLogs {
     pub page: Option<u32>,
     #[serde(default = "default_size")]
     pub size: Option<u32>,
+}
+
+fn default_tenant_id() -> i64 {
+    1
 }
 
 fn default_page() -> Option<u32> {

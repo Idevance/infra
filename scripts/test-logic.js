@@ -94,7 +94,11 @@ const PURE_TEST_FILES = {
     'rate_limit_config_test',
     'iam_client_test',
   ],
-  prue_backend: ['menu_config_model_test', 'menu_config_service_test'],
+  prue_backend: [
+    'menu_config_model_test',
+    'menu_config_service_test',
+    'menu_tenant_security_test',
+  ],
   token_service: ['issuer_test', 'swagger_test'],
 };
 
@@ -129,6 +133,7 @@ const INFRA_TEST_FILES = new Set([
   // api-gateway（RED → 已 gate，仍归 infra 类别备案）
   // audit-service
   'login_risk_test',
+  'tenant_rbac_security_test',
   'pg_roundtrip_test',
   // file-service
   'tenant_isolation_test',

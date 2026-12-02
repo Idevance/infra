@@ -17,20 +17,44 @@ use crate::{
     state::AppState,
 };
 
-/// 2026-11-05 review (P0-8): menu-config writes define the entire frontend
-/// dynamic-route surface — a published config redirects every pure-admin
-/// shell. They previously accepted any caller without any JWT. Reads stay
-/// open to any authenticated user; writes require an admin-class principal.
+/// 2026-11-05 review (P0-8) + WP-RELEASE-FIX-2 (TEN-P0-2): menu-config writes
+/// define the entire frontend dynamic-route surface for EVERY tenant — they
+/// now require a **trusted platform administrator** (`platform_admin` in the
+/// platform tenant with `cross_tenant`). Single-tenant `tenant_admin` can no
+/// longer rewrite or publish the global menu. Service tokens are always
+/// rejected (`FIX-E`).
 fn require_menu_admin(principal: &Principal) -> AppResult<()> {
-    if principal.cross_tenant
-        || principal.has_role("admin")
-        || principal.has_role("platform_admin")
-        || principal.has_role("tenant_admin")
-    {
+    if principal.has_role("service") {
+        return Err(AppError::Forbidden(
+            "service tokens cannot administer menu configs".to_string(),
+        ));
+    }
+    let platform_admin =
+        principal.cross_tenant && principal.tenant_id == 1 && principal.has_role("platform_admin");
+    if platform_admin {
         Ok(())
     } else {
         Err(AppError::Forbidden(
             "menu config admin role required".to_string(),
+        ))
+    }
+}
+
+/// WP-RELEASE-FIX-2 (TEN-P0-2): menu-config READ endpoints require an
+/// authenticated human principal (`IAM_MENU_READ` permission or platform admin).
+fn require_menu_read(principal: &Principal) -> AppResult<()> {
+    if principal.has_role("service") {
+        return Err(AppError::Forbidden(
+            "service tokens cannot read menu configs".to_string(),
+        ));
+    }
+    let platform_admin =
+        principal.cross_tenant && principal.tenant_id == 1 && principal.has_role("platform_admin");
+    if platform_admin || principal.has_permission(digua_authz::perms::perms::IAM_MENU_READ) {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden(
+            "IAM_MENU_READ permission required".to_string(),
         ))
     }
 }
@@ -59,11 +83,14 @@ pub fn routes(state: AppState) -> Router {
     summary = "Get active dynamic routes (sanitized for pure-admin)",
     responses(
         (status = 200, description = "Active dynamic routes (sanitized)", body = serde_json::Value),
+        (status = 401, description = "Unauthorized"),
     ),
+    security(("bearer_auth" = [])),
     tag = "menu-configs"
 )]
 pub async fn get_async_routes(
     State(state): State<AppState>,
+    _principal: Principal,
 ) -> AppResult<Json<ApiResponse<Value>>> {
     let service = MenuConfigService::new(state);
     let routes = service.active_routes().await?;
@@ -76,12 +103,17 @@ pub async fn get_async_routes(
     summary = "List menu config versions",
     responses(
         (status = 200, description = "Menu config versions", body = MenuConfigListResponse),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden"),
     ),
+    security(("bearer_auth" = [])),
     tag = "menu-configs"
 )]
 pub async fn list_menu_configs(
     State(state): State<AppState>,
+    principal: Principal,
 ) -> AppResult<Json<ApiResponse<MenuConfigListResponse>>> {
+    require_menu_read(&principal)?;
     let service = MenuConfigService::new(state);
     let result = service.list().await?;
     Ok(Json(ApiResponse::ok(result)))
@@ -115,14 +147,19 @@ pub async fn create_menu_config(
     params(("id" = String, Path, description = "Menu config id")),
     responses(
         (status = 200, description = "Menu config detail", body = MenuConfigDetail),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden"),
         (status = 404, description = "Not found"),
     ),
+    security(("bearer_auth" = [])),
     tag = "menu-configs"
 )]
 pub async fn get_menu_config(
     State(state): State<AppState>,
+    principal: Principal,
     Path(id): Path<String>,
 ) -> AppResult<Json<ApiResponse<MenuConfigDetail>>> {
+    require_menu_read(&principal)?;
     let service = MenuConfigService::new(state);
     let result = service.get(&id).await?;
     Ok(Json(ApiResponse::ok(result)))
