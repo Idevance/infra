@@ -14,5 +14,6 @@ pub mod redis_cli;
 pub mod rest;
 pub mod scheduler;
 pub mod service;
+pub mod store;
 pub mod ws;
 pub mod ws_hub;

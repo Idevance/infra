@@ -13,6 +13,7 @@ mod redis_cli;
 mod rest;
 mod scheduler;
 mod service;
+mod store;
 mod ws;
 mod ws_hub;
 
