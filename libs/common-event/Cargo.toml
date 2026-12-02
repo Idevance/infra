@@ -21,8 +21,8 @@ futures-util = "0.3"
 lapin = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# `mysql` / `postgres` 由本 crate 的 feature 转译，不在此硬写。
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "runtime-tokio", "macros", "json", "chrono", "uuid"] }
+# mysql / postgres 由本 crate 的 feature 转译，不在此硬写。
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "macros", "json", "chrono", "uuid"] }
 thiserror = "1"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
