@@ -19,7 +19,7 @@ const ENV_FILE = '.image.env';
 // env   : .image.env 里的变量名（compose 的 image: 引用它）
 // image : registry 里的镜像名（≠ compose service 名时在此显式映射）
 // dir   : services/ 下的目录名（版本号从 <dir>/Cargo.toml 读）
-// db    : 是否带 DB（带 DB 的服务有 pg 方言变体，tag 加 -pg 后缀）
+// db    : 是否带 DB（业务服务镜像默认同时内置 MySQL + PostgreSQL 驱动，tag 统一无后缀）
 // shared: 复用别的服务镜像（outbox publisher 与主服务同镜像，不单列变量）
 const SERVICES = [
   { env: 'IMAGE_API_GATEWAY', image: 'api-gateway', dir: 'api-gateway', db: false },
@@ -65,15 +65,8 @@ const DEPLOY_UNITS = [
   { dir: path.join('examples', 'docker-deploy-full'), base: true },
 ];
 
-// 方言 → tag 后缀。mysql 是历史默认（tag 无后缀）；pg 变体加 -pg。
-const DIALECT_SUFFIX = { mysql: '', pg: '-pg' };
-
 const DEFAULT_REGISTRY = 'zhcoder-docker-registry.com:8000';
 const DEFAULT_REPO = 'micro-server';
-
-function hasDialect(dialect) {
-  return Object.prototype.hasOwnProperty.call(DIALECT_SUFFIX, dialect);
-}
 
 // ── 版本号归一 ───────────────────────────────────────────────────────────────
 // CI 推送时用 ${CI_COMMIT_TAG#v} 剥掉 v，registry 里没有 v 前缀的 tag。
@@ -91,7 +84,6 @@ function validateVersion(v) {
 //              （如 postgres:16 → 17）在下次发布时不被覆盖
 function buildImageEnv({
   version,
-  dialect = 'pg',
   registry = DEFAULT_REGISTRY,
   repo = DEFAULT_REPO,
   includeBase = false,
@@ -99,9 +91,7 @@ function buildImageEnv({
 }) {
   const ver = normalizeVersion(version);
   if (!validateVersion(ver)) throw new Error(`invalid version: ${version}`);
-  if (!hasDialect(dialect)) throw new Error(`invalid dialect: ${dialect} (allowed: mysql | pg)`);
 
-  const suffix = DIALECT_SUFFIX[dialect];
   const gateway = SERVICES.find((s) => !s.db);
   const dbs = SERVICES.filter((s) => s.db);
 
@@ -124,15 +114,15 @@ function buildImageEnv({
   lines.push('#');
   lines.push('# 变量名 = IMAGE_ + 大写服务名；取值 = <registry>/<repo>/<image-name>:<tag>');
   lines.push('#   - image-name 与 compose service 名不一定同名：prue_backend → prue-admin-backend');
-  lines.push('#   - tag 后缀：pg 方言加 -pg（1.7.0-pg）；mysql 方言无后缀；api-gateway 无 DB，两方言同 tag');
+  lines.push('#   - 业务服务镜像默认同时内置 MySQL + PostgreSQL 驱动，运行时通过 DB 配置切换，tag 统一无方言后缀');
   lines.push('# ─────────────────────────────────────────────────────────────────────────────');
   lines.push('');
-  lines.push('# ── 平台镜像：网关（无 DB，方言无关）──');
+  lines.push('# ── 平台镜像：网关 ──');
   lines.push(`${gateway.env}=${registry}/${repo}/${gateway.image}:${ver}`);
   lines.push('');
-  lines.push(`# ── 平台镜像：业务服务（带 DB，当前为 ${dialect} 方言）──`);
+  lines.push('# ── 平台镜像：业务服务（统一镜像，内置 MySQL + PostgreSQL 驱动）──');
   for (const s of dbs) {
-    lines.push(`${s.env}=${registry}/${repo}/${s.image}:${ver}${suffix}`);
+    lines.push(`${s.env}=${registry}/${repo}/${s.image}:${ver}`);
   }
   lines.push('');
 
@@ -162,8 +152,8 @@ function parseImageEnv(raw) {
   return vars;
 }
 
-// 从 .image.env 反推版本与方言（网关无方言后缀，DB 服务带 -pg）
-function deriveVersionDialect(source) {
+// 从 .image.env 反推版本（兼容解析遗留 -pg 后缀，但新文件均无后缀）
+function deriveVersion(source) {
   let raw = source;
   if (typeof source === 'string' && fs.existsSync(source)) raw = fs.readFileSync(source, 'utf8');
   if (typeof raw !== 'string') return null;
@@ -174,25 +164,20 @@ function deriveVersionDialect(source) {
   const gatewayTag = gateway.split(':').pop();
   const tokenTag = token.split(':').pop();
   if (!gatewayTag || !tokenTag) return null;
-  const dialect = tokenTag.endsWith('-pg') ? 'pg' : 'mysql';
-  const version = dialect === 'pg' ? tokenTag.slice(0, -'-pg'.length) : tokenTag;
-  return { version, dialect };
+  const version = tokenTag.endsWith('-pg') ? tokenTag.slice(0, -'-pg'.length) : tokenTag;
+  return { version };
 }
 
 // 期望的镜像引用清单（compose 展开后应与此一致）
-function imageRefs({ version, dialect = 'pg', registry = DEFAULT_REGISTRY, repo = DEFAULT_REPO }) {
+function imageRefs({ version, registry = DEFAULT_REGISTRY, repo = DEFAULT_REPO }) {
   const ver = normalizeVersion(version);
-  return SERVICES.map((s) => {
-    const suffix = s.db ? DIALECT_SUFFIX[dialect] : '';
-    const tag = `${ver}${suffix}`;
-    return {
-      env: s.env,
-      repo,
-      image: s.image,
-      tag,
-      ref: `${registry}/${repo}/${s.image}:${tag}`,
-    };
-  });
+  return SERVICES.map((s) => ({
+    env: s.env,
+    repo,
+    image: s.image,
+    tag: ver,
+    ref: `${registry}/${repo}/${s.image}:${ver}`,
+  }));
 }
 
 // 写 .image.env（原子写：先写临时文件再 rename）
@@ -210,15 +195,13 @@ module.exports = {
   SHARED_DIRS,
   BASE_IMAGES,
   DEPLOY_UNITS,
-  DIALECT_SUFFIX,
   DEFAULT_REGISTRY,
   DEFAULT_REPO,
-  hasDialect,
   normalizeVersion,
   validateVersion,
   buildImageEnv,
   parseImageEnv,
-  deriveVersionDialect,
+  deriveVersion,
   imageRefs,
   writeImageEnv,
 };

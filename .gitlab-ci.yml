@@ -420,10 +420,8 @@ build_images:tagged:
     - sudo docker buildx create --name xbuilder --driver docker-container --config /tmp/buildkitd.toml --use
     - sudo docker buildx inspect --bootstrap
     # sudo -E：gitlab-runner user 不在 docker group，sudoers 配了 NOPASSWD: ALL
+    # 服务镜像默认同时内置 MySQL + PostgreSQL 驱动，统一发布无后缀 tag
     - sudo -E node packages/cli/bin/coder.js build images -v "${VERSION}" --push
-    # PG 方言变体（2026-11-03）：SERVICE_FEATURES=postgres 构建，tag 加 -pg 后缀
-    # （:${VERSION}-pg / :pg-latest），与 mysql 默认变体并存；非 DB 服务自动跳过。
-    - sudo -E node packages/cli/bin/coder.js build images -v "${VERSION}" --dialect pg --push
     # 归还所有权：sudo -E node build-docker.js（docs-site 宿主机预构建）
     # 以 root 写出 root-owned 文件（docs-site/.vitepress/dist、根 node_modules
     # 等），不 chown 回来会让后续 gitlab-runner 用户 checkout 时 git clean 失败

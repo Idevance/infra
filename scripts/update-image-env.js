@@ -6,9 +6,9 @@
  * （CI 门禁 `deploy_image_env_check` 调它，也可在没有 CLI 的环境里用）。
  *
  * 用法：
- *   node scripts/update-image-env.js -v 1.7.1 --dialect pg     # 写入 .image.env
+ *   node scripts/update-image-env.js -v 1.7.1                   # 写入 .image.env
  *   node scripts/update-image-env.js -v 1.7.1 --check           # 只比对，不写（CI 门禁）
- *   node scripts/update-image-env.js --check                    # 自洽校验（从现文件反推版本）
+ *   node scripts/update-image-env.js --check                    # 校验 .image.env 与服务版本一致
  *   node scripts/update-image-env.js -v 1.7.1 --verify          # 确认镜像在 registry 里
  *   node scripts/update-image-env.js -v 1.7.1 --dry-run         # 打印将写入的内容
  *
@@ -33,14 +33,12 @@ const {
   SERVICES,
   BASE_IMAGES,
   DEPLOY_UNITS,
-  DIALECT_SUFFIX,
   DEFAULT_REGISTRY,
   DEFAULT_REPO,
-  hasDialect,
   normalizeVersion,
   validateVersion,
   buildImageEnv,
-  deriveVersionDialect,
+  deriveVersion,
   imageRefs,
   writeImageEnv,
 } = imageEnv;
@@ -49,7 +47,6 @@ const {
 function parseArgs(argv) {
   const args = {
     version: null,
-    dialect: null, // null = 跟随 release.toml
     registry: null,
     repo: null,
     dir: null, // null = 全部部署单元（DEPLOY_UNITS）
@@ -65,7 +62,6 @@ function parseArgs(argv) {
     switch (a) {
       case '-h': case '--help': args.help = true; break;
       case '-v': case '--version': args.version = argv[++i] || null; break;
-      case '--dialect': args.dialect = String(argv[++i] || '').toLowerCase(); break;
       case '--registry': args.registry = argv[++i] || null; break;
       case '--repo': args.repo = argv[++i] || null; break;
       case '--dir': args.dir = argv[++i] || null; break;
@@ -75,7 +71,6 @@ function parseArgs(argv) {
       case '--dry-run': args.dryRun = true; break;
       default:
         if (a.startsWith('--version=')) { args.version = a.slice('--version='.length); break; }
-        if (a.startsWith('--dialect=')) { args.dialect = a.slice('--dialect='.length).toLowerCase(); break; }
         if (a.startsWith('--registry=')) { args.registry = a.slice('--registry='.length); break; }
         if (a.startsWith('--repo=')) { args.repo = a.slice('--repo='.length); break; }
         if (a.startsWith('--dir=')) { args.dir = a.slice('--dir='.length); break; }
@@ -91,13 +86,11 @@ const HELP = [
   '',
   'options:',
   '  -v, --version <ver>   镜像版本（自动剥前导 v；不给则读 services/* 的 crate 版本）',
-  '      --dialect <d>    pg | mysql —— 决定 tag 后缀（不给则读 release.toml）',
   '      --registry <h>   镜像仓库主机（不给则读 release.toml）',
   '      --repo <p>       镜像仓库前缀（不给则读 release.toml）',
   '      --dir <path>     只处理指定部署单元（默认：全部 DEPLOY_UNITS）',
   '      --scheme <s>    registry 协议：http | https | auto（默认 auto=http 优先）',
   '      --check          只比对「期望 vs 现文件」，有漂移则 exit 1',
-  '                       （不给 -v 时从现文件反推版本/方言做自洽性校验）',
   '      --verify         调 registry v2 API 确认镜像存在',
   '      --dry-run        打印将写入的内容，不落盘',
   '  -h, --help            显示帮助',
@@ -261,7 +254,7 @@ async function main(argv) {
   }
 
   // 版本真相源：services/*/Cargo.toml（根 [workspace.package].version 继承）；
-  // 镜像参数（方言 / 镜像源）：release.toml。命令行显式给的参数优先。
+  // 镜像源参数：release.toml。命令行显式给的参数优先。
   let release = null;
   try {
     release = readReleaseConfig(REPO_ROOT);
@@ -270,7 +263,6 @@ async function main(argv) {
   }
 
   let version = normalizeVersion(args.version);
-  let dialect = args.dialect || (release ? release.dialect : 'pg');
   const registry = args.registry || (release ? release.registry : DEFAULT_REGISTRY);
   const repo = args.repo || (release ? release.repo : DEFAULT_REPO);
 
@@ -292,16 +284,12 @@ async function main(argv) {
     console.log(`[update-image-env] 未给 -v，取服务 crate 版本 version=${version}`);
   }
 
-  if (!hasDialect(dialect)) {
-    console.error(`[update-image-env] FATAL: 非法 dialect: ${dialect}（允许 mysql | pg）`);
-    return 2;
-  }
   if (!validateVersion(version)) {
     console.error(`[update-image-env] FATAL: 非法版本号: ${args.version}`);
     return 2;
   }
 
-  const refs = imageRefs({ version, dialect, registry, repo });
+  const refs = imageRefs({ version, registry, repo });
 
   // 目标部署单元：--dir 指定单个；否则全部（services-only + 全栈）
   const units = args.dir
@@ -314,7 +302,7 @@ async function main(argv) {
       const existingRaw = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
       const includeBase = u.base !== null ? u.base : existingRaw.includes('IMAGE_CONSUL=');
       console.log(`# ==== ${path.relative(REPO_ROOT, target)} ====`);
-      console.log(buildImageEnv({ version, dialect, registry, repo, includeBase, existingRaw }));
+      console.log(buildImageEnv({ version, registry, repo, includeBase, existingRaw }));
     }
     return 0;
   }
@@ -325,7 +313,7 @@ async function main(argv) {
     const target = path.join(u.dir, ENV_FILE);
     const existingRaw = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
     const includeBase = u.base !== null ? u.base : existingRaw.includes('IMAGE_CONSUL=');
-    const content = buildImageEnv({ version, dialect, registry, repo, includeBase, existingRaw });
+    const content = buildImageEnv({ version, registry, repo, includeBase, existingRaw });
 
     if (!args.check) {
       writeImageEnv(target, content);
@@ -357,11 +345,11 @@ async function main(argv) {
       }
     }
     if (drift) failures++;
-    else console.log(`[update-image-env] ✓ ${path.relative(REPO_ROOT, target)} 与 version=${version} dialect=${dialect} 一致`);
+    else console.log(`[update-image-env] ✓ ${path.relative(REPO_ROOT, target)} 与 version=${version} 一致`);
   }
 
   if (!args.check && written.length) {
-    console.log(`[update-image-env] ✓ 已写入 ${written.length} 个部署单元（version=${version}, dialect=${dialect}）`);
+    console.log(`[update-image-env] ✓ 已写入 ${written.length} 个部署单元（version=${version}）`);
     for (const f of written) console.log(`  → ${path.relative(REPO_ROOT, f)}`);
     for (const img of refs) console.log(`    ${img.env}=${img.ref}`);
   }
@@ -400,7 +388,6 @@ if (require.main === module) {
 
 module.exports = {
   SERVICES,
-  DIALECT_SUFFIX,
   DEFAULT_REGISTRY,
   DEFAULT_REPO,
   ENV_FILE,
@@ -409,7 +396,7 @@ module.exports = {
   buildImageEnv,
   parseArgs,
   probeManifest,
-  deriveVersionDialect,
+  deriveVersion,
   looksLikeManifest,
   schemeCandidates,
 };

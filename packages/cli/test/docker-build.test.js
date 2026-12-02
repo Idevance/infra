@@ -53,11 +53,10 @@ test('resolvePlan with explicit version and --push', () => {
 
 test('resolvePlan can emit immutable version-only tags for release publishing', () => {
   const args = parseBuildArgs(['token-service', '-v', '1.8.0', '--push']);
-  args.dialect = 'pg';
   args.latest = false;
   const plan = resolvePlan({ args, isTTY: false });
   assert.deepEqual(plan.tagsByService['token-service'], [
-    `${DEFAULT_REGISTRY}/micro-server/token-service:1.8.0-pg`,
+    `${DEFAULT_REGISTRY}/micro-server/token-service:1.8.0`,
   ]);
 });
 
@@ -125,44 +124,18 @@ test('pruneBuildCache targets cargo cache filters only', () => {
   }
 });
 
-test('pg dialect: DB services only, -pg tags, postgres feature build-arg', () => {
-  const plan = resolvePlan({ args: parseBuildArgs(['--dialect', 'pg', '-v', '1.6.0']), isTTY: false });
-  assert.equal(plan.dialect, 'pg');
-  assert.deepEqual(
-    plan.services.sort(),
-    ['audit-service', 'file-service', 'iam-service', 'notification-service', 'prue-admin-backend', 'token-service'],
-  );
-  assert.deepEqual(plan.tagsByService['token-service'], [
-    `${DEFAULT_REGISTRY}/micro-server/token-service:1.6.0-pg`,
-    `${DEFAULT_REGISTRY}/micro-server/token-service:pg-latest`,
-  ]);
-  assert.ok(plan.warnings.some((w) => w.includes('api-gateway')), '非 DB 服务必须提示跳过');
-});
-
-test('pg dialect: buildService passes SERVICE_FEATURES=postgres build-arg', () => {
+test('unified multi-dialect build: all services use plain version tags and no SERVICE_FEATURES build-arg', () => {
   const calls = [];
   const exec = (file, args) => { calls.push([file, ...args]); return { status: 0 }; };
   const root = fixture();
   fs.mkdirSync(path.join(root, 'services', 'token-service'), { recursive: true });
   fs.writeFileSync(path.join(root, 'services', 'token-service', 'Dockerfile'), 'FROM scratch\n');
-  const plan = resolvePlan({ args: parseBuildArgs(['--dialect', 'pg', '-v', '1.6.0', 'token-service']), isTTY: false });
-  buildService('token-service', plan, { root, exec, out: { log: () => {}, warn: () => {} } });
-  const build = calls.find((c) => c[0] === 'docker');
-  const i = build.indexOf('--build-arg');
-  assert.ok(i > 0, 'pg 构建必须带 --build-arg');
-  assert.deepEqual(build.slice(i, i + 2), ['--build-arg', 'SERVICE_FEATURES=postgres']);
-});
-
-test('mysql dialect (default): tags unchanged and no build-arg', () => {
-  const plan = resolvePlan({ args: parseBuildArgs(['-v', '1.6.0']), isTTY: false });
-  assert.equal(plan.dialect, 'mysql');
+  const plan = resolvePlan({ args: parseBuildArgs(['-v', '1.6.0', 'token-service']), isTTY: false });
   assert.deepEqual(plan.tagsByService['token-service'], [
     `${DEFAULT_REGISTRY}/micro-server/token-service:1.6.0`,
     `${DEFAULT_REGISTRY}/micro-server/token-service:latest`,
   ]);
-  assert.ok(!plan.warnings.some((w) => w.includes('skipping non-DB')));
-});
-
-test('invalid dialect is rejected', () => {
-  assert.throws(() => resolvePlan({ args: parseBuildArgs(['--dialect', 'oracle']), isTTY: false }), /invalid dialect/);
+  buildService('token-service', plan, { root, exec, out: { log: () => {}, warn: () => {} } });
+  const build = calls.find((c) => c[0] === 'docker');
+  assert.ok(!build.some((arg) => String(arg).includes('SERVICE_FEATURES')), 'no SERVICE_FEATURES build-arg should be passed');
 });

@@ -96,17 +96,16 @@ test('版本分裂会被识别（模拟两个服务写死不同版本）', () =>
 });
 
 // ── 镜像钉版 ────────────────────────────────────────────────────────────────
-test('每个部署单元的 .image.env 平台镜像段 = 服务版本 + 方言后缀', () => {
+test('每个部署单元的 .image.env 平台镜像段 = 服务版本（无方言后缀）', () => {
   const r = readServiceVersions(REPO_ROOT);
   const cfg = readReleaseConfig(REPO_ROOT);
   const refs = imageEnv.imageRefs({
     version: r.version,
-    dialect: cfg.dialect,
     registry: cfg.registry,
     repo: cfg.repo,
   });
   for (const ref of refs) {
-    assert.ok(ref.ref.includes(`:${r.version}`), `${ref.env} 应指向 ${r.version}: ${ref.ref}`);
+    assert.ok(ref.ref.endsWith(`:${r.version}`), `${ref.env} 应指向无后缀 ${r.version}: ${ref.ref}`);
   }
   // 两个部署单元的平台段必须逐字一致
   for (const unit of imageEnv.DEPLOY_UNITS) {
@@ -144,7 +143,7 @@ test('services-only 单元不写基础镜像变量（职责分离）', () => {
 
 test('基础镜像段手工改动在重新生成时被保留（升级 postgres 不被覆盖）', () => {
   const custom = 'IMAGE_CONSUL=registry.local/consul:9.9.9\nIMAGE_POSTGRES=registry.local/postgres:17\n';
-  const out = imageEnv.buildImageEnv({ version: '1.0.0', dialect: 'pg', includeBase: true, existingRaw: custom });
+  const out = imageEnv.buildImageEnv({ version: '1.0.0', includeBase: true, existingRaw: custom });
   assert.ok(out.includes('IMAGE_CONSUL=registry.local/consul:9.9.9'), '手工改的 consul 应保留');
   assert.ok(out.includes('IMAGE_POSTGRES=registry.local/postgres:17'), '手工升的 postgres 应保留');
   assert.ok(out.includes('IMAGE_REDIS=zhcoder-docker-registry.com:8000/official/redis:7-alpine'), '未改的用默认值');
@@ -346,10 +345,10 @@ test('public-release 的 tag 校验与公网发布 job 边界', () => {
 
 
 // ── release.toml 不带版本 ───────────────────────────────────────────────────
-test('release.toml 不再持有 version（版本归 Cargo.toml，避免双真相源）', () => {
+test('release.toml 不再持有 version 与 dialect（版本归 Cargo.toml，镜像统一多方言）', () => {
   const cfg = readReleaseConfig(REPO_ROOT);
   assert.equal(cfg.version, undefined);
-  assert.ok(['pg', 'mysql'].includes(cfg.dialect));
+  assert.equal(cfg.dialect, undefined);
   assert.ok(cfg.registry);
   assert.ok(cfg.repo);
 });
