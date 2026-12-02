@@ -63,6 +63,7 @@ pub async fn probe_marker_mysql(pool: &sqlx::MySqlPool, table: &str) -> Result<b
 }
 
 /// 探测 SQLite 端单张 marker table 是否存在。
+#[cfg(feature = "sqlite")]
 pub async fn probe_marker_sqlite(
     pool: &sqlx::SqlitePool,
     table: &str,
@@ -96,7 +97,7 @@ pub async fn probe_marker_postgres(pool: &sqlx::PgPool, table: &str) -> Result<b
 ///
 /// 错误统一提升为 [`AppError`]，避免每个服务各写一遍方言分支与错误映射。
 pub async fn probe_marker(pool: &crate::DbPool, table: &str) -> Result<bool, AppError> {
-    let found = match pool {
+    let found: Result<bool, sqlx::Error> = match pool {
         #[cfg(feature = "mysql")]
         crate::DbPool::Mysql(p) => probe_marker_mysql(p, table).await,
         #[cfg(feature = "postgres")]
