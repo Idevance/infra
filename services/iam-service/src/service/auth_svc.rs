@@ -203,7 +203,7 @@ impl AuthService {
         let roles = self.get_user_roles(&user.id, user.tenant_id).await?;
         let permissions = self.get_user_permissions(&user.id, user.tenant_id).await?;
 
-        let cross_tenant = roles.iter().any(|r| r == "platform_admin");
+        let cross_tenant = crate::authz::can_grant_cross_tenant(user.tenant_id, &roles);
         let ttl_secs = self.state.config.jwt.access_token_ttl_minutes * 60;
         let claims = serde_json::json!({
             "tid": user.tenant_id,
@@ -290,7 +290,7 @@ impl AuthService {
         let roles = self.get_user_roles(&user.id, user.tenant_id).await?;
         let permissions = self.get_user_permissions(&user.id, user.tenant_id).await?;
 
-        let cross_tenant = roles.iter().any(|r| r == "platform_admin");
+        let cross_tenant = crate::authz::can_grant_cross_tenant(user.tenant_id, &roles);
         let ttl_secs = self.state.config.jwt.access_token_ttl_minutes * 60;
         let claims = serde_json::json!({
             "tid": user.tenant_id,

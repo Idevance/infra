@@ -221,13 +221,50 @@ pub async fn stub_token_service(sub: &str, tenant_id: i64, cross_tenant: bool) -
         })))
         .mount(&server)
         .await;
-    let user_clone = user_jwt.clone();
+    let default_user_jwt = user_jwt.clone();
+    let default_sub = sub.to_string();
     Mock::given(method("POST"))
         .and(path("/tokens/user-jwt"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "access_token": user_clone,
-            "expires_in": 3600,
-        })))
+        .respond_with(move |req: &wiremock::Request| {
+            let signed = serde_json::from_slice::<serde_json::Value>(&req.body)
+                .ok()
+                .and_then(|body| {
+                    let now = chrono::Utc::now().timestamp();
+                    let sub_val = body
+                        .get("user_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&default_sub);
+                    let mut merged = body
+                        .get("claims")
+                        .and_then(|v| v.as_object())
+                        .cloned()
+                        .unwrap_or_default();
+                    merged
+                        .entry("iss".to_string())
+                        .or_insert_with(|| json!("token-service"));
+                    merged.insert("sub".to_string(), json!(sub_val));
+                    merged.insert("user_code".to_string(), json!(sub_val));
+                    merged
+                        .entry("tid".to_string())
+                        .or_insert_with(|| json!(tenant_id));
+                    merged
+                        .entry("ct".to_string())
+                        .or_insert_with(|| json!(cross_tenant));
+                    merged.insert("iat".to_string(), json!(now));
+                    merged.insert("exp".to_string(), json!(now + 3600));
+                    sign_token(
+                        TEST_TOKEN_PRIVATE_PEM,
+                        &serde_json::Value::Object(merged),
+                        Duration::from_secs(3600),
+                    )
+                    .ok()
+                })
+                .unwrap_or_else(|| default_user_jwt.clone());
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": signed,
+                "expires_in": 3600,
+            }))
+        })
         .mount(&server)
         .await;
     (server.uri(), user_jwt)

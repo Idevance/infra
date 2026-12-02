@@ -99,7 +99,76 @@ impl UserService {
             (i64,),
             "SELECT COUNT(*) FROM iam_users WHERE deleted_at IS NULL"
         )?;
-        let mut role_ids = req.role_ids.clone().unwrap_or_default();
+        let mut role_ids: Vec<String> = {
+            let dedup: std::collections::BTreeSet<String> = req
+                .role_ids
+                .clone()
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
+            dedup.into_iter().collect()
+        };
+        if !role_ids.is_empty() {
+            // Validate every caller-supplied role_id belongs to the target tenant, is active,
+            // and disallow non-platform callers from assigning `platform_admin`.
+            let found_roles: Vec<(String, String)> = match &self.state.db {
+                #[cfg(feature = "mysql")]
+                digua_common_db::DbPool::Mysql(p) => {
+                    let mut qb = QueryBuilder::<sqlx::MySql>::new(
+                        "SELECT id, code FROM iam_roles WHERE id IN (",
+                    );
+                    for (i, id) in role_ids.iter().enumerate() {
+                        if i > 0 {
+                            qb.push(", ");
+                        }
+                        qb.push_bind(id);
+                    }
+                    qb.push(") AND tenant_id = ");
+                    qb.push_bind(tenant_id);
+                    qb.push(" AND status = 'active' AND deleted_at IS NULL");
+                    qb.build_query_as::<(String, String)>().fetch_all(p).await?
+                }
+                #[cfg(feature = "postgres")]
+                digua_common_db::DbPool::Postgres(p) => {
+                    let mut qb = QueryBuilder::<sqlx::Postgres>::new(
+                        "SELECT id, code FROM iam_roles WHERE id IN (",
+                    );
+                    for (i, id) in role_ids.iter().enumerate() {
+                        if i > 0 {
+                            qb.push(", ");
+                        }
+                        qb.push_bind(id);
+                    }
+                    qb.push(") AND tenant_id = ");
+                    qb.push_bind(tenant_id);
+                    qb.push(" AND status = 'active' AND deleted_at IS NULL");
+                    qb.build_query_as::<(String, String)>().fetch_all(p).await?
+                }
+                #[allow(unreachable_patterns)]
+                _ => {
+                    return Err(IamError::Internal(
+                        "user create role validation: dialect feature not enabled".into(),
+                    ))
+                }
+            };
+            let found_set: std::collections::HashSet<&str> =
+                found_roles.iter().map(|(id, _)| id.as_str()).collect();
+            let invalid: Vec<String> = role_ids
+                .iter()
+                .filter(|id| !found_set.contains(id.as_str()))
+                .cloned()
+                .collect();
+            if !invalid.is_empty() {
+                return Err(IamError::InvalidRoleIds(invalid));
+            }
+            if !matches!(scope, TenantScope::CrossTenant)
+                && found_roles
+                    .iter()
+                    .any(|(_, code)| code.eq_ignore_ascii_case("platform_admin"))
+            {
+                return Err(IamError::PermissionDenied);
+            }
+        }
         if user_count == 0 {
             // V003 起迁移会播种 (tenant 1, 'tenant_admin') 全局共享角色；首用户
             // 逻辑改为查存在优先复用，避免唯一键冲突 500（下游联调实测）。
@@ -124,17 +193,48 @@ impl UserService {
                     role_id
                 }
             };
-            // 权限绑定幂等补齐（复用的种子角色可能尚未绑定任何权限）。
-            db_execute!(
-                &self.state.db,
-                "INSERT INTO iam_role_permissions (role_id, permission_id, created_at) \
-                 SELECT ?, id, NOW() FROM iam_permissions \
-                 WHERE status = 'enabled' AND deleted_at IS NULL \
-                   AND id NOT IN (SELECT permission_id FROM iam_role_permissions WHERE role_id = ?)",
-                &role_id,
-                &role_id
-            )?;
-            role_ids.push(role_id);
+            // 权限绑定幂等补齐：仅授予租户级权限，排除平台级权限。
+            match &self.state.db {
+                #[cfg(feature = "mysql")]
+                digua_common_db::DbPool::Mysql(p) => {
+                    let sql = format!(
+                        "INSERT INTO iam_role_permissions (role_id, permission_id, created_at) \
+                         SELECT ?, id, NOW() FROM iam_permissions \
+                         WHERE status = 'enabled' AND deleted_at IS NULL AND {} \
+                           AND id NOT IN (SELECT permission_id FROM iam_role_permissions WHERE role_id = ?)",
+                        crate::authz::TENANT_DELEGABLE_PERM_SQL_PREDICATE
+                    );
+                    sqlx::query(&sql)
+                        .bind(&role_id)
+                        .bind(&role_id)
+                        .execute(p)
+                        .await?;
+                }
+                #[cfg(feature = "postgres")]
+                digua_common_db::DbPool::Postgres(p) => {
+                    let sql = format!(
+                        "INSERT INTO iam_role_permissions (role_id, permission_id, created_at) \
+                         SELECT $1, id, NOW() FROM iam_permissions \
+                         WHERE status = 'enabled' AND deleted_at IS NULL AND {} \
+                           AND id NOT IN (SELECT permission_id FROM iam_role_permissions WHERE role_id = $2)",
+                        crate::authz::TENANT_DELEGABLE_PERM_SQL_PREDICATE
+                    );
+                    sqlx::query(&sql)
+                        .bind(&role_id)
+                        .bind(&role_id)
+                        .execute(p)
+                        .await?;
+                }
+                #[allow(unreachable_patterns)]
+                _ => {
+                    return Err(IamError::Internal(
+                        "user create seed perms: dialect feature not enabled".into(),
+                    ))
+                }
+            }
+            if !role_ids.contains(&role_id) {
+                role_ids.push(role_id);
+            }
         }
 
         // 用户 INSERT + IamUserCreated outbox + 首角色绑定同事务 → 双臂（prue 样板）。
@@ -954,7 +1054,7 @@ impl UserService {
         .map(|(code,)| code)
         .collect();
 
-        let cross_tenant = roles.iter().any(|r| r == "platform_admin");
+        let cross_tenant = crate::authz::can_grant_cross_tenant(tenant_id, &roles);
 
         Ok(UserClaimsResponse {
             user_id: uid,

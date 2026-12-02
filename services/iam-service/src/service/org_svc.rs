@@ -229,6 +229,11 @@ impl OrgService {
 
         let existing = existing.ok_or(IamError::OrgUnitNotFound)?;
 
+        // Validate caller-supplied parent_id belongs to the same tenant scope.
+        if let Some(ref pid) = req.parent_id {
+            self.get(pid, scope).await?;
+        }
+
         let parent_id = req.parent_id.or(existing.parent_id);
         let name = req.name.unwrap_or(existing.name);
         let code = req.code.unwrap_or(existing.code);
@@ -432,6 +437,56 @@ impl OrgService {
         self.get(org_unit_id, scope).await?;
         let tid = scope.tenant_id().unwrap_or(1);
 
+        let dedup_user_ids: Vec<String> = {
+            let s: std::collections::BTreeSet<String> = req.user_ids.into_iter().collect();
+            s.into_iter().collect()
+        };
+        if !dedup_user_ids.is_empty() {
+            // Ensure every user belongs to the same tenant scope and is not deleted.
+            let found_count: usize = match &self.state.db {
+                #[cfg(feature = "mysql")]
+                digua_common_db::DbPool::Mysql(p) => {
+                    let mut qb =
+                        QueryBuilder::<sqlx::MySql>::new("SELECT id FROM iam_users WHERE id IN (");
+                    for (i, id) in dedup_user_ids.iter().enumerate() {
+                        if i > 0 {
+                            qb.push(", ");
+                        }
+                        qb.push_bind(id);
+                    }
+                    qb.push(")");
+                    qb.and_tenant(scope);
+                    qb.push(" AND deleted_at IS NULL");
+                    qb.build_query_as::<(String,)>().fetch_all(p).await?.len()
+                }
+                #[cfg(feature = "postgres")]
+                digua_common_db::DbPool::Postgres(p) => {
+                    let mut qb = QueryBuilder::<sqlx::Postgres>::new(
+                        "SELECT id FROM iam_users WHERE id IN (",
+                    );
+                    for (i, id) in dedup_user_ids.iter().enumerate() {
+                        if i > 0 {
+                            qb.push(", ");
+                        }
+                        qb.push_bind(id);
+                    }
+                    qb.push(")");
+                    qb.and_tenant(scope);
+                    qb.push(" AND deleted_at IS NULL");
+                    qb.build_query_as::<(String,)>().fetch_all(p).await?.len()
+                }
+                #[allow(unreachable_patterns)]
+                _ => {
+                    return Err(IamError::Internal(
+                        "org assign_users check: dialect feature not enabled".into(),
+                    ))
+                }
+            };
+            if found_count != dedup_user_ids.len() {
+                return Err(IamError::UserNotFound);
+            }
+        }
+
         // 全量替换绑定 + same-tx outbox（dept_changed）→ 双臂（PG 臂 $N；is_primary=false 两侧布尔通用）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
@@ -443,7 +498,7 @@ impl OrgService {
                     .await?;
 
                 let ts = Utc::now().timestamp();
-                for user_id in &req.user_ids {
+                for user_id in &dedup_user_ids {
                     sqlx::query(
                         "INSERT INTO iam_user_org_units (user_id, org_unit_id, is_primary, created_at) VALUES (?, ?, ?, NOW())",
                     )
@@ -476,14 +531,13 @@ impl OrgService {
                     .await?;
 
                 let ts = Utc::now().timestamp();
-                for user_id in &req.user_ids {
+                for user_id in &dedup_user_ids {
                     sqlx::query(
                         "INSERT INTO iam_user_org_units (user_id, org_unit_id, is_primary, created_at) \
                          VALUES ($1, $2, false, NOW())",
                     )
                     .bind(user_id)
                     .bind(org_unit_id)
-                    .bind(false)
                     .execute(&mut *tx)
                     .await?;
                     crate::service::membership_event::enqueue_dept_changed(
