@@ -187,6 +187,8 @@ const INFRA_ENV_VARS = [
   'DATABASE_URL',
 ];
 
+const timingRecords = [];
+
 function run(cmd, args, label, { quietStdout = false } = {}) {
   const started = Date.now();
   console.log(`\n===== [${label}] ${cmd} ${args.join(' ')}`);
@@ -202,6 +204,7 @@ function run(cmd, args, label, { quietStdout = false } = {}) {
     process.exit(res.status ?? 1);
   }
   console.log(`[OK] ${label} — ${secs}s`);
+  timingRecords.push({ label, seconds: Number(secs) });
   return secs;
 }
 
@@ -313,6 +316,43 @@ function main() {
   }
 
   const totalSecs = ((Date.now() - totalStart) / 1000).toFixed(1);
+  const report = {
+    schema_version: 1,
+    command: 'test:logic',
+    outcome: 'passed',
+    total_seconds: Number(totalSecs),
+    cargo_build_jobs: String(libJobs),
+    platform: process.platform,
+    arch: process.arch,
+    stages: timingRecords,
+  };
+
+  // Optional machine-readable report for CI artifacts and repeatable comparisons.
+  if (process.env.TEST_LOGIC_TIMINGS_FILE) {
+    const reportPath = path.resolve(repoRoot, process.env.TEST_LOGIC_TIMINGS_FILE);
+    fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
+    console.log(`[timing] JSON report written to ${reportPath}`);
+  }
+
+  // GitHub Actions renders this as a job summary; local runs remain unchanged.
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const rows = timingRecords.map(({ label, seconds }) => '| ' + label + ' | ' + seconds.toFixed(1) + ' |').join('\n');
+    const summary = [
+      '## test:logic timing',
+      '',
+      '- Total: **' + totalSecs + 's**',
+      '- Cargo build jobs (Stage A): **' + libJobs + '**',
+      '- Runner: `' + process.platform + '/' + process.arch + '`',
+      '',
+      '| Stage | Seconds |',
+      '|---|---:|',
+      rows,
+      '',
+    ].join('\n');
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+  }
+
   console.log(`\n===== test:logic PASSED — total ${totalSecs}s (no infra touched) =====`);
 }
 
