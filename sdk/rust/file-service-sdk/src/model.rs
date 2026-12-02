@@ -43,7 +43,8 @@ pub struct FileInfo {
     pub filename: String,
     pub size: i64,
     pub storage_path: String,
-    pub tenant_id: String,
+    /// Matches `services/file-service/src/models/file_info.rs` (`tenant_id: i64`).
+    pub tenant_id: i64,
     pub is_temporary: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

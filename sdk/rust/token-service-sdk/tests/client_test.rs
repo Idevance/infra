@@ -87,25 +87,32 @@ async fn list_api_keys_builds_query_and_parses_paged_response() {
         .and(header("authorization", "Bearer at-1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "items": [{
-                "api_key_id": "ak-1",
+                "id": "ak-1",
                 "name": "service-a",
                 "status": "active",
-                "permissions": ["iam:user:read"],
-                "grant_types": ["client_credentials"]
+                "permissions": ["PM_MCP_READ"],
+                "user_id": "u-42",
+                "expires_at": null,
+                "created_at": "2026-12-01T00:00:00Z"
             }],
             "total": 1,
-            "page": 0,
+            "page": 1,
             "size": 20
         })))
         .mount(&server)
         .await;
     let client = bearer_client(&server, "at-1");
     let resp = client
-        .list_api_keys(&ListApiKeysQuery::new().keyword("service").page(0).size(20))
+        .list_api_keys(&ListApiKeysQuery::new().keyword("service").page(1).size(20))
         .await
         .unwrap();
     assert_eq!(resp.total, 1);
-    assert_eq!(resp.items[0].api_key_id.as_deref(), Some("ak-1"));
+    assert_eq!(resp.items[0].id, "ak-1");
+    assert_eq!(resp.items[0].user_id.as_deref(), Some("u-42"));
+    assert_eq!(
+        resp.items[0].created_at.as_deref(),
+        Some("2026-12-01T00:00:00Z")
+    );
 }
 
 #[tokio::test]
@@ -123,12 +130,43 @@ async fn create_api_key_returns_id_and_secret() {
     let client = bearer_client(&server, "at-1");
     let req = CreateApiKeyRequest {
         name: "service-b".into(),
-        permissions: vec!["iam:user:read".into()],
+        permissions: vec!["PM_MCP_READ".into()],
         grant_types: vec!["client_credentials".into()],
+        user_id: Some("u-42".into()),
+        expires_at: None,
     };
     let created = client.create_api_key(&req).await.unwrap();
     assert_eq!(created.api_key_id, "ak-new");
     assert_eq!(created.api_key_secret, "secret-once");
+}
+
+#[tokio::test]
+async fn mint_service_jwt_sends_bootstrap_bearer_and_returns_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .and(header("authorization", "Bearer bt-secret"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "svc.jwt.token",
+            "token_type": "Bearer",
+            "expires_in": 3600
+        })))
+        .mount(&server)
+        .await;
+    let client = bearer_client(&server, "unused");
+    let resp = client
+        .mint_service_jwt(
+            "bt-secret",
+            &digua_token_sdk::ServiceJwtRequest {
+                aud: "file-service".into(),
+                tid: 1,
+                ct: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.access_token, "svc.jwt.token");
+    assert_eq!(resp.expires_in, 3600);
 }
 
 #[tokio::test]

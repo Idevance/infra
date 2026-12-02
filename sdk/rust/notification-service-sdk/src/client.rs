@@ -5,7 +5,7 @@ use digua_http_client::{transport::HttpResponse, SdkError};
 
 use crate::model::{
     Announcement, CreateAnnouncement, CreateAnnouncementResponse, ListAnnouncementsQuery,
-    PagedAnnouncements, PublishResult, RevokeResult, UnreadCountResponse,
+    MarkAllReadResponse, PagedAnnouncements, PublishResult, RevokeResult, UnreadCountResponse,
 };
 
 type BearerSupplier = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -114,6 +114,31 @@ impl NotificationClient {
         ensure_success(&resp, "notification unread_count")?;
         serde_json::from_str(&resp.body)
             .map_err(|e| SdkError::Network(format!("decode UnreadCountResponse: {}", e)))
+    }
+
+    /// 标记单条公告已读（`POST /v1/notification/announcements/{id}/read`）。
+    pub async fn mark_read(&self, id: i64) -> Result<(), SdkError> {
+        let url = format!(
+            "{}/v1/notification/announcements/{}/read",
+            self.base_url, id
+        );
+        let resp = self
+            .http
+            .post(&url, "{}", (self.bearer)().as_deref())
+            .await?;
+        ensure_success(&resp, "notification mark_read")
+    }
+
+    /// 标记当前租户内本人全部已投递公告为已读（`POST /v1/notification/announcements/read-all`）。
+    pub async fn mark_all_read(&self) -> Result<MarkAllReadResponse, SdkError> {
+        let url = format!("{}/v1/notification/announcements/read-all", self.base_url);
+        let resp = self
+            .http
+            .post(&url, "{}", (self.bearer)().as_deref())
+            .await?;
+        ensure_success(&resp, "notification mark_all_read")?;
+        serde_json::from_str(&resp.body)
+            .map_err(|e| SdkError::Network(format!("decode MarkAllReadResponse: {}", e)))
     }
 }
 

@@ -8,7 +8,7 @@ use crate::model::{
     AccessRequest, AccessResponse, ApiKeyCreated, CreateApiKeyRequest,
     CreateServiceJwtGrantRequest, ListApiKeysQuery, ListApiKeysResponse, ListServiceJwtGrantsQuery,
     ListServiceJwtGrantsResponse, RefreshRequest, RefreshResponse, RevokeRequest, RevokeResponse,
-    ServiceJwtGrant, SetServiceJwtGrantStatusRequest,
+    ServiceJwtGrant, ServiceJwtRequest, ServiceJwtResponse, SetServiceJwtGrantStatusRequest,
 };
 
 /// path segment 编码：与 query value 同一机制（[`url_encode`]，percent-encode
@@ -83,6 +83,22 @@ impl TokenClient {
         ensure_success(&resp, "token revoke")?;
         serde_json::from_str(&resp.body)
             .map_err(|e| SdkError::Network(format!("decode RevokeResponse: {}", e)))
+    }
+
+    /// Mint a short-lived service-to-service JWT (`POST /tokens/service-jwt`)
+    /// authenticated by the caller's service bootstrap token.
+    pub async fn mint_service_jwt(
+        &self,
+        bootstrap_token: &str,
+        req: &ServiceJwtRequest,
+    ) -> Result<ServiceJwtResponse, SdkError> {
+        let url = format!("{}/tokens/service-jwt", self.base_url);
+        let body = serde_json::to_string(req)
+            .map_err(|e| SdkError::Network(format!("serialize ServiceJwtRequest: {}", e)))?;
+        let resp = self.http.post(&url, &body, Some(bootstrap_token)).await?;
+        ensure_success(&resp, "token mint_service_jwt")?;
+        serde_json::from_str(&resp.body)
+            .map_err(|e| SdkError::Network(format!("decode ServiceJwtResponse: {}", e)))
     }
 
     pub async fn list_api_keys(

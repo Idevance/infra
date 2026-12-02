@@ -561,3 +561,63 @@ async fn logout_other_statuses_still_classify_normally() {
         other => panic!("expected SdkError::Server, got {:?}", other.map(|_| ())),
     }
 }
+
+#[tokio::test]
+async fn login_with_tenant_and_refresh_updates_managed_bearer() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/iam/auth/login"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "username": "alice",
+            "tenant_slug": "acme"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "tok-v1",
+            "refresh_token": "rt-v1",
+            "token_type": "Bearer",
+            "expires_in": 900,
+            "user": { "id": "u-1", "username": "alice", "nickname": "Alice", "roles": [], "permissions": [] }
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/v1/iam/auth/refresh"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "tok-v2",
+            "refresh_token": "rt-v2",
+            "token_type": "Bearer",
+            "expires_in": 900,
+            "user": { "id": "u-1", "username": "alice", "nickname": "Alice", "roles": [], "permissions": [] }
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/iam/users/u-1"))
+        .and(header("authorization", "Bearer tok-v2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "u-1",
+            "username": "alice",
+            "nickname": "Alice",
+            "status": "active",
+            "roles": [],
+            "created_at": "2026-12-01T00:00:00Z",
+            "updated_at": "2026-12-01T00:00:00Z"
+        })))
+        .mount(&server)
+        .await;
+
+    let (client, login) =
+        IamClient::login_with_tenant(server.uri(), "alice", "secret", Some("acme".into()))
+            .await
+            .unwrap();
+    assert_eq!(login.access_token, "tok-v1");
+
+    let refreshed = client.refresh(&login.refresh_token).await.unwrap();
+    assert_eq!(refreshed.access_token, "tok-v2");
+
+    // Subsequent call MUST automatically carry the rotated `tok-v2` bearer.
+    let user = client.get_user("u-1").await.unwrap();
+    assert_eq!(user.id, "u-1");
+}

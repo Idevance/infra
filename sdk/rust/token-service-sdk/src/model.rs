@@ -42,18 +42,22 @@ pub struct RevokeResponse {
     pub success: bool,
 }
 
+/// Matches `services/token-service/src/routes/api_key.rs::ApiKeySummary`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiKeySummary {
-    #[serde(default)]
-    pub api_key_id: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub status: Option<String>,
+    /// Server field name is `id` (accept legacy `api_key_id` alias if ever emitted).
+    #[serde(alias = "api_key_id")]
+    pub id: String,
+    pub name: String,
+    pub status: String,
     #[serde(default)]
     pub permissions: Vec<String>,
     #[serde(default)]
-    pub grant_types: Vec<String>,
+    pub user_id: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -75,6 +79,28 @@ pub struct CreateApiKeyRequest {
     pub permissions: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grant_types: Vec<String>,
+    /// Bound user id required for `client_credentials` token issuance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    /// Optional RFC3339 expiration timestamp for the API key itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+}
+
+/// Request body for `POST /tokens/service-jwt` (authenticated via service bootstrap token).
+#[derive(Debug, Clone, Serialize)]
+pub struct ServiceJwtRequest {
+    pub aud: String,
+    pub tid: i64,
+    #[serde(default)]
+    pub ct: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ServiceJwtResponse {
+    pub access_token: String,
+    pub token_type: String,
+    pub expires_in: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]

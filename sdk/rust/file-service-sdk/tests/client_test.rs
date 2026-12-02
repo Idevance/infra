@@ -45,7 +45,7 @@ async fn list_files_builds_query_and_parses_paged_response() {
                 "filename": "report.pdf",
                 "size": 1024,
                 "storage_path": "/uploads/2026/07/report.pdf",
-                "tenant_id": "t-1",
+                "tenant_id": 42,
                 "is_temporary": false,
                 "created_at": "2026-07-10T00:00:00Z",
                 "updated_at": "2026-07-10T00:00:00Z",
@@ -81,7 +81,7 @@ async fn get_file_info_returns_file_info() {
             "filename": "doc.txt",
             "size": 42,
             "storage_path": "/uploads/doc.txt",
-            "tenant_id": "t-1",
+            "tenant_id": 42,
             "is_temporary": false,
             "created_at": "2026-07-10T00:00:00Z",
             "updated_at": "2026-07-10T00:00:00Z"
@@ -91,7 +91,41 @@ async fn get_file_info_returns_file_info() {
     let client = bearer_client(&server, "test.jwt");
     let info = client.get_file_info("f-1").await.unwrap();
     assert_eq!(info.id, "f-1");
+    assert_eq!(info.tenant_id, 42);
     assert_eq!(info.size, 42);
+}
+
+#[tokio::test]
+async fn delete_file_sends_delete_and_rfc5987_filename_takes_precedence() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/file/f-del"))
+        .and(header("authorization", "Bearer test.jwt"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/file/f-cn"))
+        .and(header("authorization", "Bearer test.jwt"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header(
+                    "content-disposition",
+                    "attachment; filename=\"fallback.pdf\"; filename*=UTF-8''%E5%90%88%E5%90%8C.pdf",
+                )
+                .set_body_bytes(b"pdf-bytes".to_vec()),
+        )
+        .mount(&server)
+        .await;
+
+    let client = bearer_client(&server, "test.jwt");
+    client.delete_file("f-del").await.expect("delete_file 204");
+    let dl = client.download_file("f-cn").await.expect("download_file");
+    assert_eq!(
+        dl.filename.as_deref(),
+        Some("合同.pdf"),
+        "RFC 5987 filename*= must take precedence over ASCII fallback filename="
+    );
 }
 
 #[tokio::test]
@@ -131,7 +165,7 @@ async fn upload_file_sends_multipart_and_parses_file_info() {
             "filename": "contract.pdf",
             "size": 5,
             "storage_path": "f-new",
-            "tenant_id": "1",
+            "tenant_id": 1,
             "is_temporary": false,
             "created_at": "2026-11-07T00:00:00Z",
             "updated_at": "2026-11-07T00:00:00Z"

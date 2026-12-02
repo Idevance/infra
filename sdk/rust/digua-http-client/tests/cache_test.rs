@@ -110,3 +110,31 @@ async fn invalidating_a_credential_refetches() {
         .unwrap();
     assert_eq!(counter.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn refresh_skew_larger_than_expires_in_does_not_panic_and_default_endpoint_matches_server() {
+    assert_eq!(
+        digua_http_client::options::KudiHttpOptions::default().token_endpoint,
+        "http://token-service:8082/tokens/access"
+    );
+
+    // Huge refresh_skew (1000 years) forces checked_sub to return None instead of panicking.
+    let cache = ServiceTokenCache::new(Duration::from_secs(1000 * 365 * 86400));
+    let counter = Arc::new(AtomicUsize::new(0));
+    for _ in 0..2 {
+        let c = counter.clone();
+        let tok = cache
+            .get_or_fetch("cid", "sec", || async move {
+                c.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, KudiHttpError>(info_with(10))
+            })
+            .await
+            .unwrap();
+        assert!(!tok.is_empty());
+    }
+    assert_eq!(
+        counter.load(Ordering::SeqCst),
+        2,
+        "underflowing skew must treat entry as expired and refetch without panicking"
+    );
+}
