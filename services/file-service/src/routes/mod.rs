@@ -73,3 +73,17 @@ pub fn create_state(
 ) -> AppState {
     FileService::new(pool, storage, base_url, max_file_size, jwks)
 }
+
+/// Same as [`create_state`], but with an injected metadata store. Production
+/// wiring stays on [`create_state`] (SQL store); tests use this to run the
+/// HTTP layer against the in-memory store without a database.
+pub fn create_state_with_store(
+    pool: digua_common_db::DbPool,
+    metadata_store: Arc<dyn crate::store::FileMetadataStore>,
+    storage: Arc<dyn crate::storage::object_store::ObjectStore>,
+    base_url: String,
+    max_file_size: u64,
+    jwks: Arc<JWKSCache>,
+) -> AppState {
+    FileService::with_store(pool, metadata_store, storage, base_url, max_file_size, jwks)
+}

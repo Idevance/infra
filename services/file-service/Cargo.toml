@@ -11,8 +11,9 @@ default = ["mysql"]
 mysql = ["sqlx/mysql", "digua_common_db/mysql"]
 postgres = ["sqlx/postgres", "digua_common_db/postgres"]
 sqlite = ["sqlx/sqlite", "digua_common_db/sqlite"]
-# Explicit test-only feature exposing InMemoryFileMetadataStore to
-# integration tests without polluting production default features.
+# Kept for the cross-service convention only: `InMemoryFileMetadataStore` is
+# compiled unconditionally now (HTTP-layer tests inject it in the default build
+# that CI runs), so this feature no longer gates anything.
 test-kit = []
 
 [dependencies]
@@ -61,12 +62,14 @@ path = "src/bin/dump-openapi.rs"
 [[test]]
 name = "file_metadata_store_inmemory_test"
 path = "tests/file_metadata_store_inmemory_test.rs"
-required-features = ["test-kit"]
 
 [[test]]
 name = "file_metadata_store_contract_test"
 path = "tests/file_metadata_store_contract_test.rs"
-required-features = ["test-kit"]
+
+[[test]]
+name = "file_write_store_inmemory_test"
+path = "tests/file_write_store_inmemory_test.rs"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

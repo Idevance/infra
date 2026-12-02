@@ -1,4 +1,5 @@
 use crate::models::file_info::FileInfo;
+use crate::models::presign_url::PresignUrl;
 use crate::store::{FileListPage, FileMetadataQuery, FileMetadataStore, FileMetadataStoreError};
 use async_trait::async_trait;
 use digua_jwt_ctx::TenantScope;
@@ -65,13 +66,16 @@ fn like_match(text: &[char], pattern: &[char]) -> bool {
     dp[m]
 }
 
-/// Test-only in-memory implementation of `FileMetadataStore`.
+/// In-memory implementation of `FileMetadataStore` (test double).
 ///
-/// Compiled only under `#[cfg(any(test, feature = "test-kit"))]` so it never
-/// enters default production builds.
+/// Compiled unconditionally so the default test build (and CI) can inject it
+/// into the HTTP layer; see `store/mod.rs`. No production code path
+/// references it.
 #[derive(Debug, Default, Clone)]
 pub struct InMemoryFileMetadataStore {
     rows: Arc<RwLock<Vec<FileInfo>>>,
+    /// Presign audit rows (`file_presign_urls`), WP-1C-S2.
+    presigns: Arc<RwLock<Vec<PresignUrl>>>,
     forced_error: Arc<RwLock<Option<String>>>,
 }
 
@@ -225,5 +229,98 @@ impl FileMetadataStore for InMemoryFileMetadataStore {
             })
             .cloned();
         Ok(found)
+    }
+
+    // --- write path (WP-1C-S2) ---
+
+    async fn save_file_info(&self, info: &FileInfo) -> Result<(), FileMetadataStoreError> {
+        self.check_forced_error()?;
+        // Same insert-or-replace-by-id semantics as `insert()` above
+        // (WP-1C-02 ruling). Known divergence from the SQL bare INSERT
+        // (duplicate PK errors): upload ids are server-generated UUIDs, so a
+        // collision is unreachable in practice; documented in the delivery
+        // report.
+        self.insert(info.clone());
+        Ok(())
+    }
+
+    async fn delete_file_info(
+        &self,
+        id: &str,
+        scope: &TenantScope,
+    ) -> Result<bool, FileMetadataStoreError> {
+        self.check_forced_error()?;
+        let mut guard = self.rows.write().expect("in-memory rows lock poisoned");
+        let in_scope = |row: &FileInfo| match scope {
+            TenantScope::Single(tid) => row.tenant_id == *tid,
+            TenantScope::CrossTenant => true,
+        };
+        let before = guard.len();
+        guard.retain(|row| !(row.id == id && in_scope(row)));
+        Ok(guard.len() < before)
+    }
+
+    // check-tenant-scope: intentional bare-id delete (cleanup path).
+    async fn delete_file_metadata_by_id(&self, id: &str) -> Result<bool, FileMetadataStoreError> {
+        self.check_forced_error()?;
+        let mut guard = self.rows.write().expect("in-memory rows lock poisoned");
+        let before = guard.len();
+        guard.retain(|row| row.id != id);
+        Ok(guard.len() < before)
+    }
+
+    async fn save_presign_url(&self, presign: &PresignUrl) -> Result<(), FileMetadataStoreError> {
+        self.check_forced_error()?;
+        self.presigns
+            .write()
+            .expect("in-memory presigns lock poisoned")
+            .push(presign.clone());
+        Ok(())
+    }
+
+    async fn delete_presign_urls_for_file(
+        &self,
+        file_id: &str,
+    ) -> Result<u64, FileMetadataStoreError> {
+        self.check_forced_error()?;
+        let mut guard = self
+            .presigns
+            .write()
+            .expect("in-memory presigns lock poisoned");
+        let before = guard.len();
+        guard.retain(|p| p.file_id != file_id);
+        Ok((before - guard.len()) as u64)
+    }
+
+    async fn delete_expired_presign_urls(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<u64, FileMetadataStoreError> {
+        self.check_forced_error()?;
+        let mut guard = self
+            .presigns
+            .write()
+            .expect("in-memory presigns lock poisoned");
+        let before = guard.len();
+        // Mirror SQL `expires_at <= now` (expired or exactly-at-boundary gone).
+        guard.retain(|p| p.expires_at > now);
+        Ok((before - guard.len()) as u64)
+    }
+
+    async fn find_expired_temporary_files(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+        limit: i64,
+    ) -> Result<Vec<FileInfo>, FileMetadataStoreError> {
+        self.check_forced_error()?;
+        let guard = self.rows.read().expect("in-memory rows lock poisoned");
+        let mut expired: Vec<FileInfo> = guard
+            .iter()
+            .filter(|row| row.is_temporary && row.expires_at.is_some_and(|exp| exp <= now))
+            .cloned()
+            .collect();
+        expired.sort_by_key(|f| f.expires_at);
+        let take = usize::try_from(limit.max(1)).unwrap_or(usize::MAX);
+        Ok(expired.into_iter().take(take).collect())
     }
 }

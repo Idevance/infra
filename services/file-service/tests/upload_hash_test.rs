@@ -1,6 +1,11 @@
 //! WP-LMMS-FILE-SERVICE-CORRECTNESS-FIX1 (3.4):
 //! 上传必须基于实际上传内容计算 SHA-256 并持久化；上传失败不得留下
 //! 成功记录。真实 MySQL + 真实 LocalStorage，HTTP multipart 路径。
+//!
+//! 分层（WP-1C-S2）：除 `upload_persists_sha256_of_known_content` 保留真实 MySQL
+//! 作为「默认装配 + 真库」冒烟外，其余用例经注入的内存 store 走
+//! HTTP → service → store，不连数据库；"值真正写进 SQL 列"由 store contract
+//! 测试（`file_metadata_store_contract_test`，MySQL 臂）承担。
 #![allow(deprecated)]
 mod common;
 
@@ -10,7 +15,10 @@ use axum::{
 };
 use bytes::Bytes;
 use digua_common_jwt::JWKSCache;
-use file_service::routes::{self, create_state};
+use digua_jwt_ctx::TenantScope;
+use file_service::routes::{self, create_state, create_state_with_store};
+use file_service::store::in_memory::InMemoryFileMetadataStore;
+use file_service::store::FileMetadataStore;
 
 use jwt_simple::prelude::*;
 use sha2::{Digest, Sha256};
@@ -25,10 +33,16 @@ fn sha256_hex(data: &[u8]) -> String {
 
 struct Ctx {
     app: axum::Router,
-    pool: sqlx::MySqlPool,
+    /// In-memory store mode (zero DB). `None` only for the real-MySQL
+    /// assembly smoke case, which uses `db` instead.
+    store: Option<Arc<InMemoryFileMetadataStore>>,
+    db: Option<sqlx::MySqlPool>,
+    /// Keeps the LocalStorage tempdir alive for the test's lifetime.
+    _storage_dir: Option<tempfile::TempDir>,
     key_pair: Arc<RS256KeyPair>,
 }
 
+/// Real MySQL + production assembly (`create_state` wires the SQL store).
 async fn setup_with_max_size(max_file_size: u64) -> Ctx {
     let h = common::spawn_mysql().await;
     let pool = h.pool;
@@ -44,13 +58,43 @@ async fn setup_with_max_size(max_file_size: u64) -> Ctx {
     );
     Ctx {
         app: routes::routes(state),
-        pool,
+        store: None,
+        db: Some(pool),
+        _storage_dir: None,
         key_pair,
     }
 }
 
 async fn setup() -> Ctx {
     setup_with_max_size(100 * 1024 * 1024).await
+}
+
+/// Zero-DB mode: HTTP → service → injected in-memory store.
+async fn setup_inmemory_with_max_size(max_file_size: u64) -> Ctx {
+    let (storage, dir) = common::local_storage();
+    let key_pair = Arc::new(RS256KeyPair::generate(2048).unwrap());
+    let public_pem = key_pair.public_key().to_pem().unwrap();
+    let jwks = Arc::new(JWKSCache::from_pem(&public_pem).unwrap());
+    let store = Arc::new(InMemoryFileMetadataStore::new());
+    let state = create_state_with_store(
+        common::inert_pool(),
+        store.clone(),
+        storage,
+        "http://test/file/".into(),
+        max_file_size,
+        jwks,
+    );
+    Ctx {
+        app: routes::routes(state),
+        store: Some(store),
+        db: None,
+        _storage_dir: Some(dir),
+        key_pair,
+    }
+}
+
+async fn setup_inmemory() -> Ctx {
+    setup_inmemory_with_max_size(100 * 1024 * 1024).await
 }
 
 fn make_token(key_pair: &RS256KeyPair, tenant_id: i64) -> String {
@@ -117,21 +161,45 @@ async fn upload(
     (status, json)
 }
 
-async fn count_rows(pool: &sqlx::MySqlPool) -> i64 {
-    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files")
-        .fetch_one(pool)
-        .await
-        .expect("count");
-    n
+/// Row count via the injected store (in-memory mode) or bare SQL (the
+/// real-MySQL smoke case).
+async fn count_rows(ctx: &Ctx) -> i64 {
+    match (&ctx.store, &ctx.db) {
+        (Some(store), _) => store.len() as i64,
+        (None, Some(pool)) => {
+            let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files")
+                .fetch_one(pool)
+                .await
+                .expect("count");
+            n
+        }
+        _ => unreachable!("exactly one of store/db is set"),
+    }
 }
 
-async fn db_hash(pool: &sqlx::MySqlPool, id: &str) -> Option<String> {
-    let (h,): (Option<String>,) = sqlx::query_as("SELECT hash FROM file_files WHERE id = ?")
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .expect("fetch hash");
-    h
+/// Persisted hash via the injected store (in-memory mode) or bare SQL (the
+/// real-MySQL smoke case).
+async fn db_hash(ctx: &Ctx, id: &str) -> Option<String> {
+    match (&ctx.store, &ctx.db) {
+        (Some(store), _) => {
+            store
+                .get_file_info(id, &TenantScope::CrossTenant)
+                .await
+                .expect("store read")
+                .expect("row exists")
+                .hash
+        }
+        (None, Some(pool)) => {
+            let (h,): (Option<String>,) =
+                sqlx::query_as("SELECT hash FROM file_files WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(pool)
+                    .await
+                    .expect("fetch hash");
+            h
+        }
+        _ => unreachable!("exactly one of store/db is set"),
+    }
 }
 
 #[tokio::test]
@@ -151,7 +219,7 @@ async fn upload_persists_sha256_of_known_content() {
         "响应 hash 必须是内容的 SHA-256"
     );
     assert_eq!(
-        db_hash(&ctx.pool, &id).await.as_deref(),
+        db_hash(&ctx, &id).await.as_deref(),
         Some(expected.as_str()),
         "DB 持久化 hash 必须与内容一致"
     );
@@ -161,7 +229,7 @@ async fn upload_persists_sha256_of_known_content() {
 
 #[tokio::test]
 async fn empty_file_hashes_to_sha256_of_empty() {
-    let ctx = setup().await;
+    let ctx = setup_inmemory().await;
     let token = make_token(&ctx.key_pair, 1);
 
     let (status, json) = upload(&ctx.app, &token, "empty.txt", b"").await;
@@ -170,15 +238,12 @@ async fn empty_file_hashes_to_sha256_of_empty() {
 
     let expected = sha256_hex(b"");
     assert_eq!(json["hash"].as_str().unwrap(), expected);
-    assert_eq!(
-        db_hash(&ctx.pool, &id).await.as_deref(),
-        Some(expected.as_str())
-    );
+    assert_eq!(db_hash(&ctx, &id).await.as_deref(), Some(expected.as_str()));
 }
 
 #[tokio::test]
 async fn different_content_produces_different_hash() {
-    let ctx = setup().await;
+    let ctx = setup_inmemory().await;
     let token = make_token(&ctx.key_pair, 1);
 
     let (s1, j1) = upload(&ctx.app, &token, "a.txt", b"content-a").await;
@@ -198,12 +263,12 @@ async fn different_content_produces_different_hash() {
 #[tokio::test]
 async fn oversize_upload_leaves_no_success_record() {
     // max_file_size = 8 字节：上传 9 字节必须失败且不留记录。
-    let ctx = setup_with_max_size(8).await;
+    let ctx = setup_inmemory_with_max_size(8).await;
     let token = make_token(&ctx.key_pair, 1);
 
     let (status, json) = upload(&ctx.app, &token, "big.bin", b"123456789").await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "body={json}");
-    assert_eq!(count_rows(&ctx.pool).await, 0, "失败上传不得产生成功记录");
+    assert_eq!(count_rows(&ctx).await, 0, "失败上传不得产生成功记录");
 
     // 临界值：恰好 8 字节成功（含 hash）
     let (status, json) = upload(&ctx.app, &token, "exact.bin", b"12345678").await;
@@ -213,7 +278,7 @@ async fn oversize_upload_leaves_no_success_record() {
 
 #[tokio::test]
 async fn hash_is_content_based_not_filename_based() {
-    let ctx = setup().await;
+    let ctx = setup_inmemory().await;
     let token = make_token(&ctx.key_pair, 1);
 
     // 同内容不同文件名 → 同哈希（哈希不依赖文件名）

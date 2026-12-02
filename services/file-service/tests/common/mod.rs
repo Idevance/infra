@@ -4,6 +4,9 @@
 //! 1. With TEST_MYSQL_HOST + TEST_MYSQL_PORT env vars, connect to shared MySQL container,
 //!    create a unique `test_<pkg>_<pid>_<uuid>` database, run file-service ensure_schema.
 //! 2. Otherwise, fall back to a local testcontainers MySQL container (single `cargo test`).
+// 按测试二进制各编译一份；不再连库的 target（注入内存 store 的 HTTP 测试）
+// 用不到 MySQL fixture，属共享模块的预期行为。
+#![allow(dead_code)]
 use file_service::db;
 use sqlx::mysql::MySqlPool;
 use std::sync::Arc;
@@ -107,4 +110,26 @@ async fn spawn_local(
         storage,
         container: Some(c),
     }
+}
+
+/// 独立本地存储（tempdir）—— 写路径 InMemory 测试（WP-1C-S2）用，不连 DB。
+#[allow(dead_code)]
+pub fn local_storage() -> (std::sync::Arc<file_service::storage::LocalStorage>, TempDir) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let storage = Arc::new(file_service::storage::LocalStorage::new(
+        dir.path().to_str().unwrap(),
+    ));
+    (storage, dir)
+}
+
+/// Inert `DbPool` for store-injected tests: lazily connected to an unroutable
+/// address with a short acquire timeout. Nothing in the request path should
+/// touch it (every read/write goes through the injected store); if something
+/// does, the test fails fast instead of silently reaching a real database.
+pub fn inert_pool() -> digua_common_db::DbPool {
+    let pool = sqlx::mysql::MySqlPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_millis(500))
+        .connect_lazy("mysql://root@127.0.0.1:1/inert")
+        .expect("connect_lazy only parses the URL");
+    digua_common_db::DbPool::from(pool)
 }
