@@ -170,7 +170,9 @@ Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类，全�
 
 本仓库是**多个下游消费仓的上游**。代表下游：`project-manager` 等业务垂直集成仓。
 
-**分发模型：发版 = 镜像 + 各种包，更新全部走包升级。** 下游不再做源码级同步：
+**分发模型：发版 = 镜像 + 各种包，更新全部走包升级。** 下游不再做源码级同步。
+
+> 发布政策权威文档：[docs/releases/dual-registry-release.md](docs/releases/dual-registry-release.md)（双 Registry 发布规范：`v*` tag 触发公网 CI 发布；内网目标只在发布机本地脚本发布，永不走 CI。触发规则 / 发布矩阵 / preflight 要求以此文档为准）。
 
 - **镜像**：`zhcoder-docker-registry.com:8000/micro-server/<svc>:<ver>`，下游改 compose 的 image tag 后 `docker compose pull && up -d`。
 - **Rust**：发布到内部 **Kellnr**（`http://192.168.2.12:16444`，`release.toml [sdk].rust_registry = "kellnr"`）—— 在发布机执行 `pnpm run release:sdk:rust`（凭据 `CARGO_REGISTRIES_KELLNR_TOKEN`）。公开发布（crates.io）不属于当前流程，仅在未来明确的公开 release 任务中另行配置。下游 `cargo update -p <crate>`。
