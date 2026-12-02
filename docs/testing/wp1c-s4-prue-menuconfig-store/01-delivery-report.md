@@ -54,3 +54,7 @@ fmt / clippy `-D warnings`（test-kit）/ 默认臂全量绿 / `check --features
 
 1. InMemory `insert_draft` 对 dup version 返回 `Backend` 错误；SQL 臂是真实 UNIQUE 约束错误（23000/23505 变体）——变体不逐字对齐（store 错误枚举设计使然），contract 只断言 Err。
 2. publish 的并发竞争窗口（两 UPDATE 事务）只能真库验证（既有 PG roundtrip 覆盖），InMemory 单锁是原子性镜像而非锁语义镜像。
+
+## 7. 补充（同日）：内存实现进默认编译
+
+CI 不带 `--features test-kit`（workflows 中无任何引用），本切片新增的 contract / inmemory 测试此前在 CI 上**一次都没跑过**。`store::in_memory` 去掉 `cfg(any(test, feature = "test-kit"))`，两个 test target 去掉 `required-features`；默认臂 19 → 26 例。无生产代码路径引用。回退 = 恢复 1 行 cfg + CI 全线加 feature。与 S1/S2 同一处理。

@@ -67,9 +67,7 @@ path = "src/bin/dump-openapi.rs"
 [[test]]
 name = "menu_config_store_inmemory_test"
 path = "tests/menu_config_store_inmemory_test.rs"
-required-features = ["test-kit"]
 
 [[test]]
 name = "menu_config_store_contract_test"
 path = "tests/menu_config_store_contract_test.rs"
-required-features = ["test-kit"]
