@@ -116,6 +116,8 @@ pom profile 方案（本文件现状），回归由 `packages/cli/test/release.t
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
 | `mvn deploy` 401 Unauthorized | `~/.m2/settings.xml` 缺对应 server id 或口令错 | 补 `reposilite-repository-releases` / `reposilite-repository-snapshots` 两个 `<server>` |
+| `mvn: command not found` / spawn 失败 | Maven 未安装或不在 PATH（Windows 本机装于 `C:\tools\maven\apache-maven-3.9.16`，未入 PATH） | 将 `bin` 目录加入 PATH 后重跑 |
+| CLI 失败只显示 `✗ mvn deploy failed` 无原因 | 仅旧版如此；现已回显 mvn 的 `[ERROR]` 行（含 401 详情） | 升级 CLI 后重跑即见完整原因 |
 | deploy 报缺少 distributionManagement | 漏了 `-Preposilite-publishing`（绕过 CLI 直跑 mvn） | 用 CLI 入口，或手动加 profile |
 | 发布了 `-SNAPSHOT` 却进了 releases | 不会发生（distributionManagement 自动路由）；若遇到，检查 pom 版本后缀 | 修正 pom 版本后重发 |
 | `MAVEN_POM_MISSING` | `sdk/java/pom.xml` 不存在 | Java SDK 未初始化，先确认模块结构 |

@@ -389,7 +389,15 @@ function publishMaven({
   out.log(`[sdk:java] mvn deploy ${version}`);
   const r = exec('mvn', ['-f', pom, '-Preposilite-publishing', 'deploy', '-DskipTests'], { cwd: root, shell: IS_WIN });
   if ((r.status ?? 1) !== 0) {
-    throw new ExternalError('mvn deploy failed', { stderr: String(r.stderr || '').split('\n').slice(0, 5).join('\n') });
+    // Maven 的构建/部署错误（含 401 等）走 stdout 的 [ERROR] 行，stderr 常为空，
+    // 且真正的失败原因在 [ERROR] 块开头、尾部是样板行：优先取含错误特征的行。
+    const interesting = (src) =>
+      String(src || '')
+        .split('\n')
+        .filter((l) => /\[ERROR\]|Exception|Unauthorized|401|refused|Failed/i.test(l))
+        .slice(0, 5);
+    const reason = [...interesting(r.stderr), ...interesting(r.stdout)].filter(Boolean).join('\n');
+    throw new ExternalError(`mvn deploy failed:\n${reason || '(no error detail captured)'}`);
   }
   return { published: [{ name: 'digua-sdk', version }], skipped: [], plan };
 }

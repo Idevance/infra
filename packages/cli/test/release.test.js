@@ -351,6 +351,19 @@ test('publishMaven pom 缺失报 MAVEN_POM_MISSING', () => {
   );
 });
 
+test('publishMaven 失败时回显 mvn stdout 的 [ERROR] 行（401 等原因可见）', () => {
+  // Maven 把构建/部署错误写到 stdout 而非 stderr，错误信息必须两者都采集。
+  assert.throws(
+    () =>
+      publishMaven({
+        root: REPO_ROOT,
+        exec: () => ({ status: 1, stdout: '[ERROR] ... 401, reason phrase: Unauthorized (401)', stderr: '' }),
+        out: { log: () => {}, warn: () => {} },
+      }),
+    (e) => /401.*Unauthorized/.test(e.message),
+  );
+});
+
 test('仓库根存在 Apache-2.0 LICENSE', () => {
   const licensePath = path.join(REPO_ROOT, 'LICENSE');
   assert.ok(fs.existsSync(licensePath), '仓库根必须有 LICENSE');
