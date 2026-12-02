@@ -32,6 +32,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: logic-test-precompile-v1
+          add-job-id-key: false
       - name: Verify Cargo artifacts were restored
         run: |
           test -d target/debug/deps
