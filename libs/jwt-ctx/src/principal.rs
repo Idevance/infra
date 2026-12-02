@@ -34,6 +34,8 @@ pub enum PrincipalError {
     MissingSub,
     #[error("missing tid claim")]
     MissingTenantId,
+    #[error("invalid token type for API access")]
+    InvalidTokenType,
 }
 
 #[derive(Error, Debug)]
@@ -48,6 +50,8 @@ pub enum PrincipalVerifyError {
     MissingSub,
     #[error("missing tid claim")]
     MissingTenantId,
+    #[error("invalid token type for API access")]
+    InvalidTokenType,
 }
 
 impl Principal {
@@ -87,6 +91,7 @@ impl Principal {
         Self::from_claims(claims).map_err(|e| match e {
             PrincipalError::MissingSub => PrincipalVerifyError::MissingSub,
             PrincipalError::MissingTenantId => PrincipalVerifyError::MissingTenantId,
+            PrincipalError::InvalidTokenType => PrincipalVerifyError::InvalidTokenType,
             other => PrincipalVerifyError::VerifyFailed(VerifyError::Malformed(other.to_string())),
         })
     }
@@ -108,6 +113,14 @@ impl Principal {
     }
 
     fn from_claims(payload: Value) -> Result<Self, PrincipalError> {
+        // WP-IAM-SECURITY-01 FIX-C (IAM-P0-5): Refresh and resource tokens must never
+        // be accepted as API access principals on any downstream microservice.
+        if let Some(scope) = payload.get("scope").and_then(|v| v.as_str()) {
+            if matches!(scope, "refresh" | "resource") {
+                return Err(PrincipalError::InvalidTokenType);
+            }
+        }
+
         let jti = payload
             .get("jti")
             .and_then(|v| v.as_str())

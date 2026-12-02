@@ -61,6 +61,11 @@ pub trait TokenStore: Send + Sync {
     /// Record a consumed refresh token JTI with a TTL in seconds (idempotent).
     async fn mark_refresh_jti(&self, jti: &str, ttl_sec: i64) -> Result<(), TokenStoreError>;
 
+    /// Atomically claim a refresh token JTI on first use.
+    /// Returns `Ok(true)` if newly claimed, `Ok(false)` if already used (replay),
+    /// or `Err` on backend failure (callers MUST fail closed).
+    async fn try_mark_refresh_jti(&self, jti: &str, ttl_sec: i64) -> Result<bool, TokenStoreError>;
+
     /// Check whether a refresh token JTI has been marked and is unexpired.
     async fn is_refresh_jti_marked(&self, jti: &str) -> Result<bool, TokenStoreError>;
 

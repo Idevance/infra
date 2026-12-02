@@ -128,6 +128,10 @@ pub struct TokenServerState {
     pub token_store: Arc<dyn crate::store::TokenStore>,
     /// OAuth client registry (`token_oauth_clients`), same injection model.
     pub oauth_client_store: Arc<dyn crate::store::OAuthClientStore>,
+    /// WP-IAM-SECURITY-01 FIX-C (IAM-P0-8): shared token revocation blacklist
+    /// (`{prefix}blacklist:{jti}`) matching `api-gateway` & `iam-service`.
+    /// When `None`, `/tokens/revoke` fails closed (503) so revocation never pretends to succeed.
+    pub blacklist: Option<digua_common_cache::TokenBlacklistService>,
 }
 
 impl TokenServerState {

@@ -156,6 +156,56 @@ async fn main() {
         .await
         .expect("install initial JWKS keys from keystore");
 
+    // WP-IAM-SECURITY-01 FIX-C (IAM-P0-8): connect to the shared Redis blacklist
+    // so `/tokens/revoke` takes immediate effect at api-gateway (`{prefix}blacklist:{jti}`).
+    let blacklist = {
+        let redis_url = std::env::var("TOKEN_REDIS_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                std::env::var("REDIS_URL")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+            });
+        let redis_prefix = std::env::var("TOKEN_REDIS_PREFIX")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                std::env::var("REDIS_PREFIX")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .unwrap_or_else(|| "superpowers:".to_string());
+        match redis_url {
+            Some(url) => match redis::Client::open(url.as_str()) {
+                Ok(client) => match client.get_multiplexed_async_connection().await {
+                    Ok(conn) => {
+                        tracing::info!(
+                            prefix = %redis_prefix,
+                            "token-service connected to shared Redis blacklist"
+                        );
+                        Some(digua_common_cache::TokenBlacklistService::new(
+                            Arc::new(digua_common_cache::SharedRedisCache::new(conn)),
+                            redis_prefix,
+                        ))
+                    }
+                    Err(e) => {
+                        tracing::error!(error = %e, "token-service failed to connect Redis blacklist; /tokens/revoke will fail closed (503)");
+                        None
+                    }
+                },
+                Err(e) => {
+                    tracing::error!(error = %e, "invalid REDIS_URL for token-service; /tokens/revoke will fail closed (503)");
+                    None
+                }
+            },
+            None => {
+                tracing::warn!("REDIS_URL / TOKEN_REDIS_URL not configured; /tokens/revoke will fail closed (503)");
+                None
+            }
+        }
+    };
+
     let state = TokenServerState {
         db: db.clone(),
         issuer,
@@ -175,6 +225,7 @@ async fn main() {
         ),
         token_store: Arc::new(token_service::store::SqlTokenStore::new(db.clone())),
         oauth_client_store: Arc::new(token_service::store::SqlOAuthClientStore::new(db.clone())),
+        blacklist,
     };
 
     async fn metrics() -> axum::response::Html<String> {

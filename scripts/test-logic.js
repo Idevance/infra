@@ -70,6 +70,7 @@ const PURE_TEST_FILES = {
     'principal_tenant_test',
     'scope_test',
     'from_token_test',
+    'token_type_security_test',
   ],
   // ── services ──
   api_gateway: [
@@ -84,6 +85,7 @@ const PURE_TEST_FILES = {
     'rate_limit_test', // 3 PURE 用例；2 个 #[ignore]（需真实 Redis）默认不执行
     // blacklist_test 已按 DEC-02 第 9 条移入 INFRA_TEST_FILES（REDIS 类）。
     'blacklist_key_test',
+    'token_security_test',
     'perm_epoch_collision_test',
   ],
   audit_service: ['models_test'],
@@ -183,6 +185,7 @@ const INFRA_TEST_FILES = new Set([
   'bootstrap_seed_config_test',
   'bootstrap_digest_auth_test',
   'consumer_grant_matrix_test',
+  'token_security_fix_c_test',
 ]);
 
 // 必须清除的基础设施 env（存在即可能让"纯"测试意外连真实服务）。

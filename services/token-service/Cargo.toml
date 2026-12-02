@@ -28,6 +28,8 @@ test-kit = []
 [dependencies]
 digua_common_consul = { path = "../../libs/common-consul" }
 digua_common = { path = "../../libs/common" }
+digua_common_cache = { path = "../../libs/common-cache", features = ["redis"] }
+redis.workspace = true
 digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
 digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
 digua_common_db = { path = "../../libs/common-db", features = ["mysql", "openapi"] }

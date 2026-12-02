@@ -1,4 +1,4 @@
-use crate::service::{oauth_client_svc, refresh_svc};
+use crate::service::{oauth_client_svc, refresh_svc, revoke_svc};
 use crate::TokenServerState;
 use argon2::{PasswordHash, PasswordVerifier};
 use axum::extract::State;
@@ -29,7 +29,6 @@ struct RefreshTokenInfo {
     sub: String,
     jti: String,
     exp: i64,
-    iat: i64,
     tid: i64,
     /// Issuance channel carried from the access/refresh family. `None` for
     /// legacy tokens — the rotated access token then stays purpose-less
@@ -72,9 +71,27 @@ fn decode_refresh_token_multi(
 fn claims_into_info(
     claims: JWTClaims<HashMap<String, serde_json::Value>>,
 ) -> Result<RefreshTokenInfo, StatusCode> {
+    // WP-IAM-SECURITY-01 FIX-C (IAM-P0-5): strictly enforce token type separation.
+    // Only genuine refresh tokens (`scope == "refresh"` and not a service JWT) with a
+    // non-empty `jti` are accepted at `/tokens/refresh`.
+    let scope = claims.custom.get("scope").and_then(|v| v.as_str());
+    if scope != Some("refresh") {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if claims.custom.get("purpose").and_then(|v| v.as_str())
+        == Some(crate::issuer::purpose::SERVICE)
+    {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
     let sub = claims.subject.clone().unwrap_or_default();
+    if sub.trim().is_empty() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     let jti = claims.jwt_id.clone().unwrap_or_default();
-    let iat = claims.issued_at.map(|d| d.as_secs() as i64).unwrap_or(0);
+    if jti.trim().is_empty() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     let exp = claims.expires_at.map(|d| d.as_secs() as i64).unwrap_or(0);
     // `tid` must be a real tenant id: present, an integer, positive.
     // Anything else (missing / string / null / float / zero / negative)
@@ -95,7 +112,6 @@ fn claims_into_info(
         sub,
         jti,
         exp,
-        iat,
         tid,
         purpose,
     })
@@ -154,6 +170,20 @@ pub async fn handle_refresh(
     if !password_verified {
         return Err((StatusCode::UNAUTHORIZED, "invalid client"));
     }
+    if client.status != "active" {
+        return Err((StatusCode::UNAUTHORIZED, "client disabled"));
+    }
+    if let Some(exp) = client.expires_at {
+        if exp <= chrono::Utc::now() {
+            return Err((StatusCode::UNAUTHORIZED, "client expired"));
+        }
+    }
+    if !client.grant_types.iter().any(|g| g == "refresh_token") {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "grant_type refresh_token not allowed",
+        ));
+    }
 
     let info = {
         let pub_pems = {
@@ -164,15 +194,35 @@ pub async fn handle_refresh(
     }
     .map_err(|_| (StatusCode::UNAUTHORIZED, "invalid or expired refresh_token"))?;
 
-    let replayed = refresh_svc::is_marked_with_store(state.token_store.as_ref(), &info.jti)
+    // WP-IAM-SECURITY-01 FIX-C (IAM-P0-8): check persisted revocation fail-closed.
+    let revoked = revoke_svc::is_revoked_with_store(state.token_store.as_ref(), &info.jti)
         .await
-        .unwrap_or(false);
-    if replayed {
-        return Err((StatusCode::UNAUTHORIZED, "refresh token already used"));
+        .map_err(|e| {
+            tracing::error!(error = %e, jti = %info.jti, "refresh revocation check failed (fail-closed 503)");
+            (StatusCode::SERVICE_UNAVAILABLE, "token store unavailable")
+        })?;
+    if revoked {
+        return Err((StatusCode::UNAUTHORIZED, "refresh token revoked"));
     }
 
-    let ttl = info.exp - info.iat;
-    let _ = refresh_svc::mark_with_store(state.token_store.as_ref(), &info.jti, ttl.max(0)).await;
+    // WP-IAM-SECURITY-01 FIX-C (IAM-P0-5): single-step atomic claim via PK uniqueness,
+    // fail-closed (503) on any store error. The marker must stay until the refresh
+    // token expires, so the TTL is the token's REMAINING lifetime (exp - now).
+    // NOTE: `iat` must never be used here — `issue_refresh_token` does not stamp
+    // `issued_at`, so `info.iat` is 0 and `exp - iat` would be an absolute
+    // timestamp (~1.8e9 s), overflowing the marker's DATETIME (the old code
+    // silently swallowed exactly this failure via `let _ =`).
+    let now_sec = chrono::Utc::now().timestamp();
+    let ttl = (info.exp - now_sec).max(1);
+    let claimed = refresh_svc::try_mark_with_store(state.token_store.as_ref(), &info.jti, ttl)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, jti = %info.jti, "refresh atomic replay mark failed (fail-closed 503)");
+            (StatusCode::SERVICE_UNAVAILABLE, "token store unavailable")
+        })?;
+    if !claimed {
+        return Err((StatusCode::UNAUTHORIZED, "refresh token already used"));
+    }
 
     let claims_url = format!(
         "{}/internal/users/{}/claims?tenant_id={}",

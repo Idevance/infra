@@ -271,6 +271,16 @@ pub async fn auth_middleware(
     };
     let claims = extract_claims_from_value(&claims_value);
 
+    // WP-IAM-SECURITY-01 FIX-C (IAM-P0-5): reject non-access tokens at the gateway.
+    let purpose = claims.custom.get("purpose").and_then(|v| v.as_str()).unwrap_or("");
+    if purpose == "service"
+        || matches!(claims.scope.as_str(), "refresh" | "resource")
+        || (!claims.scope.is_empty() && claims.scope != "access")
+    {
+        tracing::warn!(scope = %claims.scope, purpose = %purpose, sub = %claims.sub, "rejected non-access token at gateway");
+        return (StatusCode::UNAUTHORIZED, "Invalid token type").into_response();
+    }
+
     // Phase 8.3: fail-fast on missing tid claim
     if !claims.custom.contains_key("tid") {
         return (StatusCode::UNAUTHORIZED, "missing tenant claim").into_response();
@@ -283,8 +293,8 @@ pub async fn auth_middleware(
     let blacklisted = match state.blacklist.is_revoked(&claims.jti).await {
         Ok(v) => v,
         Err(e) => {
-            tracing::warn!(error = %e, "blacklist check error, failing open");
-            false
+            tracing::error!(error = %e, jti = %claims.jti, "blacklist check failed, failing closed (503)");
+            return (StatusCode::SERVICE_UNAVAILABLE, "Revocation check unavailable").into_response();
         }
     };
     if blacklisted {

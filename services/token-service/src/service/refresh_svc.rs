@@ -10,6 +10,16 @@ pub async fn mark_with_store<S: TokenStore + ?Sized>(
     store.mark_refresh_jti(jti, ttl_sec).await
 }
 
+/// Atomically mark a refresh JTI on first use.
+/// Returns `Ok(true)` if newly claimed, `Ok(false)` if already used (replay).
+pub async fn try_mark_with_store<S: TokenStore + ?Sized>(
+    store: &S,
+    jti: &str,
+    ttl_sec: i64,
+) -> Result<bool, TokenStoreError> {
+    store.try_mark_refresh_jti(jti, ttl_sec).await
+}
+
 /// Check whether a refresh JTI is marked via any `TokenStore` implementation.
 pub async fn is_marked_with_store<S: TokenStore + ?Sized>(
     store: &S,

@@ -766,7 +766,7 @@ paths:
     post:
       tags:
       - tokens
-      summary: Revoke token (add to blacklist)
+      summary: Revoke token (authenticated; writes both DB and shared gateway blacklist)
       operationId: handle_revoke
       requestBody:
         content:
@@ -781,6 +781,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RevokeResponse'
+        '400':
+          description: invalid jti
+        '401':
+          description: unauthorized
+        '403':
+          description: forbidden
+        '503':
+          description: revocation backend unavailable
+      security:
+      - bearer_auth: []
   /tokens/user-jwt:
     post:
       tags:
