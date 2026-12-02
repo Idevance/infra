@@ -283,7 +283,7 @@ build_images:tagged:
       if [ -n "$CODER_NPM_TOKEN" ]; then
         echo "//192.168.2.12:14873/:_authToken=${CODER_NPM_TOKEN}" >> .npmrc
       fi
-    # 下载 swagger-ui zip 到 infrastructure/vendor/（prue_backend Dockerfile COPY 依赖）
+    # 下载 swagger-ui zip 到 infrastructure/vendor/（离线兜底）
     - node packages/cli/bin/coder.js assets download
     - 'if [ -n "$DOCKER_REGISTRY_USER" ]; then sudo -E docker login zhcoder-docker-registry.com:8000 -u "$DOCKER_REGISTRY_USER" -p "$DOCKER_REGISTRY_PASSWORD" >/dev/null 2>&1; fi'
     # buildkit 跑在 docker-container driver 的独立容器里，registry 协议决策独立于 host daemon 的

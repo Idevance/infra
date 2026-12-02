@@ -167,7 +167,6 @@ pub const DEFAULT_DEV_BOOTSTRAP: &[(&str, &str)] = &[
     ("token-service", "dev-bt-token-service"),
     ("notification-service", "dev-bt-notification-service"),
     ("audit-service", "dev-bt-audit-service"),
-    ("prue_backend", "dev-bt-prue-backend"),
     ("api-gateway", "dev-bt-api-gateway"),
     ("file-service", "dev-bt-file-service"),
 ];
@@ -1047,7 +1046,7 @@ mod tests {
     #[test]
     fn validate_owner_matches_service_identity_rules() {
         assert!(validate_owner("iam-service"));
-        assert!(validate_owner("prue_backend"));
+        assert!(validate_owner("custom_service"));
         assert!(validate_owner("ai-pm"));
         assert!(!validate_owner(""));
         assert!(!validate_owner("bad owner"));

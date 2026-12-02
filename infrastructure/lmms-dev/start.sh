@@ -41,7 +41,7 @@ log "env: $DIR/.env"
 
 for v in DATABASE_URL RABBITMQ_DEFAULT_PASS \
          IAM_DEV_BT TOKEN_DEV_BT NOTIFICATION_DEV_BT AUDIT_DEV_BT \
-         PRUE_DEV_BT GATEWAY_DEV_BT FILE_DEV_BT; do
+         GATEWAY_DEV_BT FILE_DEV_BT; do
   [[ -z "${!v:-}" ]] && die "env var $v empty (set in .env)"
   [[ "${!v}" == "__SET_BY_OPS__" ]] && die "env var $v still __SET_BY_OPS__ placeholder"
 done
@@ -62,4 +62,4 @@ docker compose -p "$PROJECT" "${FILES[@]}" up -d ${UP_ARGS[@]+"${UP_ARGS[@]}"} \
   || { echo "[start:$PROJECT] FATAL: up failed" >&2; exit 20; }
 
 log "running — api-gateway :3000 (health: curl http://127.0.0.1:3000/health)"
-[[ -n "$OVERLAY" ]] && log "debug ports — token:8082 iam:9081 ntf:8083 audit:8084 file:8086 prue:8087"
+[[ -n "$OVERLAY" ]] && log "debug ports — token:8082 iam:9081 ntf:8083 audit:8084 file:8086"

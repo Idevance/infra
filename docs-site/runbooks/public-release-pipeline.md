@@ -24,7 +24,7 @@ GitHub → Actions → `Public Release` → `Run workflow`，填写 `tag`（必�
 | 生态 | 发布内容 | 目标 |
 |---|---|---|
 | Rust | `libs/*`、`sdk/rust/*` | crates.io |
-| TypeScript | `@digua/contracts`、`@digua/http`、`@digua/{iam,audit,file,notification,prue}-services` | npmjs.org |
+| TypeScript | `@digua/contracts`、`@digua/http`、`@digua/{iam,audit,file,notification}-services` | npmjs.org |
 | Docker | 平台服务镜像 | Docker Hub |
 
 Java/Maven 不属于当前公开发布流程。所有公开 npm 包统一使用 `@digua/` scope（未加 scope 的 `file-services` / `notification-services` 在 npmjs.org 已被他人占用）。

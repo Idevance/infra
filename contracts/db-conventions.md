@@ -2,7 +2,7 @@
 
 ## 背景
 
-所有 Rust 服务连接同一个数据库实例的同一个 database `superpowers`（MySQL 或 PostgreSQL，由 `DATABASE_URL` 前缀决定；compose PG profile 见 `infrastructure/`）。为防止跨服务表名冲突，统一约定如下规范。SQLite（prue_backend 单机 dev 模式）虽无共库问题，但同样遵循此规范以保持代码一致。
+所有 Rust 服务连接同一个数据库实例的同一个 database `superpowers`（MySQL 或 PostgreSQL，由 `DATABASE_URL` 前缀决定；compose PG profile 见 `infrastructure/`）。为防止跨服务表名冲突，统一约定如下规范。
 
 历史上 iam-service 与 audit-service 均声明了 `login_logs`，且 schema 完全不同（PK 类型 / 字段集 / 索引都不一样），同库内只能有一张物理表存在，另一边的写入一直在静默失败。本规范的强制前缀消除了此类隐患。
 
@@ -16,7 +16,6 @@
 | notification-service  | `ntf_`   | `ntf_announcements`               |
 | config-service        | `cfg_`   | `cfg_namespaces`                  |
 | file-service          | `file_`  | `file_files`                      |
-| prue_backend          | `prue_`  | `prue_menu_configs`               |
 
 > 与 `contracts/error-codes.yaml` 中的服务缩写（IAM/CFG/AUD/NTF/FILE/SYS）**故意不完全对齐**：错误码追求 3 字母短，表名追求可读，各自规则独立校验。
 

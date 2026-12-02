@@ -61,7 +61,7 @@ test('统一镜像：全部平台服务使用无后缀版本 tag（无 -pg）', 
   const out = buildImageEnv({ version: '1.8.0' });
   assert.ok(out.includes('IMAGE_API_GATEWAY=zhcoder-docker-registry.com:8000/micro-server/api-gateway:1.8.0\n'));
   assert.ok(out.includes('IMAGE_TOKEN_SERVICE=zhcoder-docker-registry.com:8000/micro-server/token-service:1.8.0\n'));
-  assert.ok(out.includes('IMAGE_PRUE_BACKEND=zhcoder-docker-registry.com:8000/micro-server/prue-admin-backend:1.8.0\n'));
+  assert.ok(out.includes('IMAGE_AUDIT_SERVICE=zhcoder-docker-registry.com:8000/micro-server/audit-service:1.8.0\n'));
   const assignments = out.split('\n').filter((l) => l.startsWith('IMAGE_'));
   assert.ok(assignments.length > 0);
   for (const line of assignments) assert.ok(!line.endsWith('-pg'), `统一镜像不该有 -pg 后缀: ${line}`);

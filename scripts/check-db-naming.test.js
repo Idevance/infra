@@ -45,14 +45,14 @@ function updateIndex(text) {
 // ---------------------------------------------------------------------------
 
 test('VALID_PREFIXES has no holes and only string entries', () => {
-  assert.equal(VALID_PREFIXES.length, 7);
+  assert.equal(VALID_PREFIXES.length, 6);
   for (let i = 0; i < VALID_PREFIXES.length; i += 1) {
     assert.equal(typeof VALID_PREFIXES[i], 'string', `index ${i} must be a string`);
   }
   // A hole would let `name.startsWith(undefined)` compare against "undefined".
   assert.equal(VALID_PREFIXES.includes(undefined), false);
   assert.deepEqual(VALID_PREFIXES, [
-    'iam_', 'audit_', 'token_', 'ntf_', 'cfg_', 'file_', 'prue_',
+    'iam_', 'audit_', 'token_', 'ntf_', 'cfg_', 'file_',
   ]);
 });
 

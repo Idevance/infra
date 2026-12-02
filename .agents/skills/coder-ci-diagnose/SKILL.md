@@ -97,7 +97,7 @@ CI 失败翻译表：红 error 信息 → 根因分类 → 一键修复命令。
 
 | 错误信息片段（原文） | 触发的检查项 | 根因分类 | 修复命令 | 预防建议 |
 |---|---|---|---|---|
-| `FAIL: ${errors.length} bare table name(s) found:` | 表名无服务前缀 | SQL 中用了裸表名 | 确认表名以服务前缀开头（`iam_`/`audit_`/`token_`/`ntf_`/`cfg_`/`file_`/`prue_`），或在 `contracts/db-conventions.md` 中申请新前缀 | 所有表必须带服务前缀；跨服务表走 RabbitMQ 事件，不要直连 |
+| `FAIL: ${errors.length} bare table name(s) found:` | 表名无服务前缀 | SQL 中用了裸表名 | 确认表名以服务前缀开头（`iam_`/`audit_`/`token_`/`ntf_`/`cfg_`/`file_`），或在 `contracts/db-conventions.md` 中申请新前缀 | 所有表必须带服务前缀；跨服务表走 RabbitMQ 事件，不要直连 |
 | `${e.file}:${e.line} — table "${e.table}" has no prefix` | 具体裸表名定位 | 同上 | 找到对应文件行，将 `"${e.table}"` 改为 `"<prefix>${e.table}"` | 同上 |
 
 ## 高频失败 Top 15

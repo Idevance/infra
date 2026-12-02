@@ -6,7 +6,7 @@
 
 A microservices architecture for coder platform, built with Rust.
 
-**本框架不随附前端控制台**（PRISM console 已移除）。前端项目在各自业务仓中，通过 `packages/@digua/contracts` + `@digua/http` + `sdk/{iam,audit,file,notification,prue}-services`（npm TS 包，发布到内部 registry `http://192.168.2.12:14873/`）或 `sdk/`（Java / Rust；C# 规划中）接入 api-gateway:3000 唯一公共入口。npm 包的新增与发布规则见 `AGENTS.md`「npm 包发布规则」。
+**本框架不随附前端控制台**（PRISM console 已移除）。前端项目在各自业务仓中，通过 `packages/@digua/contracts` + `@digua/http` + `sdk/{iam,audit,file,notification}-services`（npm TS 包，发布到内部 registry `http://192.168.2.12:14873/`）或 `sdk/`（Java / Rust；C# 规划中）接入 api-gateway:3000 唯一公共入口。npm 包的新增与发布规则见 `AGENTS.md`「npm 包发布规则」。
 
 **Full documentation**: [`docs-site/user-manual/`](docs-site/user-manual/) — comprehensive guide covering local dev, testing, observability, deployment, rate limiting, canary rollout, AI workflows, and troubleshooting (拆分章节、中文版).
 
@@ -16,7 +16,7 @@ A microservices architecture for coder platform, built with Rust.
 
 ## 快速开始（本地开发与测试）
 
-本地采用 **「基础设施跑在 Docker、服务进程跑在宿主机」** 的开发模式：MySQL / Redis / Consul 通过 `docker compose` 启动，各服务（api-gateway、token-service、iam-service、notification-service、audit-service、file-service、prue_backend）直接以 `cargo run` 跑在宿主机上，便于热重载和断点调试。
+本地采用 **「基础设施跑在 Docker、服务进程跑在宿主机」** 的开发模式：MySQL / Redis / Consul 通过 `docker compose` 启动，各服务（api-gateway、token-service、iam-service、notification-service、audit-service、file-service）直接以 `cargo run` 跑在宿主机上，便于热重载和断点调试。
 
 ### 前置依赖
 
@@ -76,7 +76,7 @@ cargo test --lib                 # 单元测试
 cargo test --test integration_test # 集成测试
 cargo run -- serve               # 启动服务（默认读 config\config.toml）
 
-# 其他 Rust 服务（iam-service / notification-service / audit-service / file-service / token-service / prue_backend）
+# 其他 Rust 服务（iam-service / notification-service / audit-service / file-service / token-service）
 cd services\iam-service
 cargo test                       # 测试
 cargo run                        # 启动
@@ -90,14 +90,13 @@ cargo run                        # 启动
 | token-service        | 8082               | 4000¹            | MySQL / Redis / Consul                    | ✅ |
 | iam-service          | 9081²              | 8081             | MySQL / Consul                            | ✅ |
 | notification-service | 8083               | 8083             | MySQL / Redis / Consul                    | ✅ |
-| prue_backend         | 8087               | 8080¹            | SQLite / MySQL / Consul                   | ✅ |
 | audit-service        | 8084               | 8080¹            | MySQL / Consul                            | ✅ |
 | file-service         | 8086³              | 8082             | MySQL / Consul                            | ✅ |
 | consul               | 8500               | —                | —                                         | — |
 | redis                | 6379               | —                | —                                         | — |
 | mysql                | 3306               | —                | root / rootpass                           | — |
 
-> ¹ **token-service / audit-service / prue_backend 的 `cargo run` 默认端口**与 compose 不一致——code default 是 8080（audit / prue_backend）或 4000（token-service），compose 显式 `SERVER_PORT=...` 覆盖。开发时直跑 cargo 不带 env 会撞 8080 / 4000；带 compose env 后才落到 808x。
+> ¹ **token-service / audit-service 的 `cargo run` 默认端口**与 compose 不一致——code default 是 8080（audit）或 4000（token-service），compose 显式 `SERVER_PORT=...` 覆盖。开发时直跑 cargo 不带 env 会撞 8080 / 4000；带 compose env 后才落到 808x。
 >
 > ² **iam-service compose host 端口 9081** 是 Phase 5-A mesh 时代 sidecar 外端口残留（容器内一直是 8081），spec §7.3 规划统一到 `8081:8081`，待落地。
 >
@@ -128,11 +127,10 @@ docker compose -f infrastructure/observability/docker-compose-observability.yml 
 | token-service        | 8082               | http://localhost:8082/swagger-ui  | http://localhost:8082/api-docs/openapi.json |
 | iam-service          | 9081               | http://localhost:9081/swagger-ui  | http://localhost:9081/api-docs/openapi.json |
 | notification-service | 8083               | http://localhost:8083/swagger-ui  | http://localhost:8083/api-docs/openapi.json |
-| prue_backend         | 8087               | http://localhost:8087/swagger-ui  | http://localhost:8087/api-docs/openapi.json |
 | audit-service        | 8084               | http://localhost:8084/swagger-ui  | http://localhost:8084/api-docs/openapi.json |
 | file-service         | 8086               | http://localhost:8086/swagger-ui  | http://localhost:8086/api-docs/openapi.json |
 
-> 全部 6 个业务服务的 openapi.yaml 都是 utoipa 自动生成的。`api-gateway` 是代理，无自有路由（详情见 `services/api-gateway/openapi.yaml`）。详见 `.agents/skills/coder-openapi-contracts-sync`。
+> 全部 5 个业务服务的 openapi.yaml 都是 utoipa 自动生成的。`api-gateway` 是代理，无自有路由（详情见 `services/api-gateway/openapi.yaml`）。详见 `.agents/skills/coder-openapi-contracts-sync`。
 
 ### API Gateway 限流
 
@@ -233,9 +231,8 @@ docker run --rm `
 | Notification Service | Rust     | Axum      | ✅ |
 | Audit Service        | Rust     | Axum      | ✅ |
 | File Service         | Rust     | Axum      | ✅ |
-| Prue Backend         | Rust     | Axum      | ✅ |
 
-> 旧 `auth-service` / `user-service` 已废弃并合并进 `iam-service`。
+> 旧 `auth-service` / `user-service` 已废弃并合并进 `iam-service`。`config-service`（2026-11-06）与 `prue_backend`（2026-12-02）已移除。
 
 ## AI 辅助开发
 
@@ -350,7 +347,7 @@ cp .env.example .env
 
 | 目录 | 组成 | project 名 | 用途 |
 |------|------|-----------|------|
-| [`examples/docker-deploy/`](examples/docker-deploy/) | services（7 服务 + 2 outbox） | `superpowers-svc` | 中间件由他机/他组提供，只跑业务 |
+| [`examples/docker-deploy/`](examples/docker-deploy/) | services（6 服务 + 2 outbox） | `superpowers-svc` | 中间件由他机/他组提供，只跑业务 |
 | [`examples/docker-deploy-full/`](examples/docker-deploy-full/) | **infra（4）+ observability（6，`--logs` 再 +2）+ services** | `superpowers-full` | 单机全栈 |
 
 ```bash
@@ -380,12 +377,12 @@ compose 的 `image:` **只写整名变量**（`${IMAGE_FILE_SERVICE}`），值�
 
 | 段 | 内容 | 维护 |
 |----|------|------|
-| 平台镜像 | `IMAGE_API_GATEWAY` / `IMAGE_TOKEN_SERVICE` …（7） | **机器生成**，版本 = 服务 crate 版本 + 方言后缀（`-pg`）；两单元逐字一致 |
+| 平台镜像 | `IMAGE_API_GATEWAY` / `IMAGE_TOKEN_SERVICE` …（6） | **机器生成**，版本 = 服务 crate 版本；两单元逐字一致 |
 | 基础镜像 | `IMAGE_CONSUL` / `IMAGE_POSTGRES` / `IMAGE_PROMETHEUS` …（12，仅 full） | **手工维护**：首次写默认值，之后改哪行保留哪行（升 postgres 主版本、换源改这里） |
 
 ### 发布流程
 
-版本号**唯一真相源**是根 `Cargo.toml` 的 `[workspace.package].version`（8 个
+版本号**唯一真相源**是根 `Cargo.toml` 的 `[workspace.package].version`（7 个
 `services/*` 用 `version.workspace = true` 继承）。`release.toml` 只放方言 /
 镜像源 / SDK 目标。
 

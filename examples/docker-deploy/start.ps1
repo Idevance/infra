@@ -113,7 +113,7 @@ Load-EnvFile $ImageEnv
 $requiredEnv = @(
     "DATABASE_URL", "RABBITMQ_DEFAULT_PASS",
     "IAM_DEV_BT", "TOKEN_DEV_BT", "NOTIFICATION_DEV_BT", "AUDIT_DEV_BT",
-    "PRUE_DEV_BT", "GATEWAY_DEV_BT", "FILE_DEV_BT"
+    "GATEWAY_DEV_BT", "FILE_DEV_BT"
 )
 foreach ($v in $requiredEnv) {
     if (-not (Test-EnvConfigured $v)) { Write-Fatal "env var $v empty (set in .env)" }
@@ -124,8 +124,7 @@ foreach ($v in $requiredEnv) {
 
 $requiredImage = @(
     "IMAGE_API_GATEWAY", "IMAGE_TOKEN_SERVICE", "IMAGE_IAM_SERVICE",
-    "IMAGE_NOTIFICATION_SERVICE", "IMAGE_FILE_SERVICE", "IMAGE_AUDIT_SERVICE",
-    "IMAGE_PRUE_BACKEND"
+    "IMAGE_NOTIFICATION_SERVICE", "IMAGE_FILE_SERVICE", "IMAGE_AUDIT_SERVICE"
 )
 foreach ($v in $requiredImage) {
     if (-not (Test-EnvConfigured $v)) { Write-Fatal "env var $v empty (set in .image.env)" }

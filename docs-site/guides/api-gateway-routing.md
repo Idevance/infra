@@ -18,7 +18,6 @@ infrastructure/config/api-gateway/
     ├── notification.router.toml
     ├── permissions.router.toml
     ├── project.router.toml
-    ├── prue_backend.router.toml
     ├── roles.router.toml
     ├── token.router.toml
     └── user.router.toml

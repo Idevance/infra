@@ -211,11 +211,11 @@ const JOBS = [
     stage: 'build',
     category: 'precondition',
     ciRef: '.gitlab-ci.yml:410-464',
-    description: 'docker buildx 构建 9 个服务镜像（CI 推 registry，本地用 --load）',
+    description: 'docker buildx 构建平台服务镜像（CI 推 registry，本地用 --load）',
     cmd: 'sudo',
     args: ['-E', 'node', 'packages/cli/bin/coder.js', 'build', 'images'],
     requiresDocker: true,
-    manualRepro: 'sudo -E node packages/cli/bin/coder.js build images -v $(git rev-parse --short HEAD) --load-and-push api-gateway token-service iam-service notification-service audit-service file-service prue-admin-backend',
+    manualRepro: 'sudo -E node packages/cli/bin/coder.js build images -v $(git rev-parse --short HEAD) --load-and-push api-gateway token-service iam-service notification-service audit-service file-service',
     fix: '本地构建用 --load（不推 registry）；CI 推 push 需 DOCKER_REGISTRY_USER/PASSWORD',
   },
 

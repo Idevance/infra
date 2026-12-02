@@ -5,7 +5,7 @@
 **所有 e2e 测试必须基于仓库内两个部署单元运行**（详见 `docs/deploy-topologies.md`）：
 
 - infra 基座：`infrastructure/infra-mysql/`（consul / mysql / redis / rabbitmq）
-- 业务服务组：`infrastructure/lmms-dev/`（api-gateway / token / iam / notification / audit / prue / file + 两个 outbox publisher）
+- 业务服务组：`infrastructure/lmms-dev/`（api-gateway / token / iam / notification / audit / file + 两个 outbox publisher）
 
 容器挂同一 external network `superpowers`。**禁止**用其它临时 compose 路径启动服务后跑 e2e。
 
@@ -26,7 +26,6 @@ cd infrastructure/lmms-dev && cp -n .env.example .env && ./start.sh && cd ../..
 # notification 8083   consul       8500
 # audit        8084
 # iam          9081
-# prue_backend 8087
 # file         8086
 
 # 4. 跑 e2e

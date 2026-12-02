@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn service_identity_validation_matches_admin_owner_rules() {
         assert!(validate_service_identity("token-service").is_ok());
-        assert!(validate_service_identity("prue_backend").is_ok());
+        assert!(validate_service_identity("custom_service").is_ok());
         assert!(validate_service_identity("").is_err());
         assert!(validate_service_identity(&"a".repeat(65)).is_err());
         assert!(validate_service_identity("bad name").is_err());

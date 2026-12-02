@@ -4698,40 +4698,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "106dd99e98437432fed6519dedecfade6a06a73bb7b2a1e019fdd2bee5778d94"
 
 [[package]]
-name = "prue_backend"
-version = "1.8.6"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum 0.8.9",
- "chrono",
- "digua_authz",
- "digua_common_consul",
- "digua_common_db",
- "digua_common_jwt",
- "digua_common_telemetry",
- "digua_common_telemetry_axum",
- "digua_jwt_ctx",
- "nanoid",
- "prometheus",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "sqlx",
- "testcontainers",
- "testcontainers-modules",
- "thiserror 2.0.18",
- "tokio",
- "tower 0.5.3",
- "tracing",
- "tracing-subscriber",
- "utoipa",
- "utoipa-swagger-ui",
- "uuid",
-]
-
-[[package]]
 name = "quick-xml"
 version = "0.38.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6359,8 +6325,8 @@ dependencies = [
  "mockall",
  "opentelemetry",
  "prometheus",
- "redis",
  "rand 0.8.6",
+ "redis",
  "reqwest",
  "rsa",
  "serde",

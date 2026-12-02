@@ -100,7 +100,7 @@ node scripts/check-db-naming.js
 - `services/*/migrations/**/*.sql` 中所有 `CREATE TABLE` / `ALTER TABLE` 的表名必须以有效前缀开头
 - `services/*/src/**/*.rs` 中 sqlx 字符串里的表名必须以有效前缀开头
 
-有效前缀：`iam_`、`audit_`、`token_`、`ntf_`、`cfg_`、`file_`、`prue_`。
+有效前缀：`iam_`、`audit_`、`token_`、`ntf_`、`cfg_`、`file_`。
 
 **exit code 0** = PASS；**exit code 1** = FAIL（有表名缺少前缀）。
 
@@ -132,7 +132,7 @@ node scripts/check-service-standard.js
 | 1 | `node scripts/check-service-standard.js` | 服务规范审计 | 8 项规范（Dockerfile / AGENTS.md / README / tests / health / metrics / migrations / swagger） | 全部合规 | 缺少必需文件或端点 |
 | 2 | `node scripts/check-spec.js` | 契约规范检查 | error-codes.yaml 格式、permissions.yaml 格式、openapi.yaml 必填字段 | 全部通过 | 格式错误、缺少 operationId、重复码 |
 | 3 | `node scripts/contracts-gen.js --check` | 契约生成一致性（CI 模式） | 生成的 Rust/TS 代码与 contracts YAML 必须完全匹配 | 代码与 YAML 一致 | YAML 被改但生成产物未更新 |
-| 4 | `node scripts/check-db-naming.js` | 表名前缀检查 | SQL 和 sqlx 字符串中表名必须有 `iam_`/`audit_`/`token_`/`ntf_`/`cfg_`/`file_`/`prue_` 前缀 | 无违规 | 表名缺少前缀 |
+| 4 | `node scripts/check-db-naming.js` | 表名前缀检查 | SQL 和 sqlx 字符串中表名必须有 `iam_`/`audit_`/`token_`/`ntf_`/`cfg_`/`file_` 前缀 | 无违规 | 表名缺少前缀 |
 | 5 | `git diff --exit-code -- 'services/*/openapi.yaml'` | OpenAPI drift 检测 | openapi.yaml 必须与 git 中 committed 版本一致（路由改动后已重新生成） | 无 drift | 路由改了但 openapi.yaml 未重新生成或未提交 |
 
 > 注：步骤 3 的 `contracts-gen.js` 不带 `--check` 时仅生成代码，不做 drift 检查；CI 中必须用 `--check` 模式检测漂移。

@@ -19,7 +19,6 @@ const VALID_PREFIXES = [
   'ntf_',
   'cfg_',
   'file_',
-  'prue_',
 ];
 
 /**

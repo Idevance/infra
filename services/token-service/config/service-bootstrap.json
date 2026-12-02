@@ -4,7 +4,6 @@
     { "owner": "token-service", "token": "dev-bt-token-service" },
     { "owner": "notification-service", "token": "dev-bt-notification-service" },
     { "owner": "audit-service", "token": "dev-bt-audit-service" },
-    { "owner": "prue_backend", "token": "dev-bt-prue-backend" },
     { "owner": "api-gateway", "token": "dev-bt-api-gateway" },
     { "owner": "file-service", "token": "dev-bt-file-service" }
   ]

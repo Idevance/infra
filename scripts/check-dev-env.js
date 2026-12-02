@@ -8,7 +8,6 @@ const services = [
   { name: 'Token Service', url: 'http://localhost:3000/.well-known/jwks.json', type: 'http' },
   { name: 'IAM Service', url: 'http://localhost:3000/v1/iam/health', type: 'http' },
   { name: 'Notification Service', url: 'http://localhost:3000/v1/notification/health', type: 'http' },
-  { name: 'Prue Backend', url: 'http://localhost:3000/v1/pure/health', type: 'http' },
   { name: 'Consul', url: 'http://localhost:8500/v1/health/node/consul', type: 'http' },
 ];
 
@@ -19,7 +18,6 @@ const dockerServices = [
   { name: 'token-service', expectedStatus: 'healthy' },
   { name: 'iam-service', expectedStatus: 'running' },
   { name: 'notification-service', expectedStatus: 'running' },
-  { name: 'prue_backend', expectedStatus: 'running' },
   { name: 'api-gateway', expectedStatus: 'running' },
 ];
 
