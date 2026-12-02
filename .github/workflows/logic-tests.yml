@@ -43,4 +43,14 @@ jobs:
           echo "no infra env present"
 
       - name: Run logic tests
+        env:
+          TEST_LOGIC_TIMINGS_FILE: test-logic-timings.json
         run: node scripts/test-logic.js
+
+      - name: Upload timing report
+        if: always() && hashFiles('test-logic-timings.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logic-timings
+          path: test-logic-timings.json
+          if-no-files-found: ignore
