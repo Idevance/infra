@@ -18,8 +18,8 @@ base64 = "0.22"
 
 [dependencies]
 digua_common_consul = { path = "../../libs/common-consul" }
-digua_common = { path = "../../libs/common" }
-digua_common_event = { path = "../../libs/common-event" }
+digua_common = { path = "../../libs/common", default-features = false, features = ["mysql"] }
+digua_common_event = { path = "../../libs/common-event", default-features = false, features = ["mysql"] }
 digua_common_http = { path = "../../libs/common-http" }
 uuid = { workspace = true }
 futures.workspace = true
