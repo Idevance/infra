@@ -4,7 +4,7 @@ info:
   description: Token issuance and OAuth client admin
   license:
     name: ''
-  version: 1.8.6
+  version: 1.9.0
 paths:
   /admin/bootstrap-tokens:
     get:

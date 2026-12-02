@@ -1,0 +1,64 @@
+# Changelog
+
+本文件记录面向下游消费者（ai-pm / smark-sem / smark-artifact-service 及部署方）的显著变更。
+格式参考 Keep a Changelog；版本号遵循 SemVer。
+
+## [1.9.0] — 2026-12-03
+
+自 1.8.6 以来：一轮独立安全审计的全量修复、prue_backend 退役、方案 A 业务权限解耦，
+以及统一多方言镜像后的首次正式发版。
+
+### Security（WP-IAM-SECURITY-01，独立审计驱动，PR #59–#64）
+
+- **FIX-A（IAM-P0）**：iam-service 强制 RBAC、`platform_admin` 边界与租户隔离；
+  越权读写面全部收紧（#59/#60）。
+- **FIX-B**：会话与缓存安全加固（session 绑定、缓存容量与失效口径；#61，
+  遗留的缓存容量后续项见 docs/audit）。
+- **FIX-C（token-service + api-gateway）**：token 类型隔离（user-jwt / service-jwt /
+  resource-token 互不通用）、refresh 原子重放防护、吊销即时生效（P0-5/P0-8；#62）。
+- **FIX-D（iam-service）**：V013 迁移幂等播种契约权限码并绑定 platform_admin /
+  tenant_admin；登录 / refresh / claims 全链过滤禁用与软删的 role、permission、user
+  （#63）。
+- **FIX-E**：service-jwt audience 授权隔离、token 管理面管理员清单
+  （`TOKEN_SERVICE_*_ADMINS`，空 = fail-closed）、JWKS 刷新加固、IAM 凭据轮换与
+  check-spec 门禁（P1-1..4；#64）。
+- **WP-RELEASE-FIX-2/3/4（#65–#67）**：多租户隔离与 RBAC 缺口收口（audit/prue/
+  notification/iam）；6 个 Rust SDK 的 DTO、端点、token cache 与错误分类全量对齐；
+  公网 Docker 发布解堵、路由/env 对齐、pg-sql 语料补齐。
+
+### Removed
+
+- **prue_backend 服务整体退役**（d1a8f285）：无真实消费方；gateway 路由 /
+  egress_map / 可观测面同步清理。
+- **方案 A 业务权限解耦（PR #70，breaking）**：移除全部 13 个 `PM_*` 业务权限码
+  （契约 70 → 57 码）。LMMS 只承载平台自身权限码
+  （`IAM_*`/`TOKEN_*`/`FILE_*`/`AUD_*`/`NTF_*`/`CFG_*`/`SYS_*`）；AI-PM 等业务方
+  仅从 LMMS JWT 读取可信 `(tid, sub)`，业务权限一律由业务方自身数据库管治。
+  下游不得再依赖 JWT `permissions` 中的任何 `PM_*` 码。
+
+### Changed
+
+- **服务身份 seed 统一走 `SERVICE_BOOTSTRAP_FILE`**（JSON 文件，token-service 只读
+  挂载并按 owner 幂等播种）；旧 CSV env `SERVICE_BOOTSTRAP_TOKENS` /
+  `SERVICE_BOOTSTRAP_OWNERS` 已下线——再设置会被 token-service 拒绝启动。
+  消费方（含 ai-pm `pm-api`）按 owner 从同一份文件取自己的 bootstrap token。
+- **统一多方言镜像**（1.8.6 起）：6 个服务镜像同时内置 MySQL 与 PostgreSQL 驱动，
+  运行时按 DB 配置切换；镜像 tag 不再有 `-pg` 后缀。
+- `digua_file_sdk`：`FileInfo.tenant_id` 由 `String` 改为 `i64`（对齐
+  file-service 权威模型）；新增 `delete_file`；下载/上传错误体保留原始诊断。
+- 首管理员 Bootstrap：`LMMS_INIT_PASSWORD` 未配置时 bootstrap 端点 404（fail-closed）；
+  Bootstrap 完成后必须清空该值。
+
+### 发布产物
+
+- 6 个统一镜像：`zhcoder-docker-registry.com:8000/micro-server/{api-gateway,
+  token-service,iam-service,notification-service,file-service,audit-service}:1.9.0`
+- Rust crates（Kellnr）：`digua_common_jwt` / `digua_common_consul` / `digua_file_sdk` /
+  `digua_token_sdk` / `digua_iam_sdk` / `digua_audit_sdk` / `digua_notification_sdk` @ 1.9.0
+- npm 包（Verdaccio）：`@digua/contracts` / `@digua/http` 与 4 个 `*-services` SDK @ 1.9.0
+
+## [1.8.6] — 2026-12-01
+
+安全审计基线版本（本版本发布后发现的问题在 1.9.0 修复，见上）。
+要点：统一多方言镜像、`SERVICE_BOOTSTRAP_FILE` 契约、JWT keystore 持久化、
+token purpose claim（v1.7.0 起）、audit V002 迁移。
