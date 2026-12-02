@@ -82,14 +82,13 @@ load_env "$IMAGE_ENV"
 # 镜像变量来自 .image.env（发布即固化）；其余来自 .env（环境配置）。
 for v in DATABASE_URL RABBITMQ_DEFAULT_PASS \
          IAM_DEV_BT TOKEN_DEV_BT NOTIFICATION_DEV_BT AUDIT_DEV_BT \
-         PRUE_DEV_BT GATEWAY_DEV_BT FILE_DEV_BT; do
+         GATEWAY_DEV_BT FILE_DEV_BT; do
   [[ -z "${!v:-}" ]] && die "env var $v empty (set in .env)"
   [[ "${!v}" == "__SET_BY_OPS__" ]] && die "env var $v still __SET_BY_OPS__ placeholder"
 done
 
 for v in IMAGE_API_GATEWAY IMAGE_TOKEN_SERVICE IMAGE_IAM_SERVICE \
-         IMAGE_NOTIFICATION_SERVICE IMAGE_FILE_SERVICE IMAGE_AUDIT_SERVICE \
-         IMAGE_PRUE_BACKEND; do
+         IMAGE_NOTIFICATION_SERVICE IMAGE_FILE_SERVICE IMAGE_AUDIT_SERVICE; do
   [[ -z "${!v:-}" ]] && die "env var $v empty (set in .image.env)"
 done
 

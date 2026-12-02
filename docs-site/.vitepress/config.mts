@@ -148,8 +148,7 @@ export default defineConfig({
             { text: 'notification-service 环境变量', link: '/guides/notification-service-env' },
             { text: 'audit-service 环境变量', link: '/guides/audit-service-env' },
             { text: 'config-service 环境变量', link: '/guides/config-service-env' },
-            { text: 'file-service 环境变量', link: '/guides/file-service-env' },
-            { text: 'prue_backend 环境变量', link: '/guides/prue-backend-env' }
+            { text: 'file-service 环境变量', link: '/guides/file-service-env' }
           ]
         }
       ],

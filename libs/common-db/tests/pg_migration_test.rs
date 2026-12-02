@@ -115,65 +115,6 @@ async fn file_service_postgres_migrations_apply() {
 }
 
 #[tokio::test]
-async fn prue_backend_postgres_migration_applies() {
-    let Some(url) = test_pg_url() else { return };
-    let pool = PgPool::connect(&url).await.expect("connect pg");
-
-    let executed = apply_migrations(
-        &pool,
-        "verify_prue",
-        &[include_str!(
-            "../../../services/prue_backend/migrations/postgres/V001__init.sql"
-        )],
-    )
-    .await;
-    assert!(executed > 3, "应执行了多条语句，实际 {executed}");
-
-    // updated_at 不得残留 ON UPDATE 语义（PG 无此子句）——只校验列是 TIMESTAMPTZ
-    let cols: Vec<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT column_name::text, data_type::text, column_default::text \
-         FROM information_schema.columns \
-         WHERE table_schema = 'verify_prue' AND table_name = 'prue_menu_configs' \
-           AND column_name IN ('created_at','updated_at','published_at','deleted_at')",
-    )
-    .fetch_all(&pool)
-    .await
-    .expect("describe timestamp columns");
-    assert_eq!(cols.len(), 4, "四个时间列都必须存在");
-    for (col, ty, _) in &cols {
-        assert_eq!(
-            ty, "timestamp with time zone",
-            "prue 列 {col} 必须是 TIMESTAMPTZ，实际 {ty}"
-        );
-    }
-
-    // routes_json 必须是 json（§3 #5：PG 原生 json，不必 JSONB）
-    let json_ty: Vec<(String,)> = sqlx::query_as(
-        "SELECT data_type::text FROM information_schema.columns \
-         WHERE table_schema = 'verify_prue' AND table_name = 'prue_menu_configs' \
-           AND column_name = 'routes_json'",
-    )
-    .fetch_all(&pool)
-    .await
-    .expect("describe routes_json");
-    assert_eq!(json_ty[0].0, "json");
-
-    // version 唯一索引存在（PG 的 upsert/幂等依赖它）
-    let idx: Vec<(String,)> = sqlx::query_as(
-        "SELECT indexname::text FROM pg_indexes \
-         WHERE schemaname = 'verify_prue' AND tablename = 'prue_menu_configs'",
-    )
-    .fetch_all(&pool)
-    .await
-    .expect("list indexes");
-    let names: Vec<&str> = idx.iter().map(|i| i.0.as_str()).collect();
-    assert!(
-        names.contains(&"uk_prue_menu_configs_version"),
-        "version 唯一索引必须存在，实际: {names:?}"
-    );
-}
-
-#[tokio::test]
 async fn audit_service_postgres_migration_applies() {
     let Some(url) = test_pg_url() else { return };
     let pool = PgPool::connect(&url).await.expect("connect pg");
@@ -268,7 +209,6 @@ fn postgres_migrations_forbid_dollar_blocks() {
         include_str!(
             "../../../services/file-service/migrations/postgres/V002__file_tenant_reconcile.sql"
         ),
-        include_str!("../../../services/prue_backend/migrations/postgres/V001__init.sql"),
         include_str!("../../../services/audit-service/migrations/postgres/V001__init.sql"),
     ];
     // 只检查**可执行 SQL**：注释里解释 MySQL 原语法（如 `DATETIME -> TIMESTAMPTZ`）不算残留。

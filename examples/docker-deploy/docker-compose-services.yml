@@ -193,27 +193,6 @@ services:
     networks:
       - superpowers
 
-  prue_backend:
-    image: "${IMAGE_PRUE_BACKEND:?IMAGE_PRUE_BACKEND 未定义——请加载 .image.env（node scripts/update-image-env.js -v <ver>）}"
-    build:
-      context: ../..
-      dockerfile: services/prue_backend/Dockerfile
-    ports:
-      - "8087:8087"
-    labels:
-      <<: *loki-labels
-      service: prue_backend
-    environment:
-      <<: *consul-env
-      SERVICE_PORT: "8087"
-      JWKS_URL: "${JWKS_URL}"
-      DATABASE_URL: "${DATABASE_URL}"
-      RUST_LOG: "info"
-      SERVICE_NAME: "prue_backend"
-      SERVER_PORT: "8087"
-    networks:
-      - superpowers
-
   notification-service:
     image: "${IMAGE_NOTIFICATION_SERVICE:?IMAGE_NOTIFICATION_SERVICE 未定义——请加载 .image.env（node scripts/update-image-env.js -v <ver>）}"
     build:

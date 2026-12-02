@@ -176,27 +176,6 @@ services:
     networks:
       - superpowers
 
-  # ─────────── prue_backend ───────────
-  prue_backend:
-    build:
-      context: ../..
-      dockerfile: services/prue_backend/Dockerfile
-    ports:
-      - "8087:8087"
-    labels:
-      <<: *loki-labels
-      service: prue_backend
-    environment:
-      <<: *consul-env
-      SERVICE_PORT: "8087"
-      JWKS_URL: "${JWKS_URL}"
-      DATABASE_URL: "${DATABASE_URL}"
-      RUST_LOG: "info"
-      SERVICE_NAME: "prue_backend"
-      SERVER_PORT: "8087"
-    networks:
-      - superpowers
-
   # ─────────── notification-service ───────────
   notification-service:
     build:

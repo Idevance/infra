@@ -4,7 +4,7 @@
 //
 // 守三件事：
 //   1. 版本真相源唯一：services/*/Cargo.toml 继承 [workspace.package].version，
-//      解析后 8 个服务一致（分裂 → VERSION_SPLIT 拒绝发布）
+//      解析后 7 个服务一致（分裂 → VERSION_SPLIT 拒绝发布）
 //   2. .image.env 的钉版 = 服务版本 + 方言后缀（部署单元不会拉到别的版本）
 //   3. Rust 发布序尊重依赖方向，path 依赖改写/复原无残留
 
@@ -60,7 +60,7 @@ test('工作区声明了 [workspace.package].version', () => {
   assert.match(v, /^\d+\.\d+\.\d+/);
 });
 
-test('8 个发布服务版本一致，且都继承 workspace（没有写死版本）', () => {
+test('7 个发布服务版本一致，且都继承 workspace（没有写死版本）', () => {
   const r = readServiceVersions(REPO_ROOT);
   assert.deepEqual(r.missing, [], '所有服务的 Cargo.toml 都应存在');
   assert.deepEqual(r.splits, [], '服务版本不应分裂');

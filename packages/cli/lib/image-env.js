@@ -28,7 +28,6 @@ const SERVICES = [
   { env: 'IMAGE_NOTIFICATION_SERVICE', image: 'notification-service', dir: 'notification-service', db: true },
   { env: 'IMAGE_FILE_SERVICE', image: 'file-service', dir: 'file-service', db: true },
   { env: 'IMAGE_AUDIT_SERVICE', image: 'audit-service', dir: 'audit-service', db: true },
-  { env: 'IMAGE_PRUE_BACKEND', image: 'prue-admin-backend', dir: 'prue_backend', db: true },
 ];
 
 // 无独立镜像、但与主服务同版本发布的服务目录（参与版本一致性校验）。
@@ -103,7 +102,7 @@ function buildImageEnv({
   lines.push('#');
   lines.push('# 平台镜像段 —— 机器生成：由 `node scripts/update-image-env.js` 或');
   lines.push('# `coder release images` 重写；版本号来自根 Cargo.toml 的');
-  lines.push('# [workspace.package].version（8 个 services/* 继承）。');
+  lines.push('# [workspace.package].version（7 个 services/* 继承）。');
   if (includeBase) {
     lines.push('# 基础镜像段 —— 版本独立（不跟平台版本走）：首次写入默认值，之后手工');
     lines.push('# 升级某一行会被原样保留（换源 / 升 postgres 主版本都改这里）。');
@@ -113,7 +112,6 @@ function buildImageEnv({
   lines.push('# 缺任何一条变量，compose 会在启动前直接报错，不会静默拉错镜像。');
   lines.push('#');
   lines.push('# 变量名 = IMAGE_ + 大写服务名；取值 = <registry>/<repo>/<image-name>:<tag>');
-  lines.push('#   - image-name 与 compose service 名不一定同名：prue_backend → prue-admin-backend');
   lines.push('#   - 业务服务镜像默认同时内置 MySQL + PostgreSQL 驱动，运行时通过 DB 配置切换，tag 统一无方言后缀');
   lines.push('# ─────────────────────────────────────────────────────────────────────────────');
   lines.push('');

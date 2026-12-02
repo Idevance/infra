@@ -14,9 +14,7 @@ Scaffold a new route in an existing Rust microservice.
 
 Only these services are supported — ask the user to pick one if they don't specify:
 - `audit-service`
-- `config-service`
 - `file-service`
-- `prue_backend`
 - `iam-service`
 - `notification-service`
 - `token-service`

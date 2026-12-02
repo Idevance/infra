@@ -7,7 +7,6 @@ packages:
   - "sdk/audit-services"
   - "sdk/file-services"
   - "sdk/notification-services"
-  - "sdk/prue-services"
 allowBuilds:
   '@parcel/watcher': true
   argon2: true

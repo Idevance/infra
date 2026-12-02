@@ -103,13 +103,13 @@ test('buildImages collects failures without stopping the rest', () => {
   const calls = [];
   const exec = (file, args) => {
     calls.push([file, ...args]);
-    const isPrue = args.includes('services/prue_backend/Dockerfile');
-    return { status: isPrue ? 3 : 0 };
+    const isAudit = args.includes('services/audit-service/Dockerfile');
+    return { status: isAudit ? 3 : 0 };
   };
-  const plan = resolvePlan({ args: parseBuildArgs(['api-gateway', 'prue-admin-backend', '-v', '1.6.0']), isTTY: false });
+  const plan = resolvePlan({ args: parseBuildArgs(['api-gateway', 'audit-service', '-v', '1.6.0']), isTTY: false });
   const res = buildImages({ root: dir, plan, exec, out: quietOut });
   assert.deepEqual(res.built.map((b) => b.service), ['api-gateway']);
-  assert.deepEqual(res.failed.map((f) => f.service), ['prue-admin-backend']);
+  assert.deepEqual(res.failed.map((f) => f.service), ['audit-service']);
 });
 
 test('pruneBuildCache targets cargo cache filters only', () => {

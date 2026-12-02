@@ -36,7 +36,7 @@ fn rule_for_falls_back_to_defaults() {
 fn rule_for_supports_wildcard_suffix() {
     let mut routes = HashMap::new();
     routes.insert(
-        "/v1/pure/*".to_string(),
+        "/v1/file/*".to_string(),
         RateLimitRule {
             requests_per_second: 20,
             burst: 40,
@@ -49,12 +49,9 @@ fn rule_for_supports_wildcard_suffix() {
         },
         routes,
     };
+    assert_eq!(cfg.rule_for("/v1/file/objects").requests_per_second, 20);
     assert_eq!(
-        cfg.rule_for("/v1/pure/menu-configs").requests_per_second,
-        20
-    );
-    assert_eq!(
-        cfg.rule_for("/v1/pure/anything/deep").requests_per_second,
+        cfg.rule_for("/v1/file/anything/deep").requests_per_second,
         20
     );
     // Non-matching path falls back

@@ -15,7 +15,6 @@ const SERVICE_DIRS = {
   'notification-service': 'services/notification-service',
   'audit-service': 'services/audit-service',
   'file-service': 'services/file-service',
-  'prue_backend': 'services/prue_backend',
 };
 
 const SERVICES = Object.keys(SERVICE_DIRS);

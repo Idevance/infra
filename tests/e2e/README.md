@@ -42,7 +42,6 @@ cp .env.example .env        # 首次
 | notification-service | 8083 | |
 | audit-service | 8084 | |
 | iam-service | 9081 | |
-| prue_backend | 8087 | |
 | file-service | 8086 | |
 | consul | 8500 | |
 | redis | 6379 | |

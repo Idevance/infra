@@ -17,7 +17,6 @@ const services = [
   { dir: 'notification-service', package: 'notification_service', bin: 'dump_openapi_notification_service', title: 'Notification Service' },
   { dir: 'audit-service', package: 'audit_service', bin: 'dump_openapi_audit_service', title: 'audit-service' },
   { dir: 'file-service', package: 'file_service', bin: 'dump_openapi_file_service', title: 'file-service' },
-  { dir: 'prue_backend', package: 'prue_backend', bin: 'dump_openapi_prue_backend', title: 'prue_backend' },
 ];
 
 function runCargo(args, options = {}) {

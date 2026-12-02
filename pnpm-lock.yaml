@@ -29,7 +29,7 @@ importers:
         version: 2.4.2
       vitepress:
         specifier: ^1.6.0
-        version: 1.6.0(@algolia/client-search@5.55.2)(@types/node@24.19.2)(async-validator@4.2.5)(axios@1.14.0)(lightningcss@1.32.0)(nprogress@0.2.0)(postcss@8.5.15)(qrcode@1.5.4)(sass@1.101.0)(search-insights@2.17.3)(sortablejs@1.15.7)(typescript@6.0.3)
+        version: 1.6.0(@algolia/client-search@5.55.2)(@types/node@24.19.2)(async-validator@4.2.5)(axios@1.14.0(debug@4.4.3(supports-color@7.2.0)))(lightningcss@1.32.0)(nprogress@0.2.0)(postcss@8.5.15)(qrcode@1.5.4)(sass@1.101.0)(search-insights@2.17.3)(sortablejs@1.15.7)(typescript@6.0.3)
       vue:
         specifier: 3.5.35
         version: 3.5.35(typescript@6.0.3)
@@ -46,7 +46,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.14.0
-        version: 1.14.0
+        version: 1.14.0(debug@4.4.3(supports-color@7.2.0))
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -56,7 +56,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0)(lightningcss@1.32.0)(sass@1.101.0)
+        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0(supports-color@7.2.0))(lightningcss@1.32.0)(sass@1.101.0)(supports-color@7.2.0)
 
   sdk/audit-services:
     devDependencies:
@@ -68,7 +68,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0)(lightningcss@1.32.0)(sass@1.101.0)
+        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0(supports-color@7.2.0))(lightningcss@1.32.0)(sass@1.101.0)(supports-color@7.2.0)
 
   sdk/file-services:
     devDependencies:
@@ -80,7 +80,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0)(lightningcss@1.32.0)(sass@1.101.0)
+        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0(supports-color@7.2.0))(lightningcss@1.32.0)(sass@1.101.0)(supports-color@7.2.0)
 
   sdk/iam-services:
     devDependencies:
@@ -92,7 +92,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0)(lightningcss@1.32.0)(sass@1.101.0)
+        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0(supports-color@7.2.0))(lightningcss@1.32.0)(sass@1.101.0)(supports-color@7.2.0)
 
   sdk/notification-services:
     devDependencies:
@@ -104,19 +104,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0)(lightningcss@1.32.0)(sass@1.101.0)
-
-  sdk/prue-services:
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.2
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-      vitest:
-        specifier: ^2.1.9
-        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0)(lightningcss@1.32.0)(sass@1.101.0)
+        version: 2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0(supports-color@7.2.0))(lightningcss@1.32.0)(sass@1.101.0)(supports-color@7.2.0)
 
   services/token-service: {}
 
@@ -2570,14 +2558,14 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@vueuse/integrations@12.4.0(async-validator@4.2.5)(axios@1.14.0)(focus-trap@7.8.0)(nprogress@0.2.0)(qrcode@1.5.4)(sortablejs@1.15.7)(typescript@6.0.3)':
+  '@vueuse/integrations@12.4.0(async-validator@4.2.5)(axios@1.14.0(debug@4.4.3(supports-color@7.2.0)))(focus-trap@7.8.0)(nprogress@0.2.0)(qrcode@1.5.4)(sortablejs@1.15.7)(typescript@6.0.3)':
     dependencies:
       '@vueuse/core': 12.4.0(typescript@6.0.3)
       '@vueuse/shared': 12.4.0(typescript@6.0.3)
       vue: 3.5.38(typescript@6.0.3)
     optionalDependencies:
       async-validator: 4.2.5
-      axios: 1.14.0
+      axios: 1.14.0(debug@4.4.3(supports-color@7.2.0))
       focus-trap: 7.8.0
       nprogress: 0.2.0
       qrcode: 1.5.4
@@ -2611,9 +2599,9 @@ snapshots:
   acorn@8.17.0:
     optional: true
 
-  agent-base@6.0.0:
+  agent-base@6.0.0(supports-color@7.2.0):
     dependencies:
-      debug: 4.4.3
+      debug: 4.4.3(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
     optional: true
@@ -2659,9 +2647,9 @@ snapshots:
 
   aws-ssl-profiles@1.1.2: {}
 
-  axios@1.14.0:
+  axios@1.14.0(debug@4.4.3(supports-color@7.2.0)):
     dependencies:
-      follow-redirects: 1.16.0
+      follow-redirects: 1.16.0(debug@4.4.3(supports-color@7.2.0))
       form-data: 4.0.6
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
@@ -2788,9 +2776,11 @@ snapshots:
       whatwg-url: 8.5.0
     optional: true
 
-  debug@4.4.3:
+  debug@4.4.3(supports-color@7.2.0):
     dependencies:
       ms: 2.1.3
+    optionalDependencies:
+      supports-color: 7.2.0
 
   decamelize@1.2.0:
     optional: true
@@ -2917,7 +2907,9 @@ snapshots:
     dependencies:
       tabbable: 6.5.0
 
-  follow-redirects@1.16.0: {}
+  follow-redirects@1.16.0(debug@4.4.3(supports-color@7.2.0)):
+    optionalDependencies:
+      debug: 4.4.3(supports-color@7.2.0)
 
   form-data@3.0.5:
     dependencies:
@@ -3021,19 +3013,19 @@ snapshots:
 
   html-void-elements@3.0.0: {}
 
-  http-proxy-agent@4.0.1:
+  http-proxy-agent@4.0.1(supports-color@7.2.0):
     dependencies:
       '@tootallnate/once': 1.0.0
-      agent-base: 6.0.0
-      debug: 4.4.3
+      agent-base: 6.0.0(supports-color@7.2.0)
+      debug: 4.4.3(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
     optional: true
 
-  https-proxy-agent@5.0.0:
+  https-proxy-agent@5.0.0(supports-color@7.2.0):
     dependencies:
-      agent-base: 6.0.0
-      debug: 4.4.3
+      agent-base: 6.0.0(supports-color@7.2.0)
+      debug: 4.4.3(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
     optional: true
@@ -3082,7 +3074,7 @@ snapshots:
     dependencies:
       argparse: 2.0.1
 
-  jsdom@16.6.0:
+  jsdom@16.6.0(supports-color@7.2.0):
     dependencies:
       abab: 2.0.6
       acorn: 8.17.0
@@ -3095,8 +3087,8 @@ snapshots:
       escodegen: 2.1.0
       form-data: 3.0.5
       html-encoding-sniffer: 2.0.1
-      http-proxy-agent: 4.0.1
-      https-proxy-agent: 5.0.0
+      http-proxy-agent: 4.0.1(supports-color@7.2.0)
+      https-proxy-agent: 5.0.0(supports-color@7.2.0)
       is-potential-custom-element-name: 1.0.1
       nwsapi: 2.2.24
       parse5: 6.0.1
@@ -3591,10 +3583,10 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite-node@2.1.9(@types/node@24.19.2)(lightningcss@1.32.0)(sass@1.101.0):
+  vite-node@2.1.9(@types/node@24.19.2)(lightningcss@1.32.0)(sass@1.101.0)(supports-color@7.2.0):
     dependencies:
       cac: 6.7.14
-      debug: 4.4.3
+      debug: 4.4.3(supports-color@7.2.0)
       es-module-lexer: 1.7.0
       pathe: 1.1.2
       vite: 5.4.21(@types/node@24.19.2)(lightningcss@1.32.0)(sass@1.101.0)
@@ -3620,7 +3612,7 @@ snapshots:
       lightningcss: 1.32.0
       sass: 1.101.0
 
-  vitepress@1.6.0(@algolia/client-search@5.55.2)(@types/node@24.19.2)(async-validator@4.2.5)(axios@1.14.0)(lightningcss@1.32.0)(nprogress@0.2.0)(postcss@8.5.15)(qrcode@1.5.4)(sass@1.101.0)(search-insights@2.17.3)(sortablejs@1.15.7)(typescript@6.0.3):
+  vitepress@1.6.0(@algolia/client-search@5.55.2)(@types/node@24.19.2)(async-validator@4.2.5)(axios@1.14.0(debug@4.4.3(supports-color@7.2.0)))(lightningcss@1.32.0)(nprogress@0.2.0)(postcss@8.5.15)(qrcode@1.5.4)(sass@1.101.0)(search-insights@2.17.3)(sortablejs@1.15.7)(typescript@6.0.3):
     dependencies:
       '@docsearch/css': 3.8.2
       '@docsearch/js': 3.8.2(@algolia/client-search@5.55.2)(search-insights@2.17.3)
@@ -3633,7 +3625,7 @@ snapshots:
       '@vue/devtools-api': 7.7.10
       '@vue/shared': 3.5.38
       '@vueuse/core': 12.4.0(typescript@6.0.3)
-      '@vueuse/integrations': 12.4.0(async-validator@4.2.5)(axios@1.14.0)(focus-trap@7.8.0)(nprogress@0.2.0)(qrcode@1.5.4)(sortablejs@1.15.7)(typescript@6.0.3)
+      '@vueuse/integrations': 12.4.0(async-validator@4.2.5)(axios@1.14.0(debug@4.4.3(supports-color@7.2.0)))(focus-trap@7.8.0)(nprogress@0.2.0)(qrcode@1.5.4)(sortablejs@1.15.7)(typescript@6.0.3)
       focus-trap: 7.8.0
       mark.js: 8.11.1
       minisearch: 7.2.0
@@ -3670,7 +3662,7 @@ snapshots:
       - typescript
       - universal-cookie
 
-  vitest@2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0)(lightningcss@1.32.0)(sass@1.101.0):
+  vitest@2.1.9(@types/node@24.19.2)(happy-dom@20.10.6)(jsdom@16.6.0(supports-color@7.2.0))(lightningcss@1.32.0)(sass@1.101.0)(supports-color@7.2.0):
     dependencies:
       '@vitest/expect': 2.1.9
       '@vitest/mocker': 2.1.9(vite@5.4.21(@types/node@24.19.2)(lightningcss@1.32.0)(sass@1.101.0))
@@ -3680,7 +3672,7 @@ snapshots:
       '@vitest/spy': 2.1.9
       '@vitest/utils': 2.1.9
       chai: 5.3.3
-      debug: 4.4.3
+      debug: 4.4.3(supports-color@7.2.0)
       expect-type: 1.3.0
       magic-string: 0.30.21
       pathe: 1.1.2
@@ -3690,12 +3682,12 @@ snapshots:
       tinypool: 1.1.1
       tinyrainbow: 1.2.0
       vite: 5.4.21(@types/node@24.19.2)(lightningcss@1.32.0)(sass@1.101.0)
-      vite-node: 2.1.9(@types/node@24.19.2)(lightningcss@1.32.0)(sass@1.101.0)
+      vite-node: 2.1.9(@types/node@24.19.2)(lightningcss@1.32.0)(sass@1.101.0)(supports-color@7.2.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 24.19.2
       happy-dom: 20.10.6
-      jsdom: 16.6.0
+      jsdom: 16.6.0(supports-color@7.2.0)
     transitivePeerDependencies:
       - less
       - lightningcss

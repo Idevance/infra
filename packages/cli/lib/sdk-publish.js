@@ -300,7 +300,6 @@ const NPM_PACKAGES = [
   { dir: 'sdk/audit-services', name: '@digua/audit-services', needsBuild: true },
   { dir: 'sdk/file-services', name: '@digua/file-services', needsBuild: true },
   { dir: 'sdk/notification-services', name: '@digua/notification-services', needsBuild: true },
-  { dir: 'sdk/prue-services', name: '@digua/prue-services', needsBuild: true },
 ];
 
 // Windows 上 pnpm 是 .cmd shim，spawnSync 不带 shell 解析不到

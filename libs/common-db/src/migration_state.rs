@@ -42,7 +42,7 @@ pub trait MigrationState: Send + Sync {
     /// 服务名，例 `"iam-service"`。
     fn service_name(&self) -> &'static str;
 
-    /// dialect 字符串，例 `"mysql"` / `"sqlite"` / `"mysql+sqlite"`（用于双 dialect 服务如 prue_backend）。
+    /// dialect 字符串，例 `"mysql"` / `"postgres"` / `"sqlite"`。
     fn dialect(&self) -> &'static str;
 
     /// 该服务的迁移清单（按 version 升序）。

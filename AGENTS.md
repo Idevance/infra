@@ -69,13 +69,13 @@ GitLab CI `test` 阶段跑其中部分门禁（service-standard / spec / contrac
 `contracts/` 是前后端单一真相源：`error-codes.yaml` / `permissions.yaml` / `events.yaml` / `http-conventions.md` / `db-conventions.md`。
 
 - 改 YAML 后跑 `node scripts/contracts-gen.js` 重新生成 5 路产物：`libs/common-error/src/codes.rs`、`libs/authz/src/perms.rs`、`libs/common-event/src/{routing_keys,events}.rs`、`packages/contracts/src/{error-codes,permissions}.ts`、`packages/cli/lib/tool-codes.js`。**禁止手改这些生成文件**。
-- **表名必须带服务前缀**（共享库 + tenant_id 隔离，PG/MySQL 双方言）：`iam_` / `audit_` / `token_` / `ntf_` / `file_` / `prue_`。规则见 `contracts/db-conventions.md`，违例由 `check-db-naming.js` 拦截。
+- **表名必须带服务前缀**（共享库 + tenant_id 隔离，PG/MySQL 双方言）：`iam_` / `audit_` / `token_` / `ntf_` / `file_`。规则见 `contracts/db-conventions.md`，违例由 `check-db-naming.js` 拦截。
 
 ## 前端集成
 
 **框架不随附前端控制台**（PRISM console 已于 2026-10 从本仓库移除）。前端项目位于各自业务仓，通过以下方式接入 api-gateway（唯一公共入口，host port 3000）：
 
-- **TypeScript / 浏览器**：仓库顶层 `packages/@digua/contracts`（错误码 / 权限码 / OpenAPI 客户端 TS 产物）、`packages/@digua/http`（框架无关 HTTP 客户端，token 注入 / 单飞刷新 / 错误码转文案），以及 `sdk/<svc>-services` 五个微服务 SDK（`config-services` 已随 config-service 服务移除，2026-11-06）：`iam-services`（登录/用户管理/token 管理）、`audit-services`（日志/合规导出/保留策略）、`file-services`（multipart 上传/下载/预签名）、`notification-services`（公告/未读数，不含 WS）、`prue-services`（动态路由/菜单配置）——npm TS 包放 `sdk/` 系**位置例外**（用户裁决 2026-10-31）。CI `packages_test` job 守门。
+- **TypeScript / 浏览器**：仓库顶层 `packages/@digua/contracts`（错误码 / 权限码 / OpenAPI 客户端 TS 产物）、`packages/@digua/http`（框架无关 HTTP 客户端，token 注入 / 单飞刷新 / 错误码转文案），以及 `sdk/<svc>-services` 四个微服务 SDK（`config-services` 于 2026-11-06、`prue-services` 于 2026-12-02 随对应服务移除）：`iam-services`（登录/用户管理/token 管理）、`audit-services`（日志/合规导出/保留策略）、`file-services`（multipart 上传/下载/预签名）、`notification-services`（公告/未读数，不含 WS）——npm TS 包放 `sdk/` 系**位置例外**（用户裁决 2026-10-31）。CI `packages_test` job 守门。
 - **服务端 SDK**：`sdk/java`（Maven）、`sdk/rust`（kellnr）；C# SDK（`sdk/dotnet`）规划中，尚未创建。
 
 ## OpenAPI（auto-generated）
@@ -87,7 +87,7 @@ GitLab CI `test` 阶段跑其中部分门禁（service-standard / spec / contrac
 ## 数据库迁移
 
 - **默认 forward-only**：不编辑已发布迁移，新增 `V{N+1}__*.sql`；门禁 `pnpm run check:gates`（check-db-naming + check-pg-migrations）。
-- 每个有 DB 的服务同时维护 `migrations/mysql/` 与 `migrations/postgres/` 两套；`prue_backend` 另有 `migrations/sqlite/`（三方言）。
+- 每个有 DB 的服务同时维护 `migrations/mysql/` 与 `migrations/postgres/` 两套。
 - 项目处于开发阶段、**无生产数据**：可大胆重构、删废弃代码，无需向后兼容；大规模重构时可整体重建迁移集（无数据需保留）。
 
 ## 工程原则：低并发优先、事务原子性与实现简单
@@ -138,7 +138,7 @@ Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类，全�
 | --- | --- | --- |
 | 新建 Rust 服务 | `coder-new-service` | 8-item 服务标准 |
 | 加路由 | `coder-add-route` | 改完跑 `node scripts/dump-openapi-specs.js` |
-| 加迁移 | `coder-migrate-db` | 多方言语义迁移（mysql + postgres；prue 另有 sqlite） |
+| 加迁移 | `coder-migrate-db` | 多方言语义迁移（mysql + postgres） |
 | 新建 Java 服务 | `coder-new-java-service` | Spring Boot 3 + JDK 21 |
 | 加路由 | `coder-add-java-route` | 加 Controller/DTO |
 | 加迁移 | `coder-migrate-java-db` | Java Flyway 迁移 |
@@ -180,7 +180,7 @@ Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类，全�
 - **npm TS**：发布到内部 npm Registry（`http://192.168.2.12:14873/`，`release.toml [sdk].npm_registry` 与各包 `publishConfig`）—— 在发布机执行 `pnpm run release:sdk:npm`（凭据 `~/.npmrc` 的 authToken）。公开发布（npmjs.org）不属于当前流程，仅在未来明确的公开 release 任务中另行配置。下游 `pnpm up @digua/contracts @digua/http` / `pnpm add <svc>-services`。
 
 - **git tag 带 `v`，发布镜像 tag 不带 v**：CI `build_images:tagged` 用 `${CI_COMMIT_TAG#v}` 剥 v 后推送，registry 里实际存在的是 `micro-server/<svc>:1.5.0`（**不是** `:v1.5.0`）。下游 `.env` 的 `IMAGE_TAG` 必须填 no-v 值。
-- **部署单元的镜像钉版在 `.image.env`**（2026-11-09）：两个示例单元（`examples/docker-deploy/` services-only、`examples/docker-deploy-full/` 全栈含 infra+observability）的 compose 都只写整名变量 `${IMAGE_*}`，值在各自 `.image.env`（入库，无凭据）。**版本号真相源是根 `Cargo.toml` 的 `[workspace.package].version`**（8 个 `services/*` 用 `version.workspace = true` 继承）；`release.toml` 只放方言/镜像源/SDK 目标。平台镜像段机器生成（两单元逐字一致），基础镜像段（full 独有）手工维护、重生成时保留。发布：`coder release images --push`（读服务版本 → 构建 → 成功后写两个单元的 `.image.env`）；体检：`coder release status`；SDK：`coder release sdk rust|npm|java|all`。详见 `docs/deploy-topologies.md`「镜像引用与版本钉版」。
+- **部署单元的镜像钉版在 `.image.env`**（2026-11-09）：两个示例单元（`examples/docker-deploy/` services-only、`examples/docker-deploy-full/` 全栈含 infra+observability）的 compose 都只写整名变量 `${IMAGE_*}`，值在各自 `.image.env`（入库，无凭据）。**版本号真相源是根 `Cargo.toml` 的 `[workspace.package].version`**（7 个 `services/*` 用 `version.workspace = true` 继承）；`release.toml` 只放方言/镜像源/SDK 目标。平台镜像段机器生成（两单元逐字一致），基础镜像段（full 独有）手工维护、重生成时保留。发布：`coder release images --push`（读服务版本 → 构建 → 成功后写两个单元的 `.image.env`）；体检：`coder release status`；SDK：`coder release sdk rust|npm|java|all`。详见 `docs/deploy-topologies.md`「镜像引用与版本钉版」。
 - `mysql-replica` 已于 2026-11-05 移除（生产数据拓扑归 DB 组，lmms 只带单节点开发/测试库）。
 
 ### Cargo `[[bin]] name` → 容器内二进制名的强制映射

@@ -1,6 +1,6 @@
 # release.toml —— 平台发布的**镜像参数**（版本号不在这里）
 # ─────────────────────────────────────────────────────────────────────────────
-# 【版本号在哪】根 Cargo.toml 的 [workspace.package].version —— 8 个 services/*
+# 【版本号在哪】根 Cargo.toml 的 [workspace.package].version —— 7 个 services/*
 # 用 `version.workspace = true` 继承它。改一处，全服务生效，镜像 tag 随之改变。
 # 本文件只放「与版本无关」的发布参数（镜像源 / SDK 目标），避免第二真相源。
 # 服务镜像默认同时内置 MySQL 与 PostgreSQL 驱动，运行时通过 DB 配置切换，不再拆分方言 tag。

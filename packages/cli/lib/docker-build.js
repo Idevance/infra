@@ -20,7 +20,6 @@ const SERVICES = [
   'notification-service',
   'file-service',
   'audit-service',
-  'prue-admin-backend',
   'docs-site',
 ];
 
@@ -129,10 +128,6 @@ function dockerfileFor(root, name) {
   if (name === 'docs-site') {
     // vitepress deps live in the root package.json; context must be the root
     return { file: 'docs-site/Dockerfile', cwd: root };
-  }
-  if (name === 'prue-admin-backend') {
-    // image name prue-admin-backend, source dir prue_backend
-    return { file: 'services/prue_backend/Dockerfile', cwd: root };
   }
   return { file: `services/${name}/Dockerfile`, cwd: root };
 }

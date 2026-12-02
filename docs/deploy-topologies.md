@@ -76,7 +76,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://<obs-ip>:4317             # obs 缺席时留�
 
 - **日志**：promtail 只发现**本机** docker 容器。obs 机上的 Loki 收不到 services 机的容器日志。跨主机要聚合日志时，在 services 机临时跑一个 promtail sidecar（`LOKI_URL=http://<obs-ip>:3100`，docker socket 只读挂载）。trace（Jaeger）与 metrics（consul SD）不受影响。
 - **obs 缺席**：不部署 observability 单元时 services 照常运行——OTLP 导出失败静默重试不阻塞业务。
-- **OTel 覆盖缺口**：当前 compose 只给 gateway / token / iam / notification / file 五个服务配了 OTLP endpoint；audit、prue_backend 与 outbox publisher 仅有本地 JSON 日志（详见 `docs-site/guides/observability.md`）。
+- **OTel 覆盖缺口**：当前 compose 只给 gateway / token / iam / notification / file 五个服务配了 OTLP endpoint；audit 与 outbox publisher 仅有本地 JSON 日志（详见 `docs-site/guides/observability.md`）。
 
 ## 场景：先在测试服务器部署 infra(+obs)，本地开发服务
 
@@ -124,7 +124,7 @@ cd services/iam-service && cargo run
 
 | 目录 | 组成 | project 名 | 用途 |
 | --- | --- | --- | --- |
-| `examples/docker-deploy/` | services（7 服务 + 2 outbox publisher） | `superpowers-svc` | 中间件已由他机/他组提供时，只跑业务 |
+| `examples/docker-deploy/` | services（6 服务 + 2 outbox publisher） | `superpowers-svc` | 中间件已由他机/他组提供时，只跑业务 |
 | `examples/docker-deploy-full/` | **infra（4）+ observability（6，`--logs` 再 +2）+ services + nginx** | `superpowers-full` | 单机全栈，整目录 copy 即部署 |
 
 两者**同一套**机制：compose 的 `image:` 只写整名变量，值在各自的 `.image.env`；`start.sh` 加载 `.env` → `.env.prod` → `.image.env`（最后，权威），并把三者以 `--env-file` 透传。平台镜像段由发布命令统一写入，**两个单元逐字一致**。
@@ -133,11 +133,11 @@ cd services/iam-service && cargo run
 
 | 段 | 内容 | 维护方式 |
 | --- | --- | --- |
-| 平台镜像 | `IMAGE_API_GATEWAY` / `IMAGE_TOKEN_SERVICE` …（7 个） | **机器生成**：`coder release images` / `scripts/update-image-env.js`，版本来自根 `Cargo.toml` |
+| 平台镜像 | `IMAGE_API_GATEWAY` / `IMAGE_TOKEN_SERVICE` …（6 个） | **机器生成**：`coder release images` / `scripts/update-image-env.js`，版本来自根 `Cargo.toml` |
 | 基础镜像 | `IMAGE_CONSUL` / `IMAGE_POSTGRES` / `IMAGE_PROMETHEUS` …（12 个，仅 full 单元） | **手工维护**：首次写默认值（内网 `official/` 源），之后改哪行保留哪行（升级 postgres 主版本、换源都改这里） |
 
 - compose 的 `image:` 一律写成 `${IMAGE_FILE_SERVICE:?…}` —— 只写变量名，`:?` 必填语法保证缺变量时 compose 直接报错，不会静默展开成非法镜像名。
-- **版本号来源**：根 `Cargo.toml` 的 `[workspace.package].version`（8 个 `services/*` 用 `version.workspace = true` 继承）。`release.toml` 只放方言 / 镜像源 / SDK 目标。注意 `prue_backend` 的镜像名是 `prue-admin-backend`。
+- **版本号来源**：根 `Cargo.toml` 的 `[workspace.package].version`（7 个 `services/*` 用 `version.workspace = true` 继承）。`release.toml` 只放方言 / 镜像源 / SDK 目标。
 - 发布新镜像后的固定动作：
 
   ```bash

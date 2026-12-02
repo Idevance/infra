@@ -13,9 +13,9 @@ Scaffold a new Rust microservice that satisfies the **8-item service standard ba
 
 ## Service Scope
 
-Any new Rust service goes here. Existing 8 services cover: api-gateway, token-service,
+Any new Rust service goes here. Existing 7 services cover: api-gateway, token-service,
 iam-service, notification-service, audit-service, file-service,
-prue_backend, iam-outbox-publisher.
+iam-outbox-publisher.
 
 ## Gathering Service Info
 

@@ -40,7 +40,7 @@ const MATRIX: &[(&str, &str)] = &[
 /// 矩阵之外必须拒绝的探测（含 token-service 自身——消费者无权冒充平台内核）。
 const DENIED_PROBES: &[(&str, &str)] = &[
     ("ai-pm", "token-service"),
-    ("ai-pm", "prue_backend"),
+    ("ai-pm", "api-gateway"),
     ("artifact-service", "iam-service"),
     ("artifact-service", "audit-service"),
 ];

@@ -97,11 +97,6 @@ const PURE_TEST_FILES = {
     'rate_limit_config_test',
     'iam_client_test',
   ],
-  prue_backend: [
-    'menu_config_model_test',
-    'menu_config_service_test',
-    'menu_tenant_security_test',
-  ],
   token_service: ['issuer_test', 'swagger_test', 'admin_allowlist_and_aud_test'],
 };
 
@@ -161,8 +156,6 @@ const INFRA_TEST_FILES = new Set([
   'membership_projection_test',
   'welcome_consumer_test',
   'integration_test',
-  'pg_roundtrip_test',
-  // prue_backend
   'pg_roundtrip_test',
   // token-service（spawn_mysql / TEST_PG_URL）
   'migration_marker_test',

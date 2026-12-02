@@ -21,7 +21,6 @@ const CONSUMER_SEED: &str = r#"{"services":[
     {"owner":"token-service","token":"seed-tok-token"},
     {"owner":"notification-service","token":"seed-tok-ntf"},
     {"owner":"audit-service","token":"seed-tok-audit"},
-    {"owner":"prue_backend","token":"seed-tok-prue"},
     {"owner":"api-gateway","token":"seed-tok-gateway"},
     {"owner":"file-service","token":"seed-tok-file"},
     {"owner":"ai-pm","token":"seed-tok-ai-pm"},
@@ -64,14 +63,13 @@ async fn consumer_seed_file_initializes_ai_pm_and_artifact_service() {
     let inserted = bt::seed_bootstrap_tokens_with(&pool, &cfg)
         .await
         .expect("seed from consumer file");
-    assert_eq!(inserted, 9, "all nine owners must be inserted on fresh db");
+    assert_eq!(inserted, 8, "all eight owners must be inserted on fresh db");
 
     for owner in [
         "iam-service",
         "token-service",
         "notification-service",
         "audit-service",
-        "prue_backend",
         "api-gateway",
         "file-service",
         "ai-pm",

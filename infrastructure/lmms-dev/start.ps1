@@ -59,7 +59,7 @@ Load-EnvFile "$Dir\.env"
 # ---------- REQUIRED 校验 ----------
 $required = @("DATABASE_URL","RABBITMQ_DEFAULT_PASS",
               "IAM_DEV_BT","TOKEN_DEV_BT","NOTIFICATION_DEV_BT","AUDIT_DEV_BT",
-              "PRUE_DEV_BT","GATEWAY_DEV_BT","FILE_DEV_BT")
+              "GATEWAY_DEV_BT","FILE_DEV_BT")
 foreach ($v in $required) {
     $val = [System.Environment]::GetEnvironmentVariable($v, "Process")
     if (-not $val) { Die "env var $v empty (set in .env)" }
@@ -92,5 +92,5 @@ try {
 
 Log "running — api-gateway :3000 (health: curl http://127.0.0.1:3000/health)"
 if (-not $NoOverlay) {
-    Log "debug ports — token:8082 iam:9081 ntf:8083 audit:8084 file:8086 prue:8087"
+    Log "debug ports — token:8082 iam:9081 ntf:8083 audit:8084 file:8086"
 }

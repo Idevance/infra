@@ -111,7 +111,6 @@ issuer = "superpowers-token-service"
 - `iam.router.toml`
 - `notification.router.toml`
 - `permissions.router.toml`
-- `prue_backend.router.toml`
 - `roles.router.toml`
 - `token.router.toml`
 - `user.router.toml`

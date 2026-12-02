@@ -20,7 +20,6 @@ sdk/
   config-services/               # npm TS 包：配置中心（命名空间/配置项/导入导出）
   file-services/                 # npm 包 @digua/file-services：multipart 上传 / 二进制下载 / 预签名
   notification-services/         # npm 包 @digua/notification-services：公告 / 未读数（不含 WS）
-  prue-services/                 # npm 包 @digua/prue-services：动态路由 / 菜单配置版本（ETag 乐观锁）
   openapi/                       # 离线 OpenAPI 规范
   scripts/                       # openapi-generator 触发脚本
 ```

@@ -38,16 +38,16 @@ rg "X-User-" services/ --type rust
 
 ---
 
-### 2. 表名前缀必须为 iam_/audit_/token_/ntf_/cfg_/file_/prue_
+### 2. 表名前缀必须为 iam_/audit_/token_/ntf_/cfg_/file_
 
 **规则**：共享 MySQL `superpowers` 库，表名撞名会导致静默数据丢失。sqlx 字符串内表名也须带前缀。
 
 ```bash
 # 违规检测：CREATE TABLE 无前缀
-rg "CREATE TABLE (?!iam_|audit_|token_|ntf_|cfg_|file_|prue_)" services/ --type sql -l
+rg "CREATE TABLE (?!iam_|audit_|token_|ntf_|cfg_|file_)" services/ --type sql -l
 
 # 违规检测：Rust sqlx 字符串 FROM/JOIN/INTO/UPDATE/DELETE FROM 后无前缀表名
-rg 'FROM|JOIN|INTO|UPDATE|DELETE FROM' services/ --type rust | rg -v 'iam_|audit_|token_|ntf_|cfg_|file_|prue_'
+rg 'FROM|JOIN|INTO|UPDATE|DELETE FROM' services/ --type rust | rg -v 'iam_|audit_|token_|ntf_|cfg_|file_'
 ```
 
 **修复**：表名加服务前缀，sqlx 字符串中的表名同步修正。CI `node scripts/check-db-naming.js` 会拦截。
