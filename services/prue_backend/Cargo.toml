@@ -17,7 +17,7 @@ test-kit = []
 [dependencies]
 async-trait.workspace = true
 digua_common_consul = { path = "../../libs/common-consul" }
-digua_common_db = { path = "../../libs/common-db", features = ["mysql", "sqlite", "openapi"] }
+digua_common_db = { path = "../../libs/common-db", default-features = false, features = ["openapi"] }
 digua_common_jwt = { path = "../../libs/common-jwt" }
 digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
 digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
@@ -29,7 +29,7 @@ tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "mysql", "sqlite", "chrono", "json"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "chrono", "json"] }
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

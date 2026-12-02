@@ -7,8 +7,8 @@ edition = "2021"
 # Dialect features: default bundles mysql + postgres (selected at runtime via DB config).
 # `db_*!` macros evaluate `#[cfg(feature = ...)]` in the calling crate, so matching feature names are forwarded.
 default = ["mysql", "postgres"]
-mysql = ["sqlx/mysql", "digua_common_db/mysql", "digua_common/mysql"]
-postgres = ["sqlx/postgres", "digua_common_db/postgres", "digua_common/postgres"]
+mysql = ["sqlx/mysql", "digua_common_db/mysql", "digua_common/mysql", "digua_common_event/mysql"]
+postgres = ["sqlx/postgres", "digua_common_db/postgres", "digua_common/postgres", "digua_common_event/postgres"]
 sqlite = ["sqlx/sqlite", "digua_common_db/sqlite", "digua_common/sqlite"]
 # Explicit test-only feature exposing InMemory audit stores（store 模板）。
 test-kit = []
@@ -36,10 +36,10 @@ utoipa = { version = "5", features = ["axum_extras", "chrono", "yaml"] }
 # default-features = false：`url` feature 只服务 file:/http 分支，关掉。
 utoipa-swagger-ui = { version = "9", features = ["axum", "vendored"], default-features = false }
 digua_common_error = { path = "../../libs/common-error" }
-digua_common_event = { path = "../../libs/common-event" }
-digua_common_db = { path = "../../libs/common-db", features = ["mysql", "sqlite", "openapi"] }
+digua_common_event = { path = "../../libs/common-event", default-features = false }
+digua_common_db = { path = "../../libs/common-db", default-features = false, features = ["openapi"] }
 digua_authz = { path = "../../libs/authz" }
-digua_common = { path = "../../libs/common" }
+digua_common = { path = "../../libs/common", default-features = false }
 digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
 digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
 digua_common_jwt = { path = "../../libs/common-jwt" }

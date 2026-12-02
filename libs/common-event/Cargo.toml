@@ -31,7 +31,7 @@ redis = { workspace = true }
 opentelemetry = "0.24"
 tracing-opentelemetry = "0.25"
 digua_common_telemetry = { path = "../common-telemetry", default-features = false, version = "1.8.6" }
-digua_common_db = { path = "../common-db", version = "1.8.6" }
+digua_common_db = { path = "../common-db", version = "1.8.6", default-features = false }
 
 [dev-dependencies]
 testcontainers = "0.20"

@@ -11,8 +11,8 @@ postgres = ["sqlx/postgres", "digua_common_db/postgres", "digua_common_event/pos
 
 [dependencies]
 anyhow = "1"
-digua_common_db = { path = "../../libs/common-db" }
-digua_common_event = { path = "../../libs/common-event" }
+digua_common_db = { path = "../../libs/common-db", default-features = false }
+digua_common_event = { path = "../../libs/common-event", default-features = false }
 digua_common_telemetry = { path = "../../libs/common-telemetry", default-features = false, features = ["otlp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

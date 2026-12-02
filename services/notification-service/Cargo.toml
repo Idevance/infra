@@ -22,7 +22,7 @@ axum = { workspace = true, features = ["ws", "macros"] }
 tokio = { workspace = true }
 tower = { workspace = true }
 tower-http = { workspace = true }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "mysql", "chrono", "macros", "json"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "chrono", "macros", "json"] }
 redis = { workspace = true, features = ["connection-manager"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -37,8 +37,8 @@ digua_common_jwt = { path = "../../libs/common-jwt" }
 digua_common_http = { path = "../../libs/common-http" }
 reqwest.workspace = true
 bytes = "1"
-digua_common_event = { path = "../../libs/common-event" }
-digua_common_db = { path = "../../libs/common-db", features = ["mysql", "openapi"] }
+digua_common_event = { path = "../../libs/common-event", default-features = false }
+digua_common_db = { path = "../../libs/common-db", default-features = false, features = ["openapi"] }
 digua_authz = { path = "../../libs/authz" }
 uuid = { version = "1", features = ["v7", "serde"] }
 futures = "0.3"

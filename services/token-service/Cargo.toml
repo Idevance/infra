@@ -27,12 +27,12 @@ test-kit = []
 
 [dependencies]
 digua_common_consul = { path = "../../libs/common-consul" }
-digua_common = { path = "../../libs/common" }
+digua_common = { path = "../../libs/common", default-features = false }
 digua_common_cache = { path = "../../libs/common-cache", features = ["redis"] }
 redis.workspace = true
 digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
 digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
-digua_common_db = { path = "../../libs/common-db", features = ["mysql", "openapi"] }
+digua_common_db = { path = "../../libs/common-db", default-features = false, features = ["openapi"] }
 digua_common_http = { path = "../../libs/common-http" }
 digua_common_jwt = { path = "../../libs/common-jwt" }
 digua_jwt_ctx = { path = "../../libs/jwt-ctx" }
@@ -60,7 +60,7 @@ hyper-util = { version = "0.1", features = ["client-legacy", "tokio"] }
 http-body-util = "0.1"
 bytes = "1"
 digua_authz = { path = "../../libs/authz" }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "mysql", "macros", "chrono", "json"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "macros", "chrono", "json"] }
 serde_yaml = "0.9"
 anyhow = "1"
 async-trait.workspace = true
