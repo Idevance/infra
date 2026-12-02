@@ -84,6 +84,7 @@ const PURE_TEST_FILES = {
     'rate_limit_test', // 3 PURE 用例；2 个 #[ignore]（需真实 Redis）默认不执行
     // blacklist_test 已按 DEC-02 第 9 条移入 INFRA_TEST_FILES（REDIS 类）。
     'blacklist_key_test',
+    'perm_epoch_collision_test',
   ],
   audit_service: ['models_test'],
   file_service: ['error_codes_test', 'models_test', 'local_storage_test'],
@@ -141,6 +142,7 @@ const INFRA_TEST_FILES = new Set([
   'outbox_archive_test',
   'permission_changed_test',
   'user_roles_assign_test',
+  'session_revoke_idor_test',
   'rbac_security_boundary_test',
   'permissions_integrity_fix_d_test',
   'pg_roundtrip_test',

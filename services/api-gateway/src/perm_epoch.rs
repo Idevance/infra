@@ -8,18 +8,16 @@ pub fn is_revoked(epoch: Option<i64>, iat: i64) -> bool {
     matches!(epoch, Some(e) if iat < e)
 }
 
-/// Returns true when the token must be rejected. Fail-open: on Redis error
-/// or key miss, returns false (matching existing blacklist behavior).
+/// Checks whether the token must be rejected against Redis.
+/// Fail-closed: propagates Redis errors instead of silently allowing the token.
 pub async fn check_revoked(
     conn: &mut MultiplexedConnection,
     prefix: &str,
     sub: &str,
     iat: i64,
-) -> bool {
-    match digua_common_event::perm_epoch::get_perm_epoch(conn, prefix, sub).await {
-        Ok(epoch) => is_revoked(epoch, iat),
-        Err(_) => false,
-    }
+) -> Result<bool, redis::RedisError> {
+    let epoch = digua_common_event::perm_epoch::get_perm_epoch(conn, prefix, sub).await?;
+    Ok(is_revoked(epoch, iat))
 }
 
 #[cfg(test)]

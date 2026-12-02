@@ -293,21 +293,34 @@ pub async fn auth_middleware(
 
     let mut conn: MultiplexedConnection = state.redis_conn.clone();
 
-    let sub_parsed: u64 = claims.sub.parse().unwrap_or(0u64);
-    let (cached_epoch, hit) = state.perm_epoch_cache.get(sub_parsed);
+    let (cached_epoch, hit) = state.perm_epoch_cache.get(&claims.sub);
     let epoch = if hit {
         cached_epoch
     } else {
-        let epoch = digua_common_event::perm_epoch::get_perm_epoch(
+        match digua_common_event::perm_epoch::get_perm_epoch(
             &mut conn,
             &state.redis_prefix,
             &claims.sub,
         )
         .await
-        .ok()
-        .flatten();
-        state.perm_epoch_cache.set(sub_parsed, epoch);
-        epoch
+        {
+            Ok(epoch) => {
+                state.perm_epoch_cache.set(&claims.sub, epoch);
+                epoch
+            }
+            Err(e) => {
+                tracing::error!(
+                    error = %e,
+                    sub = %claims.sub,
+                    "perm_epoch Redis lookup failed, failing closed (503)"
+                );
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Permission verification unavailable",
+                )
+                    .into_response();
+            }
+        }
     };
     if crate::perm_epoch::is_revoked(epoch, claims.iat) {
         return (

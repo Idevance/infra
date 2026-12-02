@@ -160,7 +160,7 @@ pub async fn list_sessions(
 ) -> Result<AxumJson<Vec<crate::dto::SessionInfo>>, (StatusCode, &'static str)> {
     let service = AuthService::new(state);
     let sessions = service
-        .get_user_sessions(&principal.user_id)
+        .get_user_sessions(&principal.user_id, principal.tenant_id)
         .await
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?;
 
@@ -186,6 +186,7 @@ pub async fn list_sessions(
     params(("session_id" = String, Path,)),
     responses(
         (status = 204, description = "session revoked"),
+        (status = 403, description = "permission denied"),
         (status = 404, description = "session not found"),
     ),
     security(("bearer_auth" = [])),
@@ -196,12 +197,15 @@ async fn revoke_session(
     principal: Principal,
     Path(session_id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
-    let _ = principal;
     let service = AuthService::new(state);
     service
-        .revoke_session(&session_id)
+        .revoke_session(&session_id, &principal.user_id, principal.tenant_id)
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?;
+        .map_err(|e| match e {
+            IamError::PermissionDenied => (StatusCode::FORBIDDEN, "permission denied"),
+            IamError::InvalidToken => (StatusCode::NOT_FOUND, "session not found"),
+            _ => (StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+        })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
