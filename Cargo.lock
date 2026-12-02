@@ -4701,6 +4701,7 @@ name = "prue_backend"
 version = "1.8.4"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum 0.8.9",
  "chrono",
  "digua_authz",
@@ -4717,12 +4718,15 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx",
+ "testcontainers",
+ "testcontainers-modules",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "utoipa",
  "utoipa-swagger-ui",
+ "uuid",
 ]
 
 [[package]]

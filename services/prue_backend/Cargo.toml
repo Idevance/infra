@@ -15,8 +15,11 @@ default = ["mysql", "sqlite"]
 mysql = ["sqlx/mysql", "digua_common_db/mysql"]
 postgres = ["sqlx/postgres", "digua_common_db/postgres"]
 sqlite = ["sqlx/sqlite", "digua_common_db/sqlite"]
+# Explicit test-only feature exposing InMemoryMenuConfigStore（store 模板）。
+test-kit = []
 
 [dependencies]
+async-trait.workspace = true
 digua_common_consul = { path = "../../libs/common-consul" }
 digua_common_db = { path = "../../libs/common-db", features = ["mysql", "sqlite", "openapi"] }
 digua_common_jwt = { path = "../../libs/common-jwt" }
@@ -48,6 +51,10 @@ anyhow = "1"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+uuid = { version = "1", features = ["v4"] }
+testcontainers = "0.20"
+testcontainers-modules = { version = "0.8", features = ["mysql"] }
+
 
 [[bin]]
 name = "prue_backend"
@@ -56,3 +63,11 @@ path = "src/main.rs"
 [[bin]]
 name = "dump_openapi_prue_backend"
 path = "src/bin/dump-openapi.rs"
+
+[[test]]
+name = "menu_config_store_inmemory_test"
+path = "tests/menu_config_store_inmemory_test.rs"
+
+[[test]]
+name = "menu_config_store_contract_test"
+path = "tests/menu_config_store_contract_test.rs"
