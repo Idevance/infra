@@ -146,6 +146,8 @@ function resolveRunner() {
         shell: false,
         cwd: options.cwd || ROOT,
         env,
+        ...(options.encoding ? { encoding: options.encoding } : {}),
+        ...(options.maxBuffer ? { maxBuffer: options.maxBuffer } : {}),
       });
     },
   };

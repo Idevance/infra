@@ -24,7 +24,9 @@ AI 的**思考过程、文档撰写、对话回复必须使用中文**。代码�
   node scripts/build-cargo.js --debug                   # 全部 service，debug
   node scripts/build-cargo.js --debug token-service    # 单个 service
   node scripts/build-cargo.js                          # 全部 service，release
+  node scripts/build-cargo.js --no-prune ...           # 跳过编译后 target/ 剪枝
   ```
+  - **自动只保留最后一次编译产物**（2026-12-03 起，`scripts/lib/target-prune.js`）：`build-cargo.js` 全部编译通过后自动清理 `target/` 中旧哈希、旧 `incremental/`、旧顶层产物与其他 profile 目录（基于 Cargo JSON 输出流，兼容 Cargo 1.100+ 新布局与旧布局，失败自动跳过以保留缓存；`--no-prune` 可关闭）。
   **2026-11-09 起统一走 host 本机 cargo，不再走 WSL2 发行版**：
   - Windows：host 原生 MSVC 工具链。`scripts/lib/host-runner.js` 自动定位
     Visual Studio 的 `vcvars64.bat` 并注入 `INCLUDE` / `LIB` / `PATH`——否则
