@@ -1,12 +1,14 @@
-# Coder Micro Services
+# LMMS — Idevance Shared Platform Services
 
 > **新人入职？** 请先阅读 [`docs-site/onboarding/README.md`](docs-site/onboarding/README.md) — 从零开始的手把手入门指南（中文），覆盖环境准备、第一次跑通、日志排查。
 
 ## Overview
 
-A microservices architecture for coder platform, built with Rust.
+LMMS is Idevance's shared model-management and platform-services Project. It provides Rust microservices and SDKs for service identity/token (JWT), IAM, notifications, audit and file storage capabilities.
 
 **本框架不随附前端控制台**（PRISM console 已移除）。前端项目在各自业务仓中，通过 `packages/@digua/contracts` + `@digua/http` + `sdk/{iam,audit,file,notification}-services`（npm TS 包，发布到内部 registry `http://192.168.2.12:14873/`）或 `sdk/`（Java / Rust；C# 规划中）接入 api-gateway:3000 唯一公共入口。npm 包的新增与发布规则见 `AGENTS.md`「npm 包发布规则」。
+
+**LMMS Project**: This repository is the implementation home for the LMMS Project in the Idevance product family. It is not the AI-PM business-authorization layer; consuming Projects retain their own business-domain authority.
 
 **Full documentation**: [`docs-site/user-manual/`](docs-site/user-manual/) — comprehensive guide covering local dev, testing, observability, deployment, rate limiting, canary rollout, AI workflows, and troubleshooting (拆分章节、中文版).
 
