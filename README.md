@@ -2,6 +2,10 @@
 
 > **新人入职？** 请先阅读 [`docs-site/onboarding/README.md`](docs-site/onboarding/README.md) — 从零开始的手把手入门指南（中文），覆盖环境准备、第一次跑通、日志排查。
 
+## Central Idevance Protocol Registry
+
+Cross-repository communication contracts are indexed in the [Idevance Protocol Registry](https://github.com/Idevance/dev-ai-om/tree/main/protocol). Before implementing or changing an integration, consult the [Protocol Catalog](https://github.com/Idevance/dev-ai-om/blob/main/protocol/catalog/README.md), use its Protocol ID, and follow this repository's AGENTS.md protocol-first rule. Local machine-readable schemas remain owned here and must stay aligned with the central behavioral record.
+
 ## Overview
 
 LMMS is Idevance's shared model-management and platform-services Project. It provides Rust microservices and SDKs for service identity/token (JWT), IAM, notifications, audit and file storage capabilities.
