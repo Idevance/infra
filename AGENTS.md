@@ -198,6 +198,15 @@ Skill 分**下游(downstream)** 与 **仓库 repo-local / 平台**两类，全�
 docker-compose `command:` 字段**必须**用下划线。常见踩坑：把 `ntf-outbox-publisher`(kebab)直接抄进 compose（`["ntf-outbox-publisher"]`），启动时 OCI runtime 在 `$PATH` 中找不到对应名，容器创建失败。
 
 
+## Central Idevance documentation authority (mandatory)
+
+- `Idevance/dev-ai-om` is the single authoritative home for Idevance project-level product/system architecture, Owner decisions, requirements, plans, cross-repository protocols, security/governance policies, audits and reviews.
+- Read and follow the [Documentation Authority and Migration Policy](https://github.com/Idevance/dev-ai-om/blob/main/docs/governance/DOCUMENTATION-AUTHORITY-AND-MIGRATION-POLICY.md) and the [Cross-Repository Documentation Migration Register](https://github.com/Idevance/dev-ai-om/blob/main/docs/governance/CROSS-REPOSITORY-DOCUMENTATION-MIGRATION-REGISTER.md).
+- This repository remains authoritative for its source code, migrations/schema-as-coded, tests, CI/runtime evidence, provider-owned machine-readable schemas and local build/test/operation instructions.
+- Local project-level architecture, ADRs, policies and protocols are migration sources, not competing authorities. Follow current central documents; when a material conflict or unresolved central gap affects work, stop the affected change and raise it for central resolution.
+- Preserve local implementation detail and historical evidence; do not silently rewrite or delete source history. A central Draft/Proposed document does not authorize implementation.
+
+
 ## Cross-repository protocol registry (mandatory)
 
 - Central Idevance protocol registry: https://github.com/Idevance/dev-ai-om/tree/main/protocol
