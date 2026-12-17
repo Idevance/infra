@@ -124,33 +124,36 @@ Leader 取消）、等待者取消、缓存命中零额外 Mint。并发失败�
 
 ### 4.1 条件一：`TokenServiceUnavailableMessage` 公开 API 兼容性
 
-**决策：有意接受的新增公开变体——保留该变体；不加 `#[non_exhaustive]`；本 PR 不单独改版本号。**
+**决策：保留新增公开变体，但明确将其视为 SemVer Major breaking change；不把它描述为 1.x minor 兼容变更。**
 
-事实依据：
+事实依据与影响：
 
 1. **发布状态**：`digua_common_jwt` 在发布清单内（`packages/cli/lib/sdk-publish.js` 的
    `LIBS_ORDER`），v1.8.1 起发布目标为内部 registry kellnr，公开 train 走 crates.io
    （public-release.yml）。它是公开发布 crate，外部 API 面是真实的。局限如实记录：本次
-   环境无法连通报 192.168.2.12:16444，无法在线核对 kellnr 已发布版本与消费者清单。
-2. **仓库内消费者**（全部 path 依赖）：`jwt-ctx`、`authz`、7 个 services。仓库内唯一在
-   crate 外使用 `ServiceJwtError` 的生产代码是 `services/iam-service/src/service/token_forward.rs`
-   的 `#[from] ServiceJwtError`（thiserror 源转换，非穷举 match，新增变体无影响）。
-3. **已知唯一仓库外消费者**：`ai-pm`（registry 依赖 v1.9.0，`crates/pm-infrastructure` 与
-   `apps/pm-api`）。两处使用均为 Display/格式化（`{e}` / `%e`），无任何 match；新增变体的
-   Display 前缀与既有 Transport 变体一致（`token-service request failed: …`），其行为无变化。
-4. **不加 `#[non_exhaustive]`**：给既有公开 enum 补 `#[non_exhaustive]` 本身会改变外部
-   match 的穷举要求（强制 wildcard 分支），是第二次 API 行为变更，违背最小改动原则；且它
-   并不能消除对新增变体的需求——等待者无法重建 `reqwest::Error`，必须有承载 Transport
-   分类的变体。
-5. **备选方案否决**：等待者降级 `Internal`（正是 P2 要修复的分类丢失缺陷，复审已接受
-   P2 方向）；公开构造 `reqwest::Error`（不可能：无公开构造器、不可 Clone）；改变返回
-   类型（破坏面远大于新增一个变体）。
-6. **影响界定**：cargo 语义下 1.x crate 新增 enum 变体是 minor 级兼容变更；唯一破坏场景是
-   外部 crate 对 `ServiceJwtError` 做穷举 match——会在**编译期**报错（显式失败，非静默
-   行为变化）。仓库内与已知外部消费者均无此模式。残余风险：未知 kellnr 消费者可能存在
-   穷举 match，无法从本环境枚举；变更随下一统一版本列车发布（workspace 版本统一 bump，
-   见 1.8.x→1.9.0 的发布史），发布负责人应在 CHANGELOG 中记录该新增变体（CHANGELOG 属
-   发布提交范围，不在本 PR 允许修改的文件清单内）。
+   环境无法连通 kellnr（`192.168.2.12:16444` 超时），无法在线核对已发布版本与完整消费者清单。
+2. **已知消费者**：仓库内 `ServiceJwtError` 的 crate 外生产使用为 iam-service
+   `token_forward.rs` 的 `#[from]`（非穷举 match）；已知仓库外消费者 ai-pm
+   （registry dependency v1.9.0）的两处使用仅做 Display/格式化（`{e}` / `%e`），
+   未发现穷举 match。这些检查缩小了已知迁移范围，但不能证明未知消费者不存在。
+3. **SemVer 定性**：`ServiceJwtError` 是公开且未标注 `#[non_exhaustive]` 的 enum。
+   对这种 enum 增加变体会使下游穷举 `match` 无法编译，属于源码兼容性破坏；
+   即使失败在编译期显式暴露，也仍然是 breaking change，不能归类为 1.x minor
+   兼容变更。未知 kellnr 消费者的穷举匹配风险仍然存在。
+4. **保留变体的技术理由**：`reqwest::Error` 不可 Clone 且没有公开构造器。等待者
+   需要可 Clone 的错误表示，才能保留与 Leader 相同的 Transport 分类和诊断信息。
+   `TokenServiceUnavailableMessage(String)` 承担这一职责；把 Waiter 降级为
+   `Internal` 会重新引入 P2 已修复的分类丢失问题。
+5. **替代方案**：本 PR 不给既有 enum 追加 `#[non_exhaustive]`，因为这同样会改变
+   外部穷举匹配代码的编译要求，不能消除当前新增变体的必要性，也不能把本次变更变成
+   兼容发布。若未来决定采用 `#[non_exhaustive]`，应作为单独审议的 API 迁移处理。
+6. **发布门槛**：当前 crate 已发布版本为 1.9.0 的前提下，包含该变体的下一次
+   `digua_common_jwt` 发布必须按 **2.0.0（Major）** 版本处理，不得以 1.10.0
+   或其他 1.x 版本发布。统一 workspace release train 仍可作为发布载体，但必须
+   对该 crate 执行 Major version bump，并在发布 CHANGELOG / migration notes 中
+   说明：下游对 `ServiceJwtError` 的穷举 `match` 必须新增该变体分支（或采用
+   明确的 wildcard 处理）。本 PR 不修改版本号或 CHANGELOG；这些属于后续发布提交，
+   但在该 Major 发布门槛满足前不得发布此 API 变更。
 
 ### 4.2 条件二：并发失败测试确定性化（删除 500ms 延迟猜测）
 
