@@ -1,9 +1,10 @@
 # ServiceJwtCache 冷启动 Singleflight — 消除并发重复 Mint
 
 > 日期：2026-12-17
+> 修订：2026-12-17 P2 错误分类共享轮 + 最终验收整改轮（确定性并发测试、API 兼容性决策，见 §4）
 > 关联：SJA-01（service-jwt 审计后续）；范围内仅本项，不含后台续签 / 401 自动恢复 / HTTP Client 重构（SJA-02+）
 > 范围：`libs/common-jwt/src/service_jwt.rs`、`libs/common-jwt/tests/service_jwt_test.rs`
-> 风险：低（进程内协调，无新依赖，公开 API 与缓存语义不变）
+> 风险：低（进程内协调，无新依赖；公开 API 变化仅一处新增枚举变体，见 §4.1）
 
 ---
 
@@ -59,8 +60,11 @@ pub async fn get(&self, target: &str) -> Result<String, ServiceJwtError> {
 - 等待者取消：只是丢弃自己的 receiver clone，不影响 Leader 与其他等待者。
 - Leader 在发布前被取消：`watch` 关闭，等待者 `changed()` 立即返回错误
   （`Internal("... cancelled ...")`），不永久等待。
-- 错误共享：`reqwest::Error` 不可 Clone，等待者无法拿到 Leader 的原始错误变体；
-  发布 `Err(格式化消息)`，等待者收到 `ServiceJwtError::Internal(消息)`。Leader 自身返回原始错误。
+- 错误共享（P2 修订）：`reqwest::Error` 不可 Clone，等待者无法拿到 Leader 的原始错误变体。
+  Leader 把自身错误分类为内部可 Clone 的 `MintFailure`（Transport / ParseFailed / AuthFailed /
+  Internal，携带原始诊断消息）并发布；等待者重建**同一分类**的错误——Transport 类重建为新增的
+  `ServiceJwtError::TokenServiceUnavailableMessage(原始消息)`（Display 与 Leader 完全一致），
+  其余变体精确还原。Leader 自身返回原始错误；等待者不再降级为 `Internal`。
 - `refresh()` 语义保持"强制走真实签发"：若同 Key 已有飞行中 mint 则加入（结果同样是刚签发的
   token，且仍会覆盖缓存），否则作为 Leader 发起新 POST。永不返回过期缓存。
 - `prime_cache()` / `sign_local()` / `spawn_refresh_loop()` / 缓存字段（`tokens` / `expires_at` /
@@ -91,20 +95,83 @@ inflight.lock()（同步、微秒级）
 
 | 文件 | 改动 | 原因 |
 |------|------|------|
-| `libs/common-jwt/src/service_jwt.rs` | 新增 inflight 注册表 + Leader/Waiter 协调；`mint()` 改造为 singleflight 入口；HTTP 细节抽为 `mint_http()`；缓存写入抽为 `cache_put()` | SJA-01 |
-| `libs/common-jwt/tests/service_jwt_test.rs` | 新增 6 组 wiremock 并发测试 | 验收要求 |
+| `libs/common-jwt/src/service_jwt.rs` | 新增 inflight 注册表 + Leader/Waiter 协调；`mint()` 改造为 singleflight 入口；HTTP 细节抽为 `mint_http()`；缓存写入抽为 `cache_put()`；P2：`MintFailure` 分类共享 + 新增公开变体 `TokenServiceUnavailableMessage` | SJA-01 |
+| `libs/common-jwt/src/service_jwt.rs`（`#[cfg(test)]` 部分） | 最终验收轮：`ServiceJwtCache::flight_registered` / `FlightHandle::waiter_joined` 两个测试专用信号量（生产构建完全剔除）+ crate 内确定性失败/取消测试套件 + 测试专用 `GatedTokenServer` | 最终验收条件 2（见 §4.2） |
+| `libs/common-jwt/tests/service_jwt_test.rs` | 新增 6 组 wiremock 并发测试；最终验收轮后失败路径测试迁入 crate（见 §4.2），保留成功路径测试 | 验收要求 |
 
 ### 2.5 兼容性
 
-- 公开 API 签名不变（`ServiceJwtConfig` / `ServiceJwtCache` 方法集 / `ServiceJwtError` 枚举）。
+- `ServiceJwtConfig` / `ServiceJwtCache` 方法集 / 缓存语义不变；`ServiceJwtError` **新增一个公开变体**
+  `TokenServiceUnavailableMessage(String)`（P2 错误分类共享所需，兼容性决策与依据见 §4.1）。
 - `/tokens/service-jwt` 协议、JWT Claims、Bootstrap 验证、Grant 授权、audience/tenant 隔离不变。
-- 行为变化仅一处：同一 Key 并发冷启动时 N 次 POST → 1 次 POST + 共享结果（即修复目标）。
+- 行为变化两处：同一 Key 并发冷启动时 N 次 POST → 1 次 POST + 共享结果（即修复目标）；
+  Waiter 失败分类由降级 `Internal` 改为与 Leader 同分类（P2 修复目标）。
 
 ---
 
 ## 3. 验证
 
-`cargo fmt --check`、`cargo test -p digua_common_jwt`、
-`cargo clippy -p digua_common_jwt --all-targets --all-features -- -D warnings`；
-新增测试覆盖：100 并发冷启动（Mint=1）、不同 Audience/Tenant 隔离与并行、失败共享与重试、
-等待者/Leader 取消、缓存命中零额外 Mint。
+`cargo fmt --check`（全 workspace）、`cargo test -p digua_common_jwt`、
+`cargo clippy -p digua_common_jwt --all-targets --all-features -- -D warnings`、
+`cargo check -p iam_service`；
+测试覆盖：100 并发冷启动（Mint=1）、不同 Audience/Tenant 隔离与并行、失败共享与重试
+（确定性同步，见 §4.2）、四种失败场景的分类共享（AuthFailed / ParseFailed / Transport /
+Leader 取消）、等待者取消、缓存命中零额外 Mint。并发失败测试连续 20 轮全部通过。
+
+---
+
+## 4. 最终验收整改（2026-12-17 独立复审两条件）
+
+### 4.1 条件一：`TokenServiceUnavailableMessage` 公开 API 兼容性
+
+**决策：有意接受的新增公开变体——保留该变体；不加 `#[non_exhaustive]`；本 PR 不单独改版本号。**
+
+事实依据：
+
+1. **发布状态**：`digua_common_jwt` 在发布清单内（`packages/cli/lib/sdk-publish.js` 的
+   `LIBS_ORDER`），v1.8.1 起发布目标为内部 registry kellnr，公开 train 走 crates.io
+   （public-release.yml）。它是公开发布 crate，外部 API 面是真实的。局限如实记录：本次
+   环境无法连通报 192.168.2.12:16444，无法在线核对 kellnr 已发布版本与消费者清单。
+2. **仓库内消费者**（全部 path 依赖）：`jwt-ctx`、`authz`、7 个 services。仓库内唯一在
+   crate 外使用 `ServiceJwtError` 的生产代码是 `services/iam-service/src/service/token_forward.rs`
+   的 `#[from] ServiceJwtError`（thiserror 源转换，非穷举 match，新增变体无影响）。
+3. **已知唯一仓库外消费者**：`ai-pm`（registry 依赖 v1.9.0，`crates/pm-infrastructure` 与
+   `apps/pm-api`）。两处使用均为 Display/格式化（`{e}` / `%e`），无任何 match；新增变体的
+   Display 前缀与既有 Transport 变体一致（`token-service request failed: …`），其行为无变化。
+4. **不加 `#[non_exhaustive]`**：给既有公开 enum 补 `#[non_exhaustive]` 本身会改变外部
+   match 的穷举要求（强制 wildcard 分支），是第二次 API 行为变更，违背最小改动原则；且它
+   并不能消除对新增变体的需求——等待者无法重建 `reqwest::Error`，必须有承载 Transport
+   分类的变体。
+5. **备选方案否决**：等待者降级 `Internal`（正是 P2 要修复的分类丢失缺陷，复审已接受
+   P2 方向）；公开构造 `reqwest::Error`（不可能：无公开构造器、不可 Clone）；改变返回
+   类型（破坏面远大于新增一个变体）。
+6. **影响界定**：cargo 语义下 1.x crate 新增 enum 变体是 minor 级兼容变更；唯一破坏场景是
+   外部 crate 对 `ServiceJwtError` 做穷举 match——会在**编译期**报错（显式失败，非静默
+   行为变化）。仓库内与已知外部消费者均无此模式。残余风险：未知 kellnr 消费者可能存在
+   穷举 match，无法从本环境枚举；变更随下一统一版本列车发布（workspace 版本统一 bump，
+   见 1.8.x→1.9.0 的发布史），发布负责人应在 CHANGELOG 中记录该新增变体（CHANGELOG 属
+   发布提交范围，不在本 PR 允许修改的文件清单内）。
+
+### 4.2 条件二：并发失败测试确定性化（删除 500ms 延迟猜测）
+
+原实现用 Barrier 同时放行调用者，再靠失败响应延迟 500ms 留出 Waiter 加入窗口——这是时序
+猜测，不构成注册证明。改为确定性同步，全部机制 `#[cfg(test)]`，生产构建完全剔除
+（`cargo check -p iam_service` 以非测试模式编译通过，即证明生产代码零残留）：
+
+1. `ServiceJwtCache::flight_registered: Arc<Semaphore>`（cfg(test) 字段）：Leader 注册
+   Flight 时释放 1 个 permit——测试 await 它，代替原 `sleep(100ms)` 等 Leader 注册。
+2. `FlightHandle::waiter_joined: Arc<Semaphore>`（cfg(test) 字段）：每个 Waiter 加入该
+   Flight 时释放 1 个 permit——测试 `acquire_many(N-1)` 代替原 500ms 窗口，证明全部预期
+   Waiter 已注册到**同一个** Flight，之后才允许失败响应到达。
+3. wiremock 的 `Respond` trait 是同步的（0.6.5：`fn respond(&self, …) -> ResponseTemplate`），
+   无法实现"挂起响应直至测试条件满足"，故新增测试专用 `GatedTokenServer`（crate 内测试
+   代码）：接受 Leader 的 POST、读完请求头后挂起不响应，直到测试开闸才写出失败响应；
+   后续连接（失败后重试）立即返回成功响应；所有响应带 `Connection: close`，一次 Mint
+   恰好一个连接，请求计数即 Mint 计数。
+4. Leader 取消测试：在 Waiter 注册证明与 `mint_arrived` 信号（Leader 的 POST 请求头已被
+   origin 收到）之后才 `abort()`，删除原 100ms/50ms sleep。此信号同时修正了原实现的一个
+   隐藏竞态：若 abort 先于请求字节到达，重试计数断言会失真。
+5. 覆盖：AuthFailed（401）、ParseFailed（畸形 200）、Transport（500）、Leader 取消后
+   Waiter 收到可恢复 `Internal`；保留 Leader/Waiter 分类断言、Mint 请求计数断言、失败后
+   Flight 清理与重新 Mint 成功验证。无任意 sleep；所有等待都是真实同步条件上的 await
+   （外加防死锁 timeout，使潜在回归表现为测试失败而非挂起）。
