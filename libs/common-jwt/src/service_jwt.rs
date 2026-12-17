@@ -100,6 +100,13 @@ type SharedMintOutcome = Arc<Result<String, MintFailure>>;
 /// `Some(outcome)` before its guard drops.
 struct FlightHandle {
     rx: watch::Receiver<Option<SharedMintOutcome>>,
+    /// Test-only deterministic synchronization (final SJA-01 acceptance
+    /// round), compiled out of production builds entirely: every waiter that
+    /// joins this flight releases one permit, so the in-crate singleflight
+    /// failure tests can await registration of EVERY expected waiter instead
+    /// of guessing with delays.
+    #[cfg(test)]
+    waiter_joined: Arc<tokio::sync::Semaphore>,
 }
 
 /// Held by the leader for the duration of one mint.
@@ -138,6 +145,13 @@ pub struct ServiceJwtCache {
     /// parallel. Entries live exactly as long as their mint (removed by the
     /// leader guard's `Drop`), so the map cannot grow without bound.
     inflight: Mutex<HashMap<String, FlightHandle>>,
+    /// Test-only deterministic synchronization (final SJA-01 acceptance
+    /// round), compiled out of production builds entirely: released with one
+    /// permit when a flight is registered, so the in-crate singleflight
+    /// failure tests can await the leader's registration instead of guessing
+    /// with delays.
+    #[cfg(test)]
+    flight_registered: Arc<tokio::sync::Semaphore>,
     config: ServiceJwtConfig,
     http: reqwest::Client,
     private_key_pem: String,
@@ -158,6 +172,8 @@ impl ServiceJwtCache {
                 params: HashMap::new(),
             })),
             inflight: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            flight_registered: Arc::new(tokio::sync::Semaphore::new(0)),
             config,
             http,
             private_key_pem,
@@ -257,10 +273,27 @@ impl ServiceJwtCache {
                 .lock()
                 .expect("service-jwt inflight registry poisoned");
             match registry.get(key) {
-                Some(handle) => Flight::Waiter(handle.rx.clone()),
+                Some(handle) => {
+                    // Test-only deterministic sync (compiled out of
+                    // production builds): signal this join.
+                    #[cfg(test)]
+                    handle.waiter_joined.add_permits(1);
+                    Flight::Waiter(handle.rx.clone())
+                }
                 None => {
                     let (tx, rx) = watch::channel(None);
-                    registry.insert(key.to_string(), FlightHandle { rx });
+                    registry.insert(
+                        key.to_string(),
+                        FlightHandle {
+                            rx,
+                            #[cfg(test)]
+                            waiter_joined: Arc::new(tokio::sync::Semaphore::new(0)),
+                        },
+                    );
+                    // Test-only deterministic sync (compiled out of
+                    // production builds): signal flight registration.
+                    #[cfg(test)]
+                    self.flight_registered.add_permits(1);
                     Flight::Leader(InflightLeader {
                         inflight: &self.inflight,
                         key: key.to_string(),
@@ -532,6 +565,504 @@ mod tests {
         assert_eq!(
             shared.into_service_jwt_error().to_string(),
             "auth failure: bootstrap rejected"
+        );
+    }
+
+    // -------------------------------------------------------------------
+    // SJA-01 final acceptance round: deterministic singleflight failure
+    // tests (moved from tests/service_jwt_test.rs)
+    //
+    // The failure-path singleflight tests used to live in
+    // tests/service_jwt_test.rs and relied on 500 ms response delays to
+    // leave a window for waiters to join the leader's flight. That is a
+    // timing guess, not a proof of registration. This round replaces it
+    // with two `#[cfg(test)]`-only synchronization hooks (compiled out of
+    // production builds entirely, zero production footprint):
+    //
+    // * `ServiceJwtCache::flight_registered` — released when a flight is
+    //   registered, so the test can await the leader's registration.
+    // * `FlightHandle::waiter_joined` — released once per waiter that joins
+    //   the flight, so the test can await registration of EVERY expected
+    //   waiter on THAT flight.
+    //
+    // wiremock cannot hold a response open until a test condition is met
+    // (its `Respond` trait is synchronous), so the "mock answers with the
+    // failure only after all waiters joined" requirement is provided by
+    // `GatedTokenServer`, a minimal test-only TCP origin: it accepts the
+    // leader's POST, reads the request head, and writes the configured
+    // failure response only when the test opens the gate. Later connections
+    // (the post-failure retry) are answered immediately with a success
+    // body. Every connection answers with `Connection: close`, so one mint
+    // equals exactly one connection and the request counter doubles as the
+    // mint counter.
+    //
+    // Nothing below exists in a non-test build; production `mint()`
+    // behavior is unchanged.
+    // -------------------------------------------------------------------
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    /// The failure response the gated origin writes once the gate opens.
+    #[derive(Clone, Copy)]
+    enum FailureResponse {
+        /// 401 → `mint_http` maps to `AuthFailed("bootstrap rejected")`.
+        Unauthorized,
+        /// 500 → `error_for_status` → `TokenServiceUnavailable`.
+        ServerError,
+        /// 200 with an unparseable body → `ParseFailed`.
+        BadJson,
+    }
+
+    impl FailureResponse {
+        /// Raw HTTP/1.1 response bytes (Content-Length computed from the
+        /// body, `Connection: close` so each mint owns exactly one
+        /// connection).
+        fn raw_bytes(self) -> Vec<u8> {
+            let (status, content_type, body): (&str, &str, &str) = match self {
+                FailureResponse::Unauthorized => ("401 Unauthorized", "text/plain", "unauthorized"),
+                FailureResponse::ServerError => ("500 Internal Server Error", "text/plain", "boom"),
+                FailureResponse::BadJson => {
+                    ("200 OK", "application/json", "{\"unexpected\":\"shape\"}")
+                }
+            };
+            raw_http_response(status, content_type, body)
+        }
+    }
+
+    /// Build one raw HTTP/1.1 response with framing computed from `body`.
+    fn raw_http_response(status: &str, content_type: &str, body: &str) -> Vec<u8> {
+        format!(
+            "HTTP/1.1 {status}\r\n\
+             Content-Type: {content_type}\r\n\
+             Content-Length: {}\r\n\
+             Connection: close\r\n\
+             \r\n\
+             {body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    /// Success body for post-failure retry mints.
+    fn success_bytes() -> Vec<u8> {
+        raw_http_response(
+            "200 OK",
+            "application/json",
+            r#"{"access_token":"jwt-retry","expires_in":3600}"#,
+        )
+    }
+
+    /// Test-only origin server for the deterministic failure tests.
+    ///
+    /// Connection 1 (the leader's mint POST) is held open — no bytes
+    /// written — until the gate flips to `true`; every later connection is
+    /// answered immediately with a success body.
+    struct GatedTokenServer {
+        /// Base URL for `ServiceJwtConfig::token_service_url`.
+        url: String,
+        /// Flip to `true` to release the held leader response.
+        gate: tokio::sync::watch::Sender<bool>,
+        /// Number of mint POSTs received (request line verified).
+        requests: Arc<AtomicUsize>,
+        /// Test-side deterministic signal: released with one permit per
+        /// mint POST whose request head has been received, so a test can
+        /// await the leader's request arrival before acting on the flight
+        /// (e.g. aborting the leader in the cancellation test).
+        mint_arrived: Arc<tokio::sync::Semaphore>,
+    }
+
+    impl GatedTokenServer {
+        async fn spawn(failure: FailureResponse) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind test origin");
+            let url = format!("http://{}", listener.local_addr().expect("local addr"));
+            let (gate_tx, gate_rx) = tokio::sync::watch::channel(false);
+            let requests = Arc::new(AtomicUsize::new(0));
+            let mint_arrived = Arc::new(tokio::sync::Semaphore::new(0));
+            let requests_for_task = requests.clone();
+            let mint_arrived_for_task = mint_arrived.clone();
+            tokio::spawn(async move {
+                let mut conn_index = 0usize;
+                loop {
+                    let Ok((socket, _)) = listener.accept().await else {
+                        return;
+                    };
+                    conn_index += 1;
+                    tokio::spawn(handle_gated_connection(
+                        socket,
+                        conn_index,
+                        gate_rx.clone(),
+                        requests_for_task.clone(),
+                        mint_arrived_for_task.clone(),
+                        failure,
+                    ));
+                }
+            });
+            Self {
+                url,
+                gate: gate_tx,
+                requests,
+                mint_arrived,
+            }
+        }
+    }
+
+    /// Serve one gated-origin connection: read the request head, count the
+    /// mint POST, hold connection 1 until the gate opens, then answer.
+    async fn handle_gated_connection(
+        mut socket: TcpStream,
+        conn_index: usize,
+        mut gate: tokio::sync::watch::Receiver<bool>,
+        requests: Arc<AtomicUsize>,
+        mint_arrived: Arc<tokio::sync::Semaphore>,
+        failure: FailureResponse,
+    ) {
+        // Read the request head so the mint POST is fully received. Only a
+        // POST on the mint path counts as a mint attempt.
+        let mut head = Vec::new();
+        let mut buf = [0u8; 1024];
+        let _ = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match socket.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(k) => {
+                        head.extend_from_slice(&buf[..k]);
+                        if head.windows(4).any(|w| w == &b"\r\n\r\n"[..]) || head.len() > 16 * 1024
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+        .await;
+        if head.starts_with(b"POST /tokens/service-jwt") {
+            requests.fetch_add(1, Ordering::SeqCst);
+            mint_arrived.add_permits(1);
+        }
+        // Connection 1 is the leader's mint: hold it open (nothing written)
+        // until the test opens the gate — the mint provably cannot complete
+        // before the test has observed every waiter joining the flight.
+        if conn_index == 1 {
+            while !*gate.borrow_and_update() {
+                if gate.changed().await.is_err() {
+                    // Gate dropped: the test is over, no response needed.
+                    return;
+                }
+            }
+        }
+        let response = if conn_index == 1 {
+            failure.raw_bytes()
+        } else {
+            success_bytes()
+        };
+        let _ = socket.write_all(&response).await;
+        let _ = socket.shutdown().await;
+    }
+
+    /// Fixture PEM: the failure paths never sign locally, but the cache is
+    /// wired with the same identity as the integration tests.
+    const FAILURE_TEST_PRIVATE_PEM: &str = include_str!("../tests/fixtures/test_private.pem");
+
+    /// Cache wired to the gated origin with the standard test identity
+    /// (mirrors `concurrent_cache()` in tests/service_jwt_test.rs).
+    fn gated_cache(uri: String) -> Arc<ServiceJwtCache> {
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("reqwest client");
+        Arc::new(ServiceJwtCache::new(
+            ServiceJwtConfig {
+                token_service_url: uri,
+                bootstrap_token: "bt-test".into(),
+                caller_service_name: "test-svc".into(),
+                caller_tenant: 1,
+                refresh_skew: Duration::from_secs(60),
+                request_timeout: Duration::from_secs(5),
+            },
+            http,
+            FAILURE_TEST_PRIVATE_PEM.to_string(),
+        ))
+    }
+
+    /// Concurrent callers on one flight in the failure tests.
+    const FAILURE_TEST_CALLERS: usize = 8;
+
+    /// Deterministic shared-failure harness (replaces the barrier + 500 ms
+    /// delay window): await the leader's flight registration, await
+    /// registration of ALL `callers - 1` waiters on THAT flight, and only
+    /// then release the failure response. Asserts singleflight collapse
+    /// (exactly one mint) and post-failure recovery: the failed flight is
+    /// cleaned up, the next caller re-mints and succeeds, then the cache
+    /// serves without further mints. Returns every caller's error.
+    async fn deterministic_shared_mint_failure(failure: FailureResponse) -> Vec<ServiceJwtError> {
+        let callers = FAILURE_TEST_CALLERS;
+        let server = GatedTokenServer::spawn(failure).await;
+        let cache = gated_cache(server.url.clone());
+
+        // 1. Leader registers its flight — awaited, never slept on.
+        let leader_cache = cache.clone();
+        let leader = tokio::spawn(async move { leader_cache.get("iam-service").await });
+        let _ = tokio::time::timeout(Duration::from_secs(10), cache.flight_registered.acquire())
+            .await
+            .expect("no deadlock: leader must register its flight")
+            .expect("semaphore not closed");
+
+        // 2. Grab the flight's waiter-join signal while the registry entry
+        //    is held open by the gated response.
+        let flight_join = cache
+            .inflight
+            .lock()
+            .expect("service-jwt inflight registry poisoned")
+            .get("iam-service:1")
+            .map(|handle| handle.waiter_joined.clone())
+            .expect("leader flight must be registered");
+
+        // 3. Spawn the waiters and await their registration — one permit per
+        //    waiter on that exact flight, acquired as a single batch.
+        let mut handles = Vec::with_capacity(callers);
+        for _ in 1..callers {
+            let cache = cache.clone();
+            handles.push(tokio::spawn(async move { cache.get("iam-service").await }));
+        }
+        let _ = tokio::time::timeout(
+            Duration::from_secs(10),
+            flight_join.acquire_many((callers - 1) as u32),
+        )
+        .await
+        .expect("no deadlock: every waiter must register on the leader's flight")
+        .expect("semaphore not closed");
+
+        // 4. Every caller is now provably on the flight: release the held
+        //    failure response.
+        server.gate.send(true).expect("gate receiver alive");
+
+        // 5. Leader and waiters share the failed mint: collect the leader's
+        //    own error first, then every waiter's.
+        let mut errors = Vec::with_capacity(callers);
+        let leader_res = tokio::time::timeout(Duration::from_secs(10), leader)
+            .await
+            .expect("no deadlock: failed mint must not block the leader")
+            .expect("leader task must not panic");
+        errors.push(leader_res.expect_err("the leader must observe the failed mint"));
+        for h in handles {
+            let res = tokio::time::timeout(Duration::from_secs(10), h)
+                .await
+                .expect("no deadlock: failed mint must not block waiters")
+                .expect("caller task must not panic");
+            errors.push(res.expect_err("every waiter must share the failed mint"));
+        }
+        assert_eq!(
+            errors.len(),
+            callers,
+            "all {callers} concurrent callers (1 leader + {callers} - 1 waiters) must share \
+             the failed mint"
+        );
+        assert_eq!(
+            server.requests.load(Ordering::SeqCst),
+            1,
+            "one failed mint must collapse all {callers} callers into ONE attempt: \
+             exactly one leader, all {callers} - 1 others waiters on that flight"
+        );
+
+        // 6. Failed flight must be cleaned up: the next caller becomes a
+        //    fresh leader and mints successfully; afterwards the cache
+        //    serves normally with zero further mints.
+        let retry = tokio::time::timeout(Duration::from_secs(10), cache.get("iam-service"))
+            .await
+            .expect("no deadlock: retry mint must complete")
+            .expect("retry mint after failed flight must succeed");
+        assert_eq!(retry, "jwt-retry");
+        assert_eq!(cache.get("iam-service").await.unwrap(), "jwt-retry");
+        assert_eq!(server.requests.load(Ordering::SeqCst), 2);
+
+        errors
+    }
+
+    /// SJA-01 Test 4 (deterministic): the first mint FAILS — concurrent
+    /// waiters share the failure without deadlocking, and a NEW request
+    /// afterwards can mint successfully and prime the cache again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn singleflight_failed_mint_is_shared_then_retryable() {
+        let errors = deterministic_shared_mint_failure(FailureResponse::ServerError).await;
+        assert_eq!(
+            errors.len(),
+            FAILURE_TEST_CALLERS,
+            "all concurrent callers must share the failed mint"
+        );
+    }
+
+    /// Assert every caller observed the same classification and the exact
+    /// same diagnostics — classification consistency, not just `is_err()`.
+    fn assert_all_callers_share_classification(
+        errors: &[ServiceJwtError],
+        expected: fn(&ServiceJwtError) -> bool,
+        expected_label: &str,
+    ) {
+        assert!(
+            !errors.is_empty(),
+            "test must have one leader and at least one waiter"
+        );
+        for e in errors {
+            assert!(
+                expected(e),
+                "every caller (leader and waiters) must classify as {expected_label}, got: {e}"
+            );
+        }
+        let first = errors[0].to_string();
+        assert!(
+            errors.iter().all(|e| e.to_string() == first),
+            "waiters must carry the leader's exact diagnostics: {errors:?}"
+        );
+    }
+
+    /// P2 (deterministic): bootstrap rejected (401) — leader AND waiters all
+    /// observe `AuthFailed`, never a downgraded `Internal`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn singleflight_auth_failure_classification_is_shared() {
+        let errors = deterministic_shared_mint_failure(FailureResponse::Unauthorized).await;
+        assert_all_callers_share_classification(
+            &errors,
+            |e| matches!(e, ServiceJwtError::AuthFailed(_)),
+            "AuthFailed",
+        );
+    }
+
+    /// P2 (deterministic): token-service returns a shapeless 200 — leader
+    /// AND waiters all observe `ParseFailed` with identical diagnostics.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn singleflight_parse_failure_classification_is_shared() {
+        let errors = deterministic_shared_mint_failure(FailureResponse::BadJson).await;
+        assert_all_callers_share_classification(
+            &errors,
+            |e| matches!(e, ServiceJwtError::ParseFailed(_)),
+            "ParseFailed",
+        );
+    }
+
+    /// P2 (deterministic): token-service request fails (HTTP 500 through
+    /// `error_for_status`) — the leader keeps the original reqwest-backed
+    /// `TokenServiceUnavailable`; each waiter reconstructs the SAME transport
+    /// classification as `TokenServiceUnavailableMessage` (`reqwest::Error`
+    /// is not cloneable and has no public constructor) with the same Display
+    /// prefix and diagnostics. The registration semaphores prove the split:
+    /// exactly one mint happened, so exactly one caller holds the leader
+    /// form and all others hold the waiter form.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn singleflight_transport_failure_classification_is_shared() {
+        let errors = deterministic_shared_mint_failure(FailureResponse::ServerError).await;
+        let leader_form = errors
+            .iter()
+            .filter(|e| matches!(e, ServiceJwtError::TokenServiceUnavailable(_)))
+            .count();
+        let waiter_form = errors
+            .iter()
+            .filter(|e| matches!(e, ServiceJwtError::TokenServiceUnavailableMessage(_)))
+            .count();
+        assert_eq!(
+            leader_form + waiter_form,
+            errors.len(),
+            "every caller must be transport-classified, got: {errors:?}"
+        );
+        assert_eq!(
+            leader_form, 1,
+            "exactly the leader holds the original reqwest-backed variant"
+        );
+        assert_eq!(
+            waiter_form,
+            errors.len() - 1,
+            "every waiter reconstructs the same transport classification"
+        );
+        // Same Display prefix and same diagnostics: classification-identical
+        // output for leader and waiters.
+        let first = errors[0].to_string();
+        assert!(
+            errors.iter().all(|e| e.to_string() == first),
+            "transport Display (classification + diagnostics) must be identical: {errors:?}"
+        );
+    }
+
+    /// SJA-01 Test 5b (deterministic): cancelling the MINTING (leader)
+    /// request must not leave a permanent lock — the waiter fails fast
+    /// instead of hanging, and a fresh caller becomes a new leader and mints
+    /// successfully. The gate is never opened, so the leader's POST is held
+    /// open until the abort: the waiter is provably registered on that
+    /// flight when the leader dies.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn singleflight_leader_cancellation_leaves_no_permanent_lock() {
+        let server = GatedTokenServer::spawn(FailureResponse::ServerError).await;
+        let cache = gated_cache(server.url.clone());
+
+        let leader_cache = cache.clone();
+        let leader = tokio::spawn(async move { leader_cache.get("iam-service").await });
+        // Leader registers its flight — awaited, never slept on.
+        let _ = tokio::time::timeout(Duration::from_secs(10), cache.flight_registered.acquire())
+            .await
+            .expect("no deadlock: leader must register its flight")
+            .expect("semaphore not closed");
+        let flight_join = cache
+            .inflight
+            .lock()
+            .expect("service-jwt inflight registry poisoned")
+            .get("iam-service:1")
+            .map(|handle| handle.waiter_joined.clone())
+            .expect("leader flight must be registered");
+
+        let waiter_cache = cache.clone();
+        let waiter = tokio::spawn(async move { waiter_cache.get("iam-service").await });
+        // The waiter is provably registered on the leader's flight.
+        let _ = tokio::time::timeout(Duration::from_secs(10), flight_join.acquire_many(1))
+            .await
+            .expect("no deadlock: waiter must register on the leader's flight")
+            .expect("semaphore not closed");
+
+        // The leader's mint POST is provably on the wire (request head
+        // received by the gated origin) — awaited, never slept on — so the
+        // cancellation below always kills a genuinely in-flight HTTP call.
+        let _ = tokio::time::timeout(Duration::from_secs(10), server.mint_arrived.acquire())
+            .await
+            .expect("no deadlock: leader mint POST must reach the origin")
+            .expect("semaphore not closed");
+
+        // Cancel the minting request while its HTTP call is held open.
+        leader.abort();
+
+        // The waiter must observe the cancelled mint quickly — not hang
+        // forever. A cancelled flight has no mint classification to share,
+        // so waiters get the recoverable `Internal` classification (never a
+        // token, never a misclassified mint failure).
+        let started = std::time::Instant::now();
+        let res = tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .expect("waiter deadlocked on a cancelled leader")
+            .expect("waiter task must not panic")
+            .expect_err("waiter of a cancelled leader must get an error, never a token");
+        assert!(
+            matches!(res, ServiceJwtError::Internal(_)),
+            "waiter of a cancelled leader must get the recoverable Internal classification, got: {res}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "waiter must fail fast after the leader was cancelled (took {:?})",
+            started.elapsed()
+        );
+
+        // No permanent lock: a fresh caller becomes a new leader and mints.
+        let tok = tokio::time::timeout(Duration::from_secs(10), cache.get("iam-service"))
+            .await
+            .expect("no deadlock after cancelled leader")
+            .expect("fresh mint after cancelled leader must succeed");
+        assert_eq!(tok, "jwt-retry");
+
+        // Cache consistency afterwards: further callers hit the cache.
+        assert_eq!(cache.get("iam-service").await.unwrap(), "jwt-retry");
+        assert_eq!(
+            server.requests.load(Ordering::SeqCst),
+            2,
+            "exactly the cancelled attempt plus one fresh mint"
         );
     }
 }
