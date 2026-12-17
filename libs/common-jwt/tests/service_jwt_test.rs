@@ -501,14 +501,18 @@ async fn singleflight_leader_cancellation_leaves_no_permanent_lock() {
     leader.abort();
 
     // The waiter must observe the cancelled mint quickly — not hang forever.
+    // A cancelled flight has no mint classification to share, so waiters get
+    // the recoverable `Internal` classification (never a token, never a
+    // misclassified mint failure).
     let started = std::time::Instant::now();
     let res = tokio::time::timeout(Duration::from_secs(5), waiter)
         .await
         .expect("waiter deadlocked on a cancelled leader")
-        .expect("waiter task must not panic");
+        .expect("waiter task must not panic")
+        .expect_err("waiter of a cancelled leader must get an error, never a token");
     assert!(
-        res.is_err(),
-        "waiter of a cancelled leader must get an error, never a token"
+        matches!(res, ServiceJwtError::Internal(_)),
+        "waiter of a cancelled leader must get the recoverable Internal classification, got: {res}"
     );
     assert!(
         started.elapsed() < Duration::from_secs(2),
@@ -570,5 +574,185 @@ async fn singleflight_cache_hit_after_first_mint() {
         mint_request_count(&server).await,
         1,
         "cache hits must not trigger any additional mint"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// SJA-01 P2: Leader / Waiter error-classification consistency (2026-12-17)
+//
+// One shared mint must present the SAME error classification to the leader
+// and every waiter. The failing response is delayed so all callers released
+// by the barrier join the leader's flight while the mint is still running;
+// the mint-count assertions then PROVE the intended shape rather than hoping
+// for it: exactly one POST means exactly one leader, and with N callers all
+// N-1 others must have been waiters sharing that flight (any caller that
+// missed the flight would have re-minted — and hit the success mock, which
+// the all-failed assertion rejects).
+// ---------------------------------------------------------------------------
+
+/// Run `CALLERS` concurrent cold `get()` calls against a token-service whose
+/// FIRST mint fails with `failing` (delayed inside so the waiters join the
+/// leader's flight) and whose later mints succeed. Asserts singleflight
+/// collapse (exactly one mint) and post-failure recovery: the failed flight
+/// is cleaned up, the next caller re-mints and succeeds, then the cache
+/// serves without further mints. Returns every caller's error.
+async fn concurrent_failed_mint_errors(
+    failing: wiremock::ResponseTemplate,
+) -> Vec<ServiceJwtError> {
+    use tokio::sync::Barrier;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const CALLERS: usize = 8;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .respond_with(failing.set_delay(Duration::from_millis(500)))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(
+            {"access_token": "jwt-retry", "expires_in": 3600}
+        )))
+        .mount(&server)
+        .await;
+
+    let cache = concurrent_cache(server.uri());
+    let barrier = Arc::new(Barrier::new(CALLERS + 1));
+    let mut handles = Vec::with_capacity(CALLERS);
+    for _ in 0..CALLERS {
+        let cache = cache.clone();
+        let barrier = barrier.clone();
+        handles.push(tokio::spawn(async move {
+            barrier.wait().await;
+            cache.get("iam-service").await
+        }));
+    }
+    barrier.wait().await;
+
+    let mut errors = Vec::with_capacity(CALLERS);
+    for h in handles {
+        let res = tokio::time::timeout(Duration::from_secs(10), h)
+            .await
+            .expect("no deadlock: failed mint must not block waiters")
+            .expect("caller task must not panic");
+        errors.push(res.expect_err("every caller must share the failed mint"));
+    }
+    assert_eq!(
+        mint_request_count(&server).await,
+        1,
+        "one failed mint must collapse all callers into ONE attempt: \
+         exactly one leader, all {CALLERS} - 1 others waiters on that flight"
+    );
+
+    // Failed flight must be cleaned up: the next caller becomes a fresh
+    // leader and mints successfully; afterwards the cache serves normally.
+    assert_eq!(cache.get("iam-service").await.unwrap(), "jwt-retry");
+    assert_eq!(cache.get("iam-service").await.unwrap(), "jwt-retry");
+    assert_eq!(mint_request_count(&server).await, 2);
+
+    errors
+}
+
+/// Assert every caller observed the same classification and the exact same
+/// diagnostics — classification consistency, not just `is_err()`.
+fn assert_all_callers_share_classification(
+    errors: &[ServiceJwtError],
+    expected: fn(&ServiceJwtError) -> bool,
+    expected_label: &str,
+) {
+    assert!(
+        !errors.is_empty(),
+        "test must have one leader and at least one waiter"
+    );
+    for e in errors {
+        assert!(
+            expected(e),
+            "every caller (leader and waiters) must classify as {expected_label}, got: {e}"
+        );
+    }
+    let first = errors[0].to_string();
+    assert!(
+        errors.iter().all(|e| e.to_string() == first),
+        "waiters must carry the leader's exact diagnostics: {errors:?}"
+    );
+}
+
+/// P2: bootstrap rejected (401) — leader AND waiters all observe
+/// `AuthFailed`, never a downgraded `Internal`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn singleflight_auth_failure_classification_is_shared() {
+    use wiremock::ResponseTemplate;
+
+    let errors =
+        concurrent_failed_mint_errors(ResponseTemplate::new(401).set_body_string("unauthorized"))
+            .await;
+    assert_all_callers_share_classification(
+        &errors,
+        |e| matches!(e, ServiceJwtError::AuthFailed(_)),
+        "AuthFailed",
+    );
+}
+
+/// P2: token-service returns a shapeless 200 — leader AND waiters all
+/// observe `ParseFailed` with identical diagnostics.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn singleflight_parse_failure_classification_is_shared() {
+    use wiremock::ResponseTemplate;
+
+    let errors = concurrent_failed_mint_errors(
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({"unexpected": "shape"})),
+    )
+    .await;
+    assert_all_callers_share_classification(
+        &errors,
+        |e| matches!(e, ServiceJwtError::ParseFailed(_)),
+        "ParseFailed",
+    );
+}
+
+/// P2: token-service request fails (HTTP 500 through `error_for_status`) —
+/// the leader keeps the original reqwest-backed
+/// `TokenServiceUnavailable`; each waiter reconstructs the SAME transport
+/// classification as `TokenServiceUnavailableMessage` (`reqwest::Error` is
+/// not cloneable and has no public constructor) with the same Display
+/// prefix and diagnostics. Exactly one mint happened, so exactly one caller
+/// holds the leader form and all others hold the waiter form.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn singleflight_transport_failure_classification_is_shared() {
+    use wiremock::ResponseTemplate;
+
+    let errors =
+        concurrent_failed_mint_errors(ResponseTemplate::new(500).set_body_string("boom")).await;
+    let leader_form = errors
+        .iter()
+        .filter(|e| matches!(e, ServiceJwtError::TokenServiceUnavailable(_)))
+        .count();
+    let waiter_form = errors
+        .iter()
+        .filter(|e| matches!(e, ServiceJwtError::TokenServiceUnavailableMessage(_)))
+        .count();
+    assert_eq!(
+        leader_form + waiter_form,
+        errors.len(),
+        "every caller must be transport-classified, got: {errors:?}"
+    );
+    assert_eq!(
+        leader_form, 1,
+        "exactly the leader holds the original reqwest-backed variant"
+    );
+    assert_eq!(
+        waiter_form,
+        errors.len() - 1,
+        "every waiter reconstructs the same transport classification"
+    );
+    // Same Display prefix and same diagnostics: classification-identical
+    // output for leader and waiters.
+    let first = errors[0].to_string();
+    assert!(
+        errors.iter().all(|e| e.to_string() == first),
+        "transport Display (classification + diagnostics) must be identical: {errors:?}"
     );
 }

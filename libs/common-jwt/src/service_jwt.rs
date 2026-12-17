@@ -20,6 +20,13 @@ pub struct ServiceJwtConfig {
 pub enum ServiceJwtError {
     #[error("token-service request failed: {0}")]
     TokenServiceUnavailable(#[from] reqwest::Error),
+    /// Transport failure surfaced to singleflight WAITERS: the leader's
+    /// original `reqwest::Error` is neither `Clone` nor publicly
+    /// constructible, so waiters cannot rebuild it. They instead get this
+    /// variant — the same token-service-unavailable classification with the
+    /// same Display prefix and the original diagnostics as a message.
+    #[error("token-service request failed: {0}")]
+    TokenServiceUnavailableMessage(String),
     #[error("token-service response parse failed: {0}")]
     ParseFailed(String),
     #[error("auth failure: {0}")]
@@ -37,12 +44,56 @@ struct ServiceJwtInner {
     params: HashMap<String, (String, i64, bool)>,
 }
 
+/// Cloneable classification of one mint failure, published by the leader and
+/// reconstructed by every waiter on that flight, so leader and waiters always
+/// observe the SAME error classification for one shared mint.
+///
+/// `ServiceJwtError` itself cannot be shared: it is not `Clone` because
+/// `TokenServiceUnavailable` owns a `reqwest::Error`, which holds a boxed
+/// source chain and has no public constructor. The failure is therefore
+/// carried as a classification tag plus the original diagnostic message.
+#[derive(Clone, Debug, PartialEq)]
+enum MintFailure {
+    /// Token-service request failed at the transport/HTTP level (connect
+    /// error, timeout, non-success status). The original `reqwest::Error`
+    /// cannot be rebuilt, so this carries its formatted message and
+    /// reconstructs as `ServiceJwtError::TokenServiceUnavailableMessage`.
+    Transport(String),
+    ParseFailed(String),
+    AuthFailed(String),
+    Internal(String),
+}
+
+impl MintFailure {
+    /// Capture the leader error's classification and diagnostics.
+    fn classify(e: &ServiceJwtError) -> Self {
+        match e {
+            ServiceJwtError::TokenServiceUnavailable(err) => {
+                MintFailure::Transport(err.to_string())
+            }
+            ServiceJwtError::TokenServiceUnavailableMessage(msg) => {
+                MintFailure::Transport(msg.clone())
+            }
+            ServiceJwtError::ParseFailed(msg) => MintFailure::ParseFailed(msg.clone()),
+            ServiceJwtError::AuthFailed(msg) => MintFailure::AuthFailed(msg.clone()),
+            ServiceJwtError::Internal(msg) => MintFailure::Internal(msg.clone()),
+        }
+    }
+
+    /// Rebuild an error of the SAME variant/classification for waiters.
+    fn into_service_jwt_error(self) -> ServiceJwtError {
+        match self {
+            MintFailure::Transport(msg) => ServiceJwtError::TokenServiceUnavailableMessage(msg),
+            MintFailure::ParseFailed(msg) => ServiceJwtError::ParseFailed(msg),
+            MintFailure::AuthFailed(msg) => ServiceJwtError::AuthFailed(msg),
+            MintFailure::Internal(msg) => ServiceJwtError::Internal(msg),
+        }
+    }
+}
+
 /// Outcome of one in-flight mint, published by the leader and shared with
-/// all waiters on that cache key. `Err` carries a formatted message because
-/// `ServiceJwtError` is not `Clone` (`reqwest::Error` holds a boxed source
-/// and cannot be cloned): waiters wrap it in `ServiceJwtError::Internal`,
-/// while the leader itself returns the original error variant.
-type SharedMintOutcome = Arc<Result<String, String>>;
+/// all waiters on that cache key.
+type SharedMintOutcome = Arc<Result<String, MintFailure>>;
 
 /// Registration slot for the mint currently running for one cache key.
 /// Waiters clone the receiver; the leader publishes exactly one
@@ -232,11 +283,10 @@ impl ServiceJwtCache {
                         (Ok(token), published)
                     }
                     Err(e) => {
-                        // `ServiceJwtError` is not `Clone`, so waiters share
-                        // the formatted message; this caller keeps the
-                        // original error variant.
-                        let message = format!("service-jwt mint failed: {e}");
-                        let published: SharedMintOutcome = Arc::new(Err(message));
+                        // Waiters share the classification + diagnostics via
+                        // the clonable `MintFailure`; this caller keeps the
+                        // original error untouched.
+                        let published: SharedMintOutcome = Arc::new(Err(MintFailure::classify(&e)));
                         (Err(e), published)
                     }
                 };
@@ -254,7 +304,9 @@ impl ServiceJwtCache {
                     if let Some(outcome) = rx.borrow_and_update().clone() {
                         return match outcome.as_ref() {
                             Ok(token) => Ok(token.clone()),
-                            Err(message) => Err(ServiceJwtError::Internal(message.clone())),
+                            // Reconstruct the leader's error classification,
+                            // never a downgraded `Internal`.
+                            Err(failure) => Err(failure.clone().into_service_jwt_error()),
                         };
                     }
                     // The channel closes only if the leader vanished without
@@ -413,5 +465,73 @@ impl ServiceJwtCache {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SJA-01 P2: the shared `MintFailure` representation must preserve the
+    /// classification for EVERY variant — a waiter reconstructing from it
+    /// must get the same classification (and diagnostics) the leader got,
+    /// never a downgraded `Internal`. `reqwest::Error` has no public
+    /// constructor, so the transport case uses a real connection-refused
+    /// error (nothing listens on this port).
+    #[tokio::test]
+    async fn mint_failure_classification_is_preserved_for_every_variant() {
+        let transport_err = reqwest::get("http://127.0.0.1:1/")
+            .await
+            .expect_err("nothing listens on port 1: connection must be refused");
+
+        // Transport: leader keeps the original reqwest-backed variant; a
+        // waiter reconstructs the message-carried variant with the SAME
+        // transport classification, Display prefix and diagnostics.
+        let leader = ServiceJwtError::TokenServiceUnavailable(transport_err);
+        let waiter = MintFailure::classify(&leader).into_service_jwt_error();
+        assert!(
+            matches!(waiter, ServiceJwtError::TokenServiceUnavailableMessage(_)),
+            "waiter must reconstruct the transport classification, got: {waiter}"
+        );
+        assert_eq!(
+            leader.to_string(),
+            waiter.to_string(),
+            "transport Display (classification + diagnostics) must be identical"
+        );
+
+        // The remaining variants reconstruct EXACTLY: same variant, same
+        // message.
+        let exact_cases = [
+            ServiceJwtError::ParseFailed("bad json".into()),
+            ServiceJwtError::AuthFailed("bootstrap rejected".into()),
+            ServiceJwtError::Internal("boom".into()),
+            // A message-carried transport failure re-classifies as transport.
+            ServiceJwtError::TokenServiceUnavailableMessage("timeout".into()),
+        ];
+        for original in exact_cases {
+            let reconstructed = MintFailure::classify(&original).into_service_jwt_error();
+            assert_eq!(
+                original.to_string(),
+                reconstructed.to_string(),
+                "waiter must get the leader's exact classification and message"
+            );
+            assert_eq!(
+                MintFailure::classify(&original),
+                MintFailure::classify(&reconstructed),
+                "classification tag must round-trip unchanged"
+            );
+        }
+    }
+
+    /// MintFailure is the shared type: it must be cloneable so one published
+    /// outcome can be handed to arbitrarily many waiters.
+    #[test]
+    fn mint_failure_is_cloneable() {
+        let failure = MintFailure::AuthFailed("bootstrap rejected".into());
+        let shared = failure.clone();
+        assert_eq!(
+            shared.into_service_jwt_error().to_string(),
+            "auth failure: bootstrap rejected"
+        );
     }
 }
