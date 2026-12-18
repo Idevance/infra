@@ -4,7 +4,7 @@
 - Version: 0.2
 - Date: 2026-12-17
 - Related standard: [ADR-009 — Rust SDK HTTP Transport Standard](ADR-009-rust-sdk-http-transport-standard.md)
-- Target implementation crate path: `sdk/rust/digua-http-client` (the current package is `digua_http_client`; its target name after the namespace migration is `digua_http_client`)
+- Target implementation crate path: `sdk/rust/digua-http-client` (Cargo package: `digua_http_client`)
 - First migration consumer: `sdk/rust/file-service-sdk`
 
 ## 1. Purpose
@@ -15,7 +15,7 @@ This is an API design proposal only. It does not authorize implementation, depen
 
 ## 2. Audited baseline
 
-The design is based on `main` at `7754d9e562b01df08ca7259bd94aa7419d050bc8`. The package identifiers in this proposal use the target `idevance_*` names; the audited baseline at that commit still contains the `digua_*` package identifiers.
+The design is based on `main` at `7754d9e562b01df08ca7259bd94aa7419d050bc8`. This proposal retains the existing `digua_*` package identifiers used by the audited baseline; no crate-namespace migration is proposed.
 
 Current observations:
 
@@ -23,9 +23,9 @@ Current observations:
 - `HttpResponse` contains only `status: u16` and `body: String`; the reqwest implementation consumes responses through `resp.text()`.
 - `KudiWebClient` resolves its existing Client Credentials bearer token before calling the transport. Explicit bearer passthrough is also supported.
 - `HttpTransport` is public and can have downstream implementations. Adding required trait methods would be a source-breaking change.
-- At the audited baseline, the File SDK package is `digua_file_sdk` (target name after the namespace migration: `digua_file_sdk`); it has a `KudiWebClient` plus a separate `reqwest::Client`. Multipart upload and byte download use the latter.
+- At the audited baseline, the File SDK package is `digua_file_sdk`; it has a `KudiWebClient` plus a separate `reqwest::Client`. Multipart upload and byte download use the latter.
 - File download currently calls `Response::bytes()`, buffering the complete response in memory; it is not streaming.
-- The four other service SDK manifests depend on the baseline package `digua_http_client` (target package name: `digua_http_client`) without a direct `reqwest` dependency.
+- The four other service SDK manifests depend on `digua_http_client` without a direct `reqwest` dependency.
 
 ## 3. Design principles
 
