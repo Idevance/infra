@@ -89,6 +89,13 @@ async fn main() -> anyhow::Result<()> {
         String::new(),
     ));
 
+    // SJA-02: background service-JWT renewal, fed from the same shutdown
+    // channel as the JWKS loop. The shutdown task sends `true` before the
+    // process exits; a mint still in flight (≤ request_timeout) is abandoned
+    // by `exit(0)` — harmless, recorded in the SJA-02 design.
+    let _service_jwt_loop =
+        notification_service::start_service_jwt_refresh_loop(service_jwt.clone(), &jwks_shutdown);
+
     let resilient = Arc::new(ResilientClient::new(
         reqwest::Client::new(),
         ResilienceConfig::default(),

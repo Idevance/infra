@@ -1,6 +1,7 @@
 use crate::sign_token;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -155,6 +156,11 @@ pub struct ServiceJwtCache {
     config: ServiceJwtConfig,
     http: reqwest::Client,
     private_key_pem: String,
+    /// Single-start guard for the background renewal loop (SJA-02, T-10):
+    /// exactly one loop may ever run per cache instance. Restarting a
+    /// stopped loop requires a fresh cache, matching the per-service
+    /// lifetime model.
+    loop_started: AtomicBool,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +183,7 @@ impl ServiceJwtCache {
             config,
             http,
             private_key_pem,
+            loop_started: AtomicBool::new(false),
         }
     }
 
@@ -475,9 +482,52 @@ impl ServiceJwtCache {
         self.mint(key, &target, tid, ct).await
     }
 
-    pub fn spawn_refresh_loop(self: Arc<Self>, mut shutdown: tokio::sync::watch::Receiver<bool>) {
+    /// Start the background renewal loop and return the task's
+    /// `JoinHandle<()>` so callers can observe or await loop exit.
+    ///
+    /// Lifecycle rules (SJA-02):
+    /// - Exactly one loop per cache: a duplicate call logs a warning and
+    ///   returns an immediately completed handle (single-start guard,
+    ///   acceptance scenario T-10). Restarting a stopped loop requires a
+    ///   fresh cache instance.
+    /// - The loop exits on an explicit shutdown `true` AND on channel
+    ///   closure. Before SJA-02 a dropped sender silently stalled all
+    ///   renewals while the task spun forever: `shutdown.changed()` stayed
+    ///   immediately ready and starved the freshly recreated `sleep`
+    ///   future every iteration (Phase A finding N-1, proven by harness
+    ///   test A4). Channel closure is now an exit, not a spin.
+    /// - A zero `refresh_skew` no longer produces a zero tick interval;
+    ///   the interval is clamped to a 1 s floor with a warning (Phase A
+    ///   findings N-2 / O-3). Construction behaviour is unchanged.
+    pub fn spawn_refresh_loop(
+        self: Arc<Self>,
+        mut shutdown: tokio::sync::watch::Receiver<bool>,
+    ) -> tokio::task::JoinHandle<()> {
+        if self
+            .loop_started
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            tracing::warn!(
+                "service-jwt refresh loop already started for this cache; ignoring duplicate start"
+            );
+            return tokio::spawn(async {});
+        }
+        let interval = {
+            let half = self.config.refresh_skew / 2;
+            if half.is_zero() {
+                tracing::warn!(
+                    "service-jwt refresh_skew is zero; clamping the tick interval to 1s to avoid a hot loop"
+                );
+                Duration::from_secs(1)
+            } else {
+                half
+            }
+        };
+        tracing::info!(
+            "service-jwt refresh loop started (tick interval {:?})",
+            interval
+        );
         tokio::spawn(async move {
-            let interval = self.config.refresh_skew / 2;
             loop {
                 tokio::select! {
                     _ = tokio::time::sleep(interval) => {
@@ -486,18 +536,43 @@ impl ServiceJwtCache {
                             .unwrap_or_default();
                         for k in keys {
                             if self.try_get_cached(&k).await.is_none() {
-                                if let Err(e) = self.refresh_by_key(&k).await {
-                                    tracing::warn!("service-jwt refresh for {} failed: {}", k, e);
+                                match self.refresh_by_key(&k).await {
+                                    Ok(_) => {
+                                        tracing::debug!("service-jwt renewed for key {}", k);
+                                    }
+                                    Err(ServiceJwtError::AuthFailed(msg)) => {
+                                        // Bootstrap rejected: permanent until the
+                                        // credential is rotated (SJA-04). Keep
+                                        // retrying at tick cadence, but make it
+                                        // impossible to mistake for an outage.
+                                        tracing::error!(
+                                            "service-jwt refresh for {} failed permanently \
+                                             (bootstrap rejected; credential rotation is SJA-04 \
+                                             scope): auth failure: {}",
+                                            k,
+                                            msg
+                                        );
+                                    }
+                                    Err(e) => {
+                                        tracing::warn!("service-jwt refresh for {} failed: {}", k, e);
+                                    }
                                 }
                             }
                         }
                     }
-                    _ = shutdown.changed() => {
-                        if *shutdown.borrow() { break; }
+                    res = shutdown.changed() => {
+                        // Exit on an explicit `true` or on channel closure
+                        // (sender dropped without sending). Both mean the
+                        // process is going away; spinning would only burn
+                        // CPU while renewals are already dead.
+                        if res.is_err() || *shutdown.borrow() {
+                            break;
+                        }
                     }
                 }
             }
-        });
+            tracing::warn!("service-jwt refresh loop stopped");
+        })
     }
 }
 
@@ -1063,6 +1138,454 @@ mod tests {
             server.requests.load(Ordering::SeqCst),
             2,
             "exactly the cancelled attempt plus one fresh mint"
+        );
+    }
+}
+
+// -----------------------------------------------------------------------
+// SJA-02: background renewal loop lifecycle tests (acceptance T-2…T-10).
+//
+// These live in-crate on purpose: `cargo test --workspace --lib` (Logic
+// Tests stage A and Public Release) runs them in CI without touching the
+// `scripts/test-logic.js` integration allowlist. The origin is a raw-TCP
+// stand-in for token-service (wiremock's synchronous `Respond` cannot hold
+// or switch responses), counting mints, recording seen `tid` values and
+// switching between success and 500 responses at runtime for recovery
+// tests. Ticks run at 100 ms (`refresh_skew` 200 ms) with generous sleep
+// margins — no sleep-based wait-guessing, per the SJA-01 §4.2 lesson.
+// -----------------------------------------------------------------------
+
+#[cfg(test)]
+mod refresh_loop_tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum OriginMode {
+        /// 200 with `expires_in` seconds; 0 keeps the token permanently
+        /// inside the refresh window.
+        Success(u64),
+        /// 500 → `TokenServiceUnavailable`.
+        Fail500,
+    }
+
+    struct LoopOrigin {
+        uri: String,
+        mints: Arc<AtomicUsize>,
+        default: Arc<Mutex<OriginMode>>,
+        routing: Arc<Mutex<HashMap<String, OriginMode>>>,
+        seen_tids: Arc<Mutex<Vec<i64>>>,
+    }
+
+    async fn spawn_origin(mode: OriginMode, delay_ms: u64) -> LoopOrigin {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mints = Arc::new(AtomicUsize::new(0));
+        let seq = Arc::new(AtomicUsize::new(0));
+        let default = Arc::new(Mutex::new(mode));
+        let routing = Arc::new(Mutex::new(HashMap::new()));
+        let seen_tids = Arc::new(Mutex::new(Vec::new()));
+        let (m2, s2, d2, r2, t2) = (
+            mints.clone(),
+            seq.clone(),
+            default.clone(),
+            routing.clone(),
+            seen_tids.clone(),
+        );
+        tokio::spawn(async move {
+            loop {
+                let (sock, _) = match listener.accept().await {
+                    Ok(x) => x,
+                    Err(_) => break,
+                };
+                let (m, s, d, r, t) = (m2.clone(), s2.clone(), d2.clone(), r2.clone(), t2.clone());
+                tokio::spawn(async move {
+                    let _ = answer(sock, d, r, delay_ms, m, s, t).await;
+                });
+            }
+        });
+        LoopOrigin {
+            uri: format!("http://{addr}"),
+            mints,
+            default,
+            routing,
+            seen_tids,
+        }
+    }
+
+    async fn answer(
+        mut sock: tokio::net::TcpStream,
+        default: Arc<Mutex<OriginMode>>,
+        routing: Arc<Mutex<HashMap<String, OriginMode>>>,
+        delay_ms: u64,
+        mints: Arc<AtomicUsize>,
+        seq: Arc<AtomicUsize>,
+        seen_tids: Arc<Mutex<Vec<i64>>>,
+    ) -> std::io::Result<()> {
+        let mut data: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 2048];
+        let head_end = loop {
+            let n = sock.read(&mut buf).await?;
+            if n == 0 {
+                return Ok(());
+            }
+            data.extend_from_slice(&buf[..n]);
+            if let Some(p) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                break p;
+            }
+            if data.len() > 64 * 1024 {
+                return Ok(());
+            }
+        };
+        let head = String::from_utf8_lossy(&data[..head_end]).to_string();
+        let clen: usize = head
+            .split("\r\n")
+            .find_map(|l| {
+                let mut it = l.splitn(2, ':');
+                let k = it.next()?.trim().to_ascii_lowercase();
+                let v = it.next()?.trim().to_string();
+                if k == "content-length" {
+                    v.parse().ok()
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(0);
+        let mut body: Vec<u8> = data[head_end + 4..].to_vec();
+        while body.len() < clen {
+            let n = sock.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&buf[..n]);
+        }
+        mints.fetch_add(1, Ordering::SeqCst);
+        let body_text = String::from_utf8_lossy(&body).to_string();
+        if let Some(i) = body_text.find("\"tid\":") {
+            let rest = &body_text[i + 6..];
+            let num: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '-')
+                .collect();
+            if let Ok(tid) = num.parse::<i64>() {
+                seen_tids.lock().expect("tid lock poisoned").push(tid);
+            }
+        }
+        let aud = body_text
+            .find("\"aud\":\"")
+            .map(|i| body_text[i + 7..].split('"').next().unwrap().to_string());
+        let mode = match &aud {
+            Some(a) => routing
+                .lock()
+                .expect("routing lock poisoned")
+                .get(a)
+                .copied(),
+            None => None,
+        }
+        .unwrap_or_else(|| *default.lock().expect("mode lock poisoned"));
+        if delay_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        }
+        let n = seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let (status, payload) = match mode {
+            OriginMode::Success(ttl) => (
+                "200 OK",
+                format!(r#"{{"access_token":"jwt-{n}","expires_in":{ttl}}}"#),
+            ),
+            OriginMode::Fail500 => ("500 Internal Server Error", "boom".to_string()),
+        };
+        let resp = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        sock.write_all(resp.as_bytes()).await?;
+        sock.shutdown().await?;
+        Ok(())
+    }
+
+    fn mints(o: &LoopOrigin) -> usize {
+        o.mints.load(Ordering::SeqCst)
+    }
+
+    fn loop_cache(uri: &str, skew: Duration) -> Arc<ServiceJwtCache> {
+        Arc::new(ServiceJwtCache::new(
+            ServiceJwtConfig {
+                token_service_url: uri.to_string(),
+                bootstrap_token: "test-bootstrap".into(),
+                caller_service_name: "loop-test".into(),
+                caller_tenant: 1,
+                refresh_skew: skew,
+                request_timeout: Duration::from_secs(2),
+            },
+            reqwest::Client::new(),
+            // HTTP mints never touch the key; it exists so `prime_cache`
+            // (used to pin exact cache TTLs) can sign deterministic tokens.
+            include_str!("../tests/fixtures/test_private.pem").to_string(),
+        ))
+    }
+
+    /// T-2 + T-4: renew exactly once once the token enters the window, and
+    /// serve the NEW token from cache afterwards.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loop_renews_within_window_and_updates_cache() {
+        let o = spawn_origin(OriginMode::Success(3600), 0).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let _handle = c.clone().spawn_refresh_loop(rx);
+        c.prime_cache("svc-a", Duration::from_millis(400))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert_eq!(
+            mints(&o),
+            1,
+            "exactly one background renewal inside the window"
+        );
+        let t2 = c.get("svc-a").await.unwrap();
+        assert_eq!(t2, "jwt-1", "cache must serve the renewed token");
+        let before = mints(&o);
+        let _ = c.get("svc-a").await.unwrap();
+        assert_eq!(mints(&o), before, "post-renewal get() must be a cache hit");
+    }
+
+    /// T-3: outside the window neither the loop nor `get()` may mint.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loop_does_not_mint_outside_window() {
+        let o = spawn_origin(OriginMode::Success(3600), 0).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let _handle = c.clone().spawn_refresh_loop(rx);
+        c.prime_cache("svc-a", Duration::from_secs(10))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(mints(&o), 0, "no mint while outside the window");
+        let _ = c.get("svc-a").await.unwrap();
+        assert_eq!(mints(&o), 0, "get() outside the window is a cache hit");
+    }
+
+    /// O-9 regression: an empty cache must not be pre-warmed; the first
+    /// mint stays lazy on the first request.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loop_first_mint_stays_lazy() {
+        let o = spawn_origin(OriginMode::Success(3600), 0).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let _handle = c.clone().spawn_refresh_loop(rx);
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(mints(&o), 0, "empty cache must not be pre-warmed");
+        let _ = c.get("svc-a").await.unwrap();
+        assert_eq!(mints(&o), 1);
+    }
+
+    /// T-5: a failing origin keeps the loop alive at tick cadence (no tight
+    /// loop), the in-window token stays unserved (OD-1), and after recovery
+    /// the next tick renews and updates the cache.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loop_survives_failing_origin_then_recovers() {
+        let o = spawn_origin(OriginMode::Fail500, 0).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let _handle = c.clone().spawn_refresh_loop(rx);
+        c.prime_cache("svc-a", Duration::from_millis(500))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let f1 = mints(&o);
+        assert!(f1 >= 2, "tick-cadence failures expected, got {f1}");
+        assert!(
+            c.get("svc-a").await.is_err(),
+            "in-window token must not be served while renewal fails"
+        );
+        *o.default.lock().expect("mode lock poisoned") = OriginMode::Success(3600);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let t = c.get("svc-a").await.unwrap();
+        assert!(t.starts_with("jwt-"), "cache updated after recovery: {t}");
+    }
+
+    /// T-8: a background renewal and 20 concurrent `get()` calls on one key
+    /// share ONE flight — exactly one mint, one shared token.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn loop_and_requests_share_one_flight() {
+        let o = spawn_origin(OriginMode::Success(3600), 80).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let _handle = c.clone().spawn_refresh_loop(rx);
+        c.prime_cache("svc-a", Duration::from_millis(210))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(110)).await; // first tick starts the leader mint
+        let mut joins = Vec::new();
+        for _ in 0..20 {
+            let cc = c.clone();
+            joins.push(tokio::spawn(async move { cc.get("svc-a").await.unwrap() }));
+        }
+        let mut tokens = Vec::new();
+        for j in joins {
+            tokens.push(j.await.unwrap());
+        }
+        assert!(
+            tokens.iter().all(|t| t == &tokens[0]),
+            "all callers share one token"
+        );
+        assert_eq!(
+            mints(&o),
+            1,
+            "one flight shared by the loop and all getters"
+        );
+    }
+
+    /// T-9: an explicit shutdown `true` exits the loop promptly.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loop_stops_on_explicit_shutdown() {
+        let o = spawn_origin(OriginMode::Success(0), 0).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let handle = c.clone().spawn_refresh_loop(rx);
+        let _ = c.get("svc-a").await.unwrap(); // seed; expires_in 0 keeps it in-window
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(
+            mints(&o) >= 2,
+            "precondition: loop renewing, got {}",
+            mints(&o)
+        );
+        tx.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), handle)
+            .await
+            .expect("loop must exit after explicit shutdown")
+            .unwrap();
+        let stopped = mints(&o);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(mints(&o), stopped, "no renewals after shutdown");
+    }
+
+    /// N-1 fix proof: Phase A harness test A4 showed the old behaviour froze
+    /// renewals and spun forever when the sender was dropped without
+    /// sending `true`. The loop must now EXIT; the returned JoinHandle lets
+    /// the test await that exit directly.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loop_exits_when_shutdown_sender_dropped() {
+        let o = spawn_origin(OriginMode::Success(0), 0).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let handle = c.clone().spawn_refresh_loop(rx);
+        let _ = c.get("svc-a").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(
+            mints(&o) >= 2,
+            "precondition: loop renewing, got {}",
+            mints(&o)
+        );
+        drop(tx);
+        tokio::time::timeout(Duration::from_secs(2), handle)
+            .await
+            .expect("loop must exit when the shutdown channel closes (N-1 fix)")
+            .unwrap();
+        let stopped = mints(&o);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(mints(&o), stopped, "no renewals after exit");
+    }
+
+    /// T-10: the second `spawn_refresh_loop` on the same cache returns a
+    /// completed handle immediately; only the first loop keeps running.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn duplicate_loop_start_is_ignored() {
+        let o = spawn_origin(OriginMode::Success(0), 0).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let h1 = c.clone().spawn_refresh_loop(rx.clone());
+        let h2 = c.clone().spawn_refresh_loop(rx);
+        tokio::time::timeout(Duration::from_millis(300), h2)
+            .await
+            .expect("duplicate start must return an already-completed handle")
+            .unwrap();
+        let _ = c.get("svc-a").await.unwrap(); // seed; keeps the first loop minting
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(
+            mints(&o) >= 2,
+            "the first loop must keep renewing, got {}",
+            mints(&o)
+        );
+        // The first loop must NOT have exited (only the duplicate no-ops).
+        let still = tokio::time::timeout(Duration::from_millis(150), h1).await;
+        assert!(still.is_err(), "the first loop must keep running");
+    }
+
+    /// T-6: two keys — one audience failing must not disturb the other,
+    /// and the failing key recovers once its endpoint recovers.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn two_keys_fail_independently() {
+        let o = spawn_origin(OriginMode::Success(3600), 0).await;
+        o.routing
+            .lock()
+            .expect("routing lock poisoned")
+            .insert("svc-a".to_string(), OriginMode::Fail500);
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let _handle = c.clone().spawn_refresh_loop(rx);
+        c.prime_cache("svc-a", Duration::from_millis(250))
+            .await
+            .unwrap();
+        c.prime_cache("svc-b", Duration::from_millis(250))
+            .await
+            .unwrap();
+        let b1 = c.get("svc-b").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(
+            c.get("svc-a").await.is_err(),
+            "svc-a must fail while its endpoint 500s"
+        );
+        let b2 = c.get("svc-b").await.unwrap();
+        assert_ne!(b2, b1, "svc-b must have been renewed in the background");
+        o.routing
+            .lock()
+            .expect("routing lock poisoned")
+            .insert("svc-a".to_string(), OriginMode::Success(3600));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(
+            c.get("svc-a").await.is_ok(),
+            "svc-a must recover after the endpoint does"
+        );
+    }
+
+    /// O-3 guard: `refresh_skew = 0` is clamped to a 1 s tick floor — the
+    /// loop still renews, but mint count stays bounded (Phase A A5 showed
+    /// unbounded back-to-back minting before the guard).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn zero_skew_uses_minimum_interval() {
+        let o = spawn_origin(OriginMode::Success(0), 0).await;
+        let c = loop_cache(&o.uri, Duration::ZERO);
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let _handle = c.clone().spawn_refresh_loop(rx);
+        let _ = c.get("svc-a").await.unwrap(); // seed mint
+        tokio::time::sleep(Duration::from_millis(1400)).await;
+        let n = mints(&o);
+        assert!(n >= 2, "loop still renews with a zero skew, mints={n}");
+        assert!(
+            n <= 4,
+            "zero skew must be clamped to the 1s floor, mints={n}"
+        );
+    }
+
+    /// T-7: per-tenant keys renew independently with their stored mint
+    /// params (`tid` preserved), never contaminating each other.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tenant_keys_renew_independently() {
+        let o = spawn_origin(OriginMode::Success(0), 0).await;
+        let c = loop_cache(&o.uri, Duration::from_millis(200));
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let _handle = c.clone().spawn_refresh_loop(rx);
+        let _ = c.get_for_tenant("svc-x", 1, false).await.unwrap();
+        let _ = c.get_for_tenant("svc-x", 2, false).await.unwrap();
+        let before = mints(&o);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(mints(&o) > before, "loop renewed the per-tenant keys");
+        let tids = o.seen_tids.lock().expect("tid lock poisoned").clone();
+        assert!(
+            tids.contains(&1) && tids.contains(&2),
+            "both tenant keys must renew with their own tid, tids={tids:?}"
         );
     }
 }
