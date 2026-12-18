@@ -218,6 +218,46 @@ impl ServiceJwtCache {
             .await
     }
 
+    /// One-time recovery after a downstream service rejected this cache's
+    /// service JWT with HTTP 401 (SJA-03): conditionally invalidate the
+    /// cached token, then serve a usable token through the normal `get()`
+    /// path.
+    ///
+    /// Conditional invalidation (SJA-03 OD-1): the cache entry is removed
+    /// ONLY while it still holds EXACTLY `rejected_token`. A stale request's
+    /// late 401 must never delete a newer token that a concurrent request or
+    /// the SJA-02 background renewal already installed — in that case the
+    /// newer token survives untouched and no extra mint happens. The mint
+    /// `params` entry is always preserved so the background renewal loop
+    /// keeps re-minting the same identity for this key.
+    ///
+    /// Lock discipline (SJA-03 OD-6): the comparison and removal happen
+    /// atomically under one cache write acquisition, and the guard is
+    /// dropped BEFORE the network await — no lock is held across `get()`.
+    /// The subsequent `get()` reuses the existing machinery unchanged: a
+    /// cold cache recovers through `mint()` with its SJA-01 per-key
+    /// singleflight, an already-updated cache returns its newer token
+    /// directly. Only the caller decides when to invoke this (exact HTTP
+    /// 401 on an audited path); 403 / other statuses must never reach it.
+    pub async fn recover_after_unauthorized(
+        &self,
+        target: &str,
+        rejected_token: &str,
+    ) -> Result<String, ServiceJwtError> {
+        let key = self.tenant_key(target, self.config.caller_tenant, false);
+        {
+            let mut g = self.inner.write().await;
+            if g.tokens
+                .get(&key)
+                .is_some_and(|cached| cached == rejected_token)
+            {
+                g.tokens.remove(&key);
+                g.expires_at.remove(&key);
+            }
+        }
+        self.get(target).await
+    }
+
     /// Cache key for a per-tenant mint. The legacy fixed-tenant path keeps
     /// the plain `target` key so existing deployments are unaffected.
     fn tenant_key(&self, target: &str, tid: i64, ct: bool) -> String {
@@ -1586,6 +1626,121 @@ mod refresh_loop_tests {
         assert!(
             tids.contains(&1) && tids.contains(&2),
             "both tenant keys must renew with their own tid, tids={tids:?}"
+        );
+    }
+}
+
+// -----------------------------------------------------------------------
+// SJA-03: recover_after_unauthorized in-crate tests.
+//
+// These can assert the cache maps directly (private fields), which the
+// integration tests in tests/service_jwt_test.rs cannot: params survival
+// (SJA-02 renewal must keep working) and exact conditional-invalidation
+// state transitions are pinned here, while mint-count / concurrency
+// behavior lives in the integration tests with wiremock.
+// -----------------------------------------------------------------------
+
+#[cfg(test)]
+mod recover_tests {
+    use super::*;
+
+    const RECOVER_TEST_PRIVATE_PEM: &str = include_str!("../tests/fixtures/test_private.pem");
+
+    /// Cache wired to `uri` with the standard test identity.
+    fn recover_cache(uri: String) -> Arc<ServiceJwtCache> {
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("reqwest client");
+        Arc::new(ServiceJwtCache::new(
+            ServiceJwtConfig {
+                token_service_url: uri,
+                bootstrap_token: "bt-test".into(),
+                caller_service_name: "test-svc".into(),
+                caller_tenant: 1,
+                refresh_skew: Duration::from_secs(60),
+                request_timeout: Duration::from_secs(5),
+            },
+            http,
+            RECOVER_TEST_PRIVATE_PEM.to_string(),
+        ))
+    }
+
+    /// SJA-03 C-05: the recovery invalidation must remove ONLY `tokens` and
+    /// `expires_at` for the matching key and must preserve the mint `params`
+    /// entry, so the SJA-02 background renewal can still re-mint the same
+    /// identity afterwards.
+    #[tokio::test]
+    async fn recover_preserves_mint_params_for_background_renewal() {
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/tokens/service-jwt"))
+            .and(body_partial_json(
+                serde_json::json!({"aud": "svc-a", "tid": 1}),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(
+                {"access_token": "jwt-recovered", "expires_in": 3600}
+            )))
+            .mount(&server)
+            .await;
+        let cache = recover_cache(server.uri());
+        let rejected = cache
+            .prime_cache("svc-a", Duration::from_secs(300))
+            .await
+            .unwrap();
+
+        let recovered = cache
+            .recover_after_unauthorized("svc-a", &rejected)
+            .await
+            .expect("recovery mint must succeed");
+        assert_eq!(recovered, "jwt-recovered");
+
+        // Direct state assertion (in-crate only): token + expiry were
+        // replaced for exactly this key, and the params entry survived.
+        let g = cache.inner.read().await;
+        assert_eq!(
+            g.tokens.get("svc-a:1").map(String::as_str),
+            Some("jwt-recovered"),
+            "cache must serve the recovered token"
+        );
+        assert!(
+            g.expires_at.contains_key("svc-a:1"),
+            "recovered token must have a fresh expiry entry"
+        );
+        assert_eq!(
+            g.params.get("svc-a:1"),
+            Some(&("svc-a".to_string(), 1, false)),
+            "mint params must survive the recovery invalidation (SJA-02 renewal)"
+        );
+    }
+
+    /// SJA-03 C-02 (exact-state variant): a late 401 carrying the OLD token
+    /// must keep the NEWER cached token and must not need any mint — the
+    /// token-service URL is unroutable, so any attempted mint would fail the
+    /// test loudly instead of silently passing.
+    #[tokio::test]
+    async fn recover_with_stale_rejected_token_keeps_newer_cache_entry() {
+        let cache = recover_cache("http://127.0.0.1:1".into()); // nothing listens
+        let old = cache
+            .prime_cache("svc-a", Duration::from_secs(300))
+            .await
+            .unwrap();
+        let newer = cache
+            .prime_cache("svc-a", Duration::from_secs(600))
+            .await
+            .unwrap();
+        assert_ne!(old, newer, "the two primed tokens must differ");
+
+        let got = cache
+            .recover_after_unauthorized("svc-a", &old)
+            .await
+            .expect("stale 401 must not touch the newer token");
+        assert_eq!(
+            got, newer,
+            "recovery must return the newer cached token without any mint"
         );
     }
 }

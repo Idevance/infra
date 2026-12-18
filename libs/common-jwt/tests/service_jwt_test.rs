@@ -451,3 +451,242 @@ async fn singleflight_cache_hit_after_first_mint() {
         "cache hits must not trigger any additional mint"
     );
 }
+
+// ---------------------------------------------------------------------------
+// SJA-03 one-time 401 recovery tests (2026-12-18)
+//
+// `recover_after_unauthorized` = conditional invalidation of the exact
+// rejected token, then the normal `get()` path (SJA-01 singleflight).
+// Same infra as the SJA-01 tests: wiremock origins, `prime_cache` for
+// deterministic cached tokens, `received_requests()` as the mint counter,
+// timeouts so a deadlock regression fails instead of hanging.
+// ---------------------------------------------------------------------------
+
+/// SJA-03 C-01: the cached token still equals the rejected one → the entry
+/// is invalidated and exactly ONE recovery mint returns the new token; the
+/// cache then serves it without further mints.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recover_invalidates_matching_token_and_mints_once() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(
+            {"access_token": "jwt-recovered", "expires_in": 3600}
+        )))
+        .mount(&server)
+        .await;
+
+    let cache = concurrent_cache(server.uri());
+    let rejected = cache
+        .prime_cache("iam-service", Duration::from_secs(300))
+        .await
+        .unwrap();
+
+    let recovered = tokio::time::timeout(
+        Duration::from_secs(10),
+        cache.recover_after_unauthorized("iam-service", &rejected),
+    )
+    .await
+    .expect("no deadlock: recovery must finish")
+    .expect("recovery must mint the replacement token");
+    assert_eq!(recovered, "jwt-recovered");
+
+    // Exactly one mint happened, and the cache now serves it.
+    assert_eq!(
+        mint_request_count(&server).await,
+        1,
+        "recovery must perform exactly one mint"
+    );
+    assert_eq!(cache.get("iam-service").await.unwrap(), "jwt-recovered");
+    assert_eq!(mint_request_count(&server).await, 1);
+}
+
+/// SJA-03 C-03: two concurrent recoveries carrying the SAME rejected token
+/// must share ONE recovery mint through the SJA-01 singleflight and all
+/// receive the identical new token.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recover_concurrent_callers_share_one_recovery_mint() {
+    use tokio::sync::Barrier;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const CALLERS: usize = 8;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!(
+                    {"access_token": "jwt-recovered", "expires_in": 3600}
+                ))
+                .set_delay(Duration::from_millis(200)),
+        )
+        .mount(&server)
+        .await;
+
+    let cache = concurrent_cache(server.uri());
+    let rejected = cache
+        .prime_cache("iam-service", Duration::from_secs(300))
+        .await
+        .unwrap();
+
+    let barrier = Arc::new(Barrier::new(CALLERS + 1));
+    let mut handles = Vec::with_capacity(CALLERS);
+    for _ in 0..CALLERS {
+        let cache = cache.clone();
+        let barrier = barrier.clone();
+        let rejected = rejected.clone();
+        handles.push(tokio::spawn(async move {
+            barrier.wait().await;
+            cache
+                .recover_after_unauthorized("iam-service", &rejected)
+                .await
+        }));
+    }
+    barrier.wait().await;
+
+    for h in handles {
+        let tok = tokio::time::timeout(Duration::from_secs(10), h)
+            .await
+            .expect("no deadlock: recovery must finish")
+            .expect("caller task must not panic")
+            .expect("every recovery caller must share the mint");
+        assert_eq!(tok, "jwt-recovered");
+    }
+    assert_eq!(
+        mint_request_count(&server).await,
+        1,
+        "concurrent same-key recoveries must collapse into ONE mint"
+    );
+}
+
+/// SJA-03 C-04: recovery invalidates ONLY its own target — the other
+/// target's cache entry stays intact and serves without any mint.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recover_only_invalidates_its_own_target() {
+    use wiremock::matchers::{body_partial_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .and(body_partial_json(serde_json::json!({"aud": "svc-a"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(
+            {"access_token": "jwt-a-new", "expires_in": 3600}
+        )))
+        .mount(&server)
+        .await;
+
+    let cache = concurrent_cache(server.uri());
+    let t_a = cache
+        .prime_cache("svc-a", Duration::from_secs(300))
+        .await
+        .unwrap();
+    let t_b = cache
+        .prime_cache("svc-b", Duration::from_secs(300))
+        .await
+        .unwrap();
+
+    let recovered = cache
+        .recover_after_unauthorized("svc-a", &t_a)
+        .await
+        .unwrap();
+    assert_eq!(recovered, "jwt-a-new");
+    assert_eq!(
+        mint_request_count(&server).await,
+        1,
+        "only the recovered target may mint"
+    );
+
+    // svc-b was untouched by the svc-a recovery: cache hit, no mint.
+    assert_eq!(cache.get("svc-b").await.unwrap(), t_b);
+    assert_eq!(mint_request_count(&server).await, 1);
+    // svc-a now serves its new token.
+    assert_eq!(cache.get("svc-a").await.unwrap(), "jwt-a-new");
+    assert_eq!(mint_request_count(&server).await, 1);
+}
+
+/// SJA-03 C-08 (cache level): when the recovery mint fails (origin 500), the
+/// error propagates; the failed flight is cleaned up by the existing SJA-01
+/// machinery, so a subsequent recovery mints successfully.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recover_propagates_mint_failure_and_stays_retryable() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    // First POST → 500, all later POSTs → success: wiremock's synchronous
+    // Respond cannot branch on request count, so scope the 500 mock with
+    // expect(1) and mount the success mock after it.
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .respond_with(ResponseTemplate::new(500))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(
+            {"access_token": "jwt-recovered", "expires_in": 3600}
+        )))
+        .mount(&server)
+        .await;
+
+    let cache = concurrent_cache(server.uri());
+    let rejected = cache
+        .prime_cache("iam-service", Duration::from_secs(300))
+        .await
+        .unwrap();
+
+    let err = tokio::time::timeout(
+        Duration::from_secs(10),
+        cache.recover_after_unauthorized("iam-service", &rejected),
+    )
+    .await
+    .expect("no deadlock: failed recovery must finish")
+    .expect_err("recovery mint failure must propagate");
+    assert!(
+        matches!(err, ServiceJwtError::TokenServiceUnavailable(_)),
+        "the mint failure classification must reach the recovery caller, got: {err}"
+    );
+
+    // The cache entry was invalidated before the mint attempt, so the retry
+    // goes through a fresh mint and succeeds (SJA-01 failed-flight cleanup).
+    let recovered = tokio::time::timeout(
+        Duration::from_secs(10),
+        cache.recover_after_unauthorized("iam-service", &rejected),
+    )
+    .await
+    .expect("no deadlock: retry recovery must finish")
+    .expect("retry recovery must succeed after the failed flight was cleaned up");
+    assert_eq!(recovered, "jwt-recovered");
+}
+
+/// SJA-03: a recovery for a target that has NO cache entry performs no
+/// conditional invalidation and simply falls through to the normal
+/// `get()` mint path.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recover_with_unknown_target_mints_fresh() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tokens/service-jwt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(
+            {"access_token": "jwt-fresh", "expires_in": 3600}
+        )))
+        .mount(&server)
+        .await;
+
+    let cache = concurrent_cache(server.uri());
+    let tok = cache
+        .recover_after_unauthorized("unminted-target", "jwt-never-cached")
+        .await
+        .unwrap();
+    assert_eq!(tok, "jwt-fresh");
+    assert_eq!(mint_request_count(&server).await, 1);
+}

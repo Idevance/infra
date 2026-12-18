@@ -20,7 +20,7 @@
 //! `ServiceJwtCache` on each request.
 
 use bytes::Bytes;
-use digua_common_http::{ResilientClient, ResilientError};
+use digua_common_http::{ResilientClient, ResilientError, UpstreamResponse};
 use digua_common_jwt::ServiceJwtCache;
 use digua_jwt_ctx::TenantScope;
 use reqwest::{
@@ -127,22 +127,7 @@ impl IamMemberClient {
     /// caller's own tenant projection, not a "query any tenant" endpoint).
     pub async fn fetch_membership_bootstrap(&self) -> Result<MembershipBootstrap, AppError> {
         let url = format!("{}/iam/internal/membership-bootstrap", self.base_url);
-        let token = self
-            .service_jwt
-            .get("iam-service")
-            .await
-            .map_err(|e| AppError::external("IAM_FAIL", format!("service-jwt: {}", e)))?;
-        let mut headers = HeaderMap::new();
-        if let Ok(v) = HeaderValue::from_str(&format!("Bearer {token}")) {
-            headers.insert(AUTHORIZATION, v);
-        }
-        let resp = self
-            .http
-            .call(IAM_SERVICE, Method::GET, &url, &headers, Bytes::new())
-            .await
-            .map_err(|e: ResilientError| {
-                AppError::external("IAM_FAIL", format!("upstream call failed: {:?}", e))
-            })?;
+        let resp = self.get_with_401_recovery(&url).await?;
         if !resp.status.is_success() {
             return Err(AppError::external(
                 "IAM_FAIL",
@@ -154,23 +139,49 @@ impl IamMemberClient {
         Ok(body)
     }
 
-    async fn fetch_items(&self, url: &str) -> Result<Vec<String>, AppError> {
+    /// SJA-03: send the audited IAM GET with the cached service-jwt and apply
+    /// the one-time 401 recovery. Only an EXACT 401 from the IAM auth
+    /// middleware triggers `recover_after_unauthorized` (conditional
+    /// invalidation + SJA-01 singleflight) and one replay with the recovered
+    /// token; 403 / other statuses / transport errors keep their existing
+    /// semantics and never recover. A second 401 is terminal — at most one
+    /// recovery and one replay per original request.
+    async fn get_with_401_recovery(&self, url: &str) -> Result<UpstreamResponse, AppError> {
         let token = self
             .service_jwt
             .get("iam-service")
             .await
             .map_err(|e| AppError::external("IAM_FAIL", format!("service-jwt: {}", e)))?;
+        let resp = self.send_iam_get(url, &token).await?;
+        if resp.status != reqwest::StatusCode::UNAUTHORIZED {
+            return Ok(resp);
+        }
+        let recovered = self
+            .service_jwt
+            .recover_after_unauthorized("iam-service", &token)
+            .await
+            .map_err(|e| AppError::external("IAM_FAIL", format!("service-jwt recovery: {}", e)))?;
+        self.send_iam_get(url, &recovered).await
+    }
+
+    /// One IAM GET attempt with the given token; the 401 replay reuses the
+    /// exact same method, URL, query and empty body with only the
+    /// Authorization header replaced.
+    async fn send_iam_get(&self, url: &str, token: &str) -> Result<UpstreamResponse, AppError> {
         let mut headers = HeaderMap::new();
         if let Ok(v) = HeaderValue::from_str(&format!("Bearer {token}")) {
             headers.insert(AUTHORIZATION, v);
         }
-        let resp = self
-            .http
+        self.http
             .call(IAM_SERVICE, Method::GET, url, &headers, Bytes::new())
             .await
             .map_err(|e: ResilientError| {
                 AppError::external("IAM_FAIL", format!("upstream call failed: {:?}", e))
-            })?;
+            })
+    }
+
+    async fn fetch_items(&self, url: &str) -> Result<Vec<String>, AppError> {
+        let resp = self.get_with_401_recovery(url).await?;
 
         if !resp.status.is_success() {
             return Err(AppError::external(
