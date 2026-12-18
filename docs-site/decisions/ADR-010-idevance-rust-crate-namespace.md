@@ -3,21 +3,21 @@
 - **Status**: Proposed
 - **Date**: 2026-12-18
 - **Decision owners**: Idevance platform architecture
-- **Scope**: Rust Cargo packages in this repository, including `libs/*` and `sdk/rust/*`
+- **Scope**: The 24 existing Digua-prefixed Rust Cargo packages under `libs/*` and `sdk/rust/*`
 
 ## Context
 
 ADR-007 established the `digua_*` namespace for Rust crates as part of a broader multi-ecosystem Digua naming decision. The repository has since evolved, and the product owner has directed that Rust crates in `Idevance/infra` use the Idevance namespace.
 
-The current main-branch baseline contains 24 Rust Cargo packages. Their package names still use the `digua_*` prefix. The previous ADR's Rust inventory is no longer an accurate snapshot: the current workspace includes `common-consul`, while some previously listed packages are no longer present.
+The current main-branch baseline contains 24 Rust Cargo packages in `libs/*` and `sdk/rust/*` whose package names use the `digua_*` prefix. The repository also contains service crates under `services/*`, but their package identifiers are already unprefixed service identifiers (for example, `api_gateway` and `iam_service`); they are not part of this namespace migration. The previous ADR's Rust inventory is no longer an accurate snapshot: the current workspace includes `common-consul`, while some previously listed packages are no longer present.
 
 This decision is deliberately limited to Rust Cargo package identifiers. It does not rename the GitHub repository, filesystem directories, Rust service names, Maven coordinates, npm scopes, Docker images, or user-facing product branding.
 
 ## Decision
 
-Adopt the `idevance_*` namespace for every Rust Cargo package in this repository.
+Adopt the `idevance_*` namespace for all 24 existing Digua-prefixed Rust Cargo packages listed below.
 
-1. Every current and future first-party Rust Cargo package in `libs/*` and `sdk/rust/*` MUST use the `idevance_` prefix in its Cargo `[package].name`.
+1. Every current and future first-party Rust Cargo package in the scoped `libs/*` and `sdk/rust/*` namespace MUST use the `idevance_` prefix in its Cargo `[package].name`.
 2. Rust source imports MUST use the corresponding underscore crate identifier, for example `use idevance_common_jwt::...`.
 3. Workspace member paths and filesystem directory names remain unchanged. This is a package/crate identifier migration, not a directory rename.
 4. All in-repository path dependencies, dependency keys, feature references, Cargo.lock package entries, build scripts, CI checks, documentation, and release metadata that refer to the old Cargo package identifiers MUST be updated consistently.
@@ -66,7 +66,7 @@ The following mapping was verified against the 24 Cargo manifests on the main br
 
 - Renaming the `Idevance/infra` GitHub repository or organization.
 - Renaming filesystem directories, including `sdk/rust/digua-http-client`.
-- Renaming Rust service packages under `services/*` or service registration names.
+- Renaming Rust service packages under `services/*` (for example, `api_gateway`, `iam_service`) or service registration names.
 - Renaming Java Maven groupIds/artifactIds or npm package scopes.
 - Renaming Docker images, Compose service names, JWT audiences, environment variable names, or product branding.
 - Publishing any package to crates.io or another registry.
