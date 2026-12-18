@@ -52,8 +52,9 @@ Request headers are merged into a clone of the transport's default headers using
 V1 request options are deliberately small and have this conceptual shape:
 
 ```rust
+#[derive(Debug, Clone, Default)]
 pub struct HttpRequestOptions {
-    pub headers: HeaderMap,
+    pub headers: http::HeaderMap,
 }
 ```
 
@@ -64,10 +65,11 @@ An omitted options value means an empty caller-header map. Connect and total req
 Keep the existing string response unchanged and add:
 
 ```rust
+#[derive(Debug, Clone)]
 pub struct HttpBytesResponse {
     pub status: u16,
-    pub headers: HeaderMap,
-    pub body: Bytes,
+    pub headers: http::HeaderMap,
+    pub body: bytes::Bytes,
 }
 ```
 
@@ -79,11 +81,12 @@ Add a stream response that transfers ownership of the response body to the calle
 
 ```rust
 pub type HttpByteStream =
-    Pin<Box<dyn Stream<Item = Result<Bytes, KudiHttpError>> + Send + 'static>>;
+    Pin<Box<dyn Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
 
+#[derive(Debug)]
 pub struct HttpStreamResponse {
     pub status: u16,
-    pub headers: HeaderMap,
+    pub headers: http::HeaderMap,
     pub body: HttpByteStream,
 }
 ```
@@ -126,41 +129,7 @@ Add a dedicated `KudiHttpError::Unsupported { capability: &'static str }` (or eq
 The following signatures are normative for HTTP-01 v0.3. They use the crate's existing `async_trait` pattern. Request options are borrowed and immutable; request bodies/forms are owned by the call. Each new trait method has a default body returning `Unsupported`, preserving source compatibility for existing downstream implementations. These defaults apply only to new methods; the existing `put_json` and `delete` defaults are not changed by this design.
 
 ```rust
-#[derive(Debug, Clone, Default)]
-pub struct HttpRequestOptions {
-    pub headers: http::HeaderMap,
-}
-
-pub struct HttpBytesResponse {
-    pub status: u16,
-    pub headers: http::HeaderMap,
-    pub body: bytes::Bytes,
-}
-
-pub type HttpByteStream =
-    std::pin::Pin<Box<dyn Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
-
-pub struct CollectedErrorBody {
-    pub body: bytes::Bytes,
-    pub truncated: bool,
-}
-
-pub async fn collect_error_body(
-    stream: HttpByteStream,
-    limit: usize,
-) -> Result<CollectedErrorBody, KudiHttpError> {
-    // Consume at most limit + 1 bytes; drop the stream on truncation.
-    todo!()
-}
-
-pub struct HttpStreamResponse {
-    pub status: u16,
-    pub headers: http::HeaderMap,
-    pub body: HttpByteStream,
-}
-
 use async_trait::async_trait;
-use futures_core::Stream;
 
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
@@ -173,7 +142,7 @@ pub trait HttpTransport: Send + Sync {
     }
 
     async fn post_bytes(
-        &self, url: &str, bearer: Option<&str>, body: bytes::Bytes,
+        &self, url: &str, bearer: Option<&str>, body: Bytes,
         options: &HttpRequestOptions,
     ) -> Result<HttpBytesResponse, KudiHttpError> {
         Err(KudiHttpError::Unsupported { capability: "post_bytes" })
@@ -244,7 +213,23 @@ The exact facade signatures and bearer-resolution requirements are normative in 
 
 - A completed HTTP response, including non-2xx, is returned with status and headers at the transport boundary.
 - SDK methods remain responsible for mapping non-2xx statuses through the shared `classify_status_error` policy.
-- For streaming responses, the caller/SDK must inspect status before consuming the body. The public helper is `collect_error_body(stream: HttpByteStream, limit: usize) -> Result<CollectedErrorBody, KudiHttpError>`. It consumes at most `limit + 1` bytes to detect truncation, returns at most `limit` bytes, and returns `{ body: Bytes, truncated: bool }`. If the response exceeds the limit, it must set `truncated = true` and drop the unread remainder immediately; it must never silently return an apparently complete error body. A zero limit is valid. The helper must not have an unbounded default. SDKs choose and document their own finite limit for status-error parsing. If a status error does not require body parsing, the SDK should drop the stream without reading it.
+- For streaming responses, the caller/SDK must inspect status before consuming the body. The public bounded helper is specified below. It consumes the stream, reads at most `limit + 1` bytes to detect truncation, returns at most `limit` bytes, sets `truncated = true` if the detection byte exists, and drops the unread remainder immediately. A zero limit is valid. The helper has no unbounded default; SDKs choose and document a finite limit for status-error parsing. If a status error does not require body parsing, the SDK should drop the stream without reading it.
+
+```rust
+pub struct CollectedErrorBody {
+    pub body: Bytes,
+    pub truncated: bool,
+}
+
+pub async fn collect_error_body(
+    stream: HttpByteStream,
+    limit: usize,
+) -> Result<CollectedErrorBody, KudiHttpError> {
+    // Read at most limit + 1 bytes; drop the stream on truncation.
+    todo!()
+}
+```
+
 - Connect, send, body-read, and stream-read failures are `Network`, never an HTTP status error. V1 represents deadline expiry as `KudiHttpError::Network("request timed out")`; the message must not include a URL query, bearer, or header value.
 - Unsupported capability is not a network failure.
 
