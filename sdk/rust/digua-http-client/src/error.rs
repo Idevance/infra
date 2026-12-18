@@ -48,6 +48,28 @@ pub enum KudiHttpError {
     },
     #[error("network error: {0}")]
     Network(String),
+    /// The selected transport implementation does not implement a
+    /// capability (HTTP-01 v0.3 §5.1/§7). Deliberately distinct from
+    /// [`KudiHttpError::Network`]: an `Unsupported` error is a static API
+    /// fact, never a transport failure, so callers must not retry it.
+    /// Only ever produced by the default trait-method bodies; the built-in
+    /// `ReqwestTransport` implements every HTTP-01 capability.
+    #[error("unsupported capability: {capability}")]
+    Unsupported {
+        /// Safe static capability name (e.g. `"get_bytes"`); never carries
+        /// request data.
+        capability: &'static str,
+    },
+    /// A caller-supplied header name/value, a bearer value, or a forbidden
+    /// transport-owned header override was rejected before network I/O
+    /// (HTTP-01 v0.3 §4.1/§7/§10.2). The `reason` is a safe static
+    /// classification; rejected values are never embedded.
+    #[error("invalid header: {reason}")]
+    InvalidHeader {
+        /// Safe static reason (e.g. `"reserved header override"`); never
+        /// carries the rejected value.
+        reason: &'static str,
+    },
 }
 
 pub type AuthError = KudiHttpError;
