@@ -4,18 +4,18 @@
 - Version: 0.2
 - Date: 2026-12-17
 - Related standard: [ADR-009 — Rust SDK HTTP Transport Standard](ADR-009-rust-sdk-http-transport-standard.md)
-- Target implementation crate: `sdk/rust/digua-http-client`
+- Target implementation crate path: `sdk/rust/digua-http-client` (the current package is `digua_http_client`; its target name after the namespace migration is `idevance_http_client`)
 - First migration consumer: `sdk/rust/file-service-sdk`
 
 ## 1. Purpose
 
-Define the public API and compatibility constraints required to make `digua_http_client` the shared HTTP transport for Rust service SDKs, including JSON, arbitrary bytes, multipart upload, and streaming download.
+Define the public API and compatibility constraints required to make `idevance_http_client` the shared HTTP transport for Rust service SDKs, including JSON, arbitrary bytes, multipart upload, and streaming download.
 
 This is an API design proposal only. It does not authorize implementation, dependency changes, SDK migration, or acceptance of ADR-009.
 
 ## 2. Audited baseline
 
-The design is based on `main` at `7754d9e562b01df08ca7259bd94aa7419d050bc8`.
+The design is based on `main` at `7754d9e562b01df08ca7259bd94aa7419d050bc8`. The package identifiers in this proposal use the target `idevance_*` names; the audited baseline at that commit still contains the `digua_*` package identifiers.
 
 Current observations:
 
@@ -23,9 +23,9 @@ Current observations:
 - `HttpResponse` contains only `status: u16` and `body: String`; the reqwest implementation consumes responses through `resp.text()`.
 - `KudiWebClient` resolves its existing Client Credentials bearer token before calling the transport. Explicit bearer passthrough is also supported.
 - `HttpTransport` is public and can have downstream implementations. Adding required trait methods would be a source-breaking change.
-- `digua_file_sdk` currently has a `KudiWebClient` plus a separate `reqwest::Client`. Multipart upload and byte download use the latter.
+- At the audited baseline, the File SDK package is `digua_file_sdk` (target name after the namespace migration: `idevance_file_sdk`); it has a `KudiWebClient` plus a separate `reqwest::Client`. Multipart upload and byte download use the latter.
 - File download currently calls `Response::bytes()`, buffering the complete response in memory; it is not streaming.
-- The four other service SDK manifests depend on `digua_http_client` without a direct `reqwest` dependency.
+- The four other service SDK manifests depend on `idevance_http_client` without a direct `reqwest` dependency.
 
 ## 3. Design principles
 
@@ -44,7 +44,7 @@ The following is an API-shape proposal, not final source code. Exact crate choic
 
 ### 4.1 Header types
 
-Use the standalone `http` crate's `HeaderMap`, `HeaderName`, and `HeaderValue` as the public header vocabulary. Add an explicit direct dependency and re-export the types from `digua_http_client` so consumers do not need to depend on reqwest.
+Use the standalone `http` crate's `HeaderMap`, `HeaderName`, and `HeaderValue` as the public header vocabulary. Add an explicit direct dependency and re-export the types from `idevance_http_client` so consumers do not need to depend on reqwest.
 
 Request headers are additive to transport defaults. For ordinary header names, a caller-supplied value replaces all default values with that name (it does not append a second value implicitly). The transport owns `Authorization`, `Host`, `Content-Length`, and multipart `Content-Type`: callers cannot override these through custom headers. An attempt to set a transport-owned header returns `InvalidHeader` (or a dedicated reserved-header error). The bearer-resolution path alone constructs Authorization. The multipart encoder alone constructs the multipart Content-Type and boundary.
 
@@ -70,7 +70,7 @@ pub struct HttpBytesResponse {
 }
 ```
 
-The public `Bytes` type should come from the `bytes` crate and be re-exported by `digua_http_client`.
+The public `Bytes` type should come from the `bytes` crate and be re-exported by `idevance_http_client`.
 
 ### 4.3 Streaming response
 
@@ -188,7 +188,7 @@ Avoid exposing reqwest errors in public enum fields. Preserve safe operation con
 
 ## 8. File SDK migration contract
 
-After HTTP-02 implements the API, HTTP-03 migrates `digua_file_sdk`:
+After HTTP-02 implements the API, HTTP-03 migrates `idevance_file_sdk`:
 
 - Remove its direct `reqwest` dependency and TLS feature forwarding to reqwest.
 - Remove the private `bytes_http: reqwest::Client`.
@@ -196,7 +196,7 @@ After HTTP-02 implements the API, HTTP-03 migrates `digua_file_sdk`:
 - Route binary download through `KudiWebClient::get_stream` or `get_bytes`, depending on the public File SDK contract.
 - Prefer a streaming File SDK method for large files. If a convenience method returning `Vec<u8>` is retained, implement it by explicitly collecting the stream and document that it buffers the complete file.
 - Preserve current file API behavior, authentication semantics, status mapping, filename parsing, and content metadata.
-- Keep service endpoint composition and file-domain validation inside `digua_file_sdk`.
+- Keep service endpoint composition and file-domain validation inside `idevance_file_sdk`.
 
 The migration is not complete merely because direct reqwest is removed; tests must prove multipart content, bearer propagation, response metadata, non-2xx mapping, stream chunking, cancellation, and mid-stream failure behavior.
 
@@ -252,7 +252,7 @@ No implementation should begin until HTTP-01 has an independent review and the A
 
 ## 12. Decisions requiring reviewer confirmation
 
-1. Confirm `http` and `bytes` as the public header/body vocabulary, re-exported by `digua_http_client`.
+1. Confirm `http` and `bytes` as the public header/body vocabulary, re-exported by `idevance_http_client`.
 2. Confirm that V1 multipart accepts owned `Bytes` parts only; streaming multipart upload remains out of scope.
 3. Confirm the boxed `Stream<Item = Result<Bytes, KudiHttpError>>` response model.
 4. Confirm default trait methods plus an `Unsupported` error for downstream transport compatibility.
