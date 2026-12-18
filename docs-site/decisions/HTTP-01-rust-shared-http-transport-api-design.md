@@ -58,7 +58,7 @@ pub struct HttpRequestOptions {
 }
 ```
 
-An omitted options value means an empty caller-header map. Connect and total request timeout remain client-level configuration in V1; request-level timeout overrides and per-stream idle timeouts are out of scope. This avoids ambiguous precedence between client defaults and individual SDK calls.
+Callers pass `HttpRequestOptions::default()` when they have no custom headers; the default value contains an empty map. Connect and total request timeout remain client-level configuration in V1; request-level timeout overrides and per-stream idle timeouts are out of scope. This avoids ambiguous precedence between client defaults and individual SDK calls.
 
 ### 4.2 Bytes response
 
@@ -252,7 +252,7 @@ pub async fn collect_error_body(
 
 - Existing connect and overall request timeout configuration remains authoritative. In the current implementation, `KudiHttpOptions::read_timeout` configures reqwest's client-wide total request timeout; HTTP-02 must verify the exact behavior against the pinned reqwest 0.12 API and preserve it.
 - After `KudiWebClient` has completed its one bearer-resolution step and at the start of the transport operation, before the first retry attempt, `ReqwestTransport` captures one absolute Tokio deadline: `deadline = tokio::time::Instant::now() + read_timeout`. The send/headers future is bounded by that deadline. Retries and backoff share this same deadline and cannot reset it. If a streaming response is returned, the same absolute deadline is moved into the response stream wrapper; every poll of the underlying body is bounded with `tokio::time::timeout_at(deadline, next_chunk)`. The deadline is never recomputed or extended after a chunk. Once elapsed, the wrapper yields exactly one timeout/network error and then terminates. This makes the deadline cover connection/send, response headers, and all caller-driven body consumption, including periods when the caller pauses between polls. A paused caller may therefore receive an already-expired timeout on its next poll. V1 introduces no separate stream-idle timeout. The connect timeout remains limited to connection establishment.
-- `get_bytes` and `post_bytes` apply the same total deadline through complete body collection. A stream's lifetime is governed by the request's captured deadline, not by a new timeout started when `get_stream` returns.
+- `get_bytes`, `post_bytes`, and `post_multipart` apply the same total deadline through complete response-body collection. All GET retry attempts and backoff delays remain within the single logical-operation deadline. A stream's lifetime is governed by the request's captured deadline, not by a new timeout started when `get_stream` returns.
 - Dropping the stream drops the reqwest response/body immediately; no spawned task or background buffer is permitted.
 
 ### 6.5 Multipart memory limits
