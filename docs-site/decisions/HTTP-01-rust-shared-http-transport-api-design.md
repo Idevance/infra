@@ -123,20 +123,92 @@ Add a dedicated `KudiHttpError::Unsupported { capability: &'static str }` (or eq
 
 ### 5.2 New transport operations
 
-The trait should gain operations equivalent to:
+The following signatures are normative for HTTP-01 v0.3. They use the crate's existing `async_trait` pattern. Request options are borrowed and immutable; request bodies/forms are owned by the call. Each new trait method has a default body returning `Unsupported`, preserving source compatibility for existing downstream implementations. These defaults apply only to new methods; the existing `put_json` and `delete` defaults are not changed by this design.
 
-- `get_bytes(url, bearer, request_options)`
-- `post_bytes(url, bearer, body, request_options)`
-- `post_multipart(url, bearer, form, request_options)`
-- `get_stream(url, bearer, request_options)`
+```rust
+#[derive(Debug, Clone, Default)]
+pub struct HttpRequestOptions {
+    pub headers: http::HeaderMap,
+}
 
-A shared `HttpRequestOptions` value carries custom headers as defined in §4.1. It has no request-level timeout fields in V1. Avoid adding a separate method for every HTTP verb/body combination until a real SDK consumer requires it. If PUT bytes becomes necessary, add it through the same request model rather than a one-off reqwest escape hatch.
+pub struct HttpBytesResponse {
+    pub status: u16,
+    pub headers: http::HeaderMap,
+    pub body: bytes::Bytes,
+}
+
+pub type HttpByteStream =
+    std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
+
+pub struct HttpStreamResponse {
+    pub status: u16,
+    pub headers: http::HeaderMap,
+    pub body: HttpByteStream,
+}
+
+#[async_trait]
+pub trait HttpTransport: Send + Sync {
+    // Existing methods are retained with their current signatures.
+
+    async fn get_bytes(
+        &self, url: &str, bearer: Option<&str>, options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        Err(KudiHttpError::Unsupported { capability: "get_bytes" })
+    }
+
+    async fn post_bytes(
+        &self, url: &str, bearer: Option<&str>, body: bytes::Bytes,
+        options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        Err(KudiHttpError::Unsupported { capability: "post_bytes" })
+    }
+
+    async fn post_multipart(
+        &self, url: &str, bearer: Option<&str>, form: MultipartForm,
+        options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        Err(KudiHttpError::Unsupported { capability: "post_multipart" })
+    }
+
+    async fn get_stream(
+        &self, url: &str, bearer: Option<&str>, options: &HttpRequestOptions,
+    ) -> Result<HttpStreamResponse, KudiHttpError> {
+        Err(KudiHttpError::Unsupported { capability: "get_stream" })
+    }
+}
+```
+
+The built-in `ReqwestTransport` overrides all four methods. The public facade `KudiWebClient` exposes matching signatures, with the same argument order and types:
+
+```rust
+impl KudiWebClient {
+    pub async fn get_bytes(
+        &self, url: &str, bearer: Option<&str>, options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError>;
+
+    pub async fn post_bytes(
+        &self, url: &str, bearer: Option<&str>, body: Bytes,
+        options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError>;
+
+    pub async fn post_multipart(
+        &self, url: &str, bearer: Option<&str>, form: MultipartForm,
+        options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError>;
+
+    pub async fn get_stream(
+        &self, url: &str, bearer: Option<&str>, options: &HttpRequestOptions,
+    ) -> Result<HttpStreamResponse, KudiHttpError>;
+}
+```
+
+Every facade method calls the existing `resolve_bearer(bearer).await?` exactly once, then passes the resolved `Option<String>` as `Option<&str>` to the matching transport operation. Explicit bearer arguments retain precedence over the configured Client Credentials cache. No new method may duplicate token-cache logic.
+
+`get_bytes`, `post_bytes`, and `post_multipart` return the complete body as `Bytes` and therefore buffer the response body. Large downloads must use `get_stream`. V1 does not add a PUT-bytes operation.
 
 ### 5.3 KudiWebClient facade
 
-The exact facade signatures are specified in §5.2. Each facade method calls the existing `resolve_bearer(explicit).await?` exactly once, then delegates to the matching transport method. Explicit bearer arguments retain precedence over the configured Client Credentials cache, matching existing behavior. When no explicit bearer and no configured credentials exist, `None` is passed through unchanged.
-
-Do not duplicate token-cache logic in the new methods.
+The exact facade signatures and bearer-resolution requirements are normative in §5.2. The facade must not expose reqwest types or provide a second authentication/cache implementation.
 
 ## 6. HTTP behavior contract
 
@@ -170,8 +242,6 @@ Do not duplicate token-cache logic in the new methods.
 - At request start, `ReqwestTransport` captures one absolute Tokio deadline: `deadline = tokio::time::Instant::now() + read_timeout`. The send/headers future is bounded by that deadline. If a streaming response is returned, the same absolute deadline is moved into the response stream wrapper; every poll of the underlying body is bounded with `tokio::time::timeout_at(deadline, next_chunk)`. The deadline is never recomputed or extended after a chunk. Once elapsed, the wrapper yields exactly one timeout/network error and then terminates. This makes the deadline cover connection/send, response headers, and all caller-driven body consumption, including periods when the caller pauses between polls. A paused caller may therefore receive an already-expired timeout on its next poll. V1 introduces no separate stream-idle timeout. The connect timeout remains limited to connection establishment.
 - `get_bytes` and `post_bytes` apply the same total deadline through complete body collection. A stream's lifetime is governed by the request's captured deadline, not by a new timeout started when `get_stream` returns.
 - Dropping the stream drops the reqwest response/body immediately; no spawned task or background buffer is permitted.
-- Dropping the stream must release the response and stop further reads.
-- No background buffering task should outlive the caller's stream.
 
 ### 6.5 Multipart memory limits
 
@@ -181,11 +251,11 @@ Do not duplicate token-cache logic in the new methods.
 
 ## 7. Error model changes
 
-The current `KudiHttpError` status variants remain stable. Add only the minimum variants needed:
+The current `KudiHttpError` status variants remain stable. Add only the following variants needed by this API:
 
-- `Unsupported`: the selected transport implementation does not implement a capability.
-- `InvalidHeader`: a caller-supplied header name/value, bearer value, or forbidden transport-owned header override is invalid.
-- Existing `Network` (or a typed timeout variant if the crate already distinguishes it): connection, request send, response read, or stream read failure.
+- `Unsupported { capability: &'static str }`: the selected transport implementation does not implement a capability.
+- `InvalidHeader { reason: &'static str }`: a caller-supplied header name/value, bearer value, or forbidden transport-owned header override is invalid. The reason is a safe static classification and must not embed the rejected value.
+- Existing `Network`: connection, request send, response read, or stream read failure. V1 represents deadline expiry as `KudiHttpError::Network("request timed out")`; it must not include a URL query, bearer, or header value.
 
 Do not place raw credential values or header contents in error display text. The bounded error-body helper reports truncation separately from transport errors; reaching the byte limit is not itself a network error.
 
@@ -210,15 +280,16 @@ The migration is not complete merely because direct reqwest is removed; tests mu
 ### Shared transport tests
 
 1. Bytes GET and POST preserve arbitrary non-UTF-8 bytes.
-2. Response status and headers are preserved.
-3. Multipart supports multiple fields, repeated names, filenames, and per-part content types.
-4. Multipart Content-Type includes a generated boundary and the body matches it.
-5. Streaming yields multiple chunks in order without aggregating the entire body.
-6. Mid-stream socket failure is surfaced as an error, not EOF.
-7. Dropping a stream stops further body consumption and releases resources.
-8. Unsupported custom transport returns `Unsupported`, not `Network`.
-9. Existing JSON/form/GET/PUT/DELETE contract tests remain green.
-10. Existing retry semantics remain unchanged for GET and non-GET.
+2. Every operation uses one absolute request deadline; a delayed multi-chunk body and a caller pause between polls cannot extend it. Expiry yields exactly one terminal stream error, followed by EOF.
+3. Response status and headers are preserved.
+4. Multipart supports multiple fields, repeated names, filenames, and per-part content types.
+5. Multipart Content-Type includes a generated boundary and the body matches it.
+6. Streaming yields multiple chunks in order without aggregating the entire body.
+7. Mid-stream socket failure is surfaced as an error, not EOF.
+8. Dropping a stream stops further body consumption and releases resources.
+9. Unsupported custom transport returns `Unsupported`, not `Network`.
+10. Existing JSON/form/GET/PUT/DELETE contract tests remain green.
+11. Existing retry semantics remain unchanged for GET and non-GET.
 
 ### File SDK regression tests
 
