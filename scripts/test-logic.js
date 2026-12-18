@@ -97,7 +97,7 @@ const PURE_TEST_FILES = {
     'rate_limit_config_test',
     'iam_client_test',
   ],
-  token_service: ['issuer_test', 'swagger_test', 'admin_allowlist_and_aud_test'],
+  token_service: ['issuer_test', 'swagger_test', 'admin_allowlist_and_aud_test', 'sja03_post_401_before_handler_test'],
 };
 
 // 个别包跑白名单测试需要的额外 feature（均为 opt-in、纯 HTTP/嵌入式，不拉任何服务端）。
