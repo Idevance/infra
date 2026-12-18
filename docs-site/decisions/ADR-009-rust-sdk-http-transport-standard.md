@@ -17,8 +17,7 @@ Authentication lifecycle is a separate concern. OAuth Client Credentials tokens 
 
 ## Decision
 
-
-The current repository baseline still uses the Cargo package name `digua_http_client`; the target package name for the approved Idevance Rust-crate namespace migration is `idevance_http_client`. The existing source directory path `sdk/rust/digua-http-client` is retained by this naming change unless a separate path migration is approved.
+The Rust package namespace target is established by [ADR-010: Rust Crate Namespace Uses Idevance](ADR-010-idevance-rust-crate-namespace.md), which supersedes only the Rust package naming portion of ADR-007. This ADR applies that target name to the shared HTTP transport. The current baseline still uses `digua_http_client`; the source directory path `sdk/rust/digua-http-client` remains unchanged.
 
 Adopt `idevance_http_client` as the **mandatory default HTTP transport for Rust SDKs** in this repository.
 
@@ -125,4 +124,5 @@ This ADR can be accepted when reviewers confirm:
 - [Rust SDK directory](../../sdk/rust/)
 - [digua-http-client](../../sdk/rust/digua-http-client/)
 - [file-service-sdk](../../sdk/rust/file-service-sdk/)
+- [ADR-010: Rust Crate Namespace Uses Idevance](ADR-010-idevance-rust-crate-namespace.md)
 - [ADR index and architecture context](../ai-context.md)
