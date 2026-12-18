@@ -9,7 +9,7 @@
 
 Rust SDKs need a consistent HTTP transport implementation for connection handling, request execution, timeouts, headers, authentication integration, response handling, and error classification.
 
-The repository baseline contains the shared `digua_http_client` Cargo package in `sdk/rust/digua-http-client`; the target package name after the Rust-crate namespace migration is `digua_http_client`. Most HTTP-based Rust service SDKs use it, while `file-service-sdk` also creates a direct `reqwest::Client` for multipart uploads and binary downloads because the shared client does not currently expose the required body/response capabilities.
+The repository baseline contains the shared `digua_http_client` Cargo package in `sdk/rust/digua-http-client`. This proposal retains the existing `digua_*` crate namespace. Most HTTP-based Rust service SDKs use it, while `file-service-sdk` also creates a direct `reqwest::Client` for multipart uploads and binary downloads because the shared client does not currently expose the required body/response capabilities.
 
 Allowing every SDK to select or construct its own HTTP client creates duplicated transport behavior and makes cross-SDK improvements, observability, security controls, and operational defaults harder to maintain. Conversely, requiring every Rust crate to depend on an HTTP client would impose an unnecessary dependency on crates that only define data types, protocol contracts, or serialization.
 
