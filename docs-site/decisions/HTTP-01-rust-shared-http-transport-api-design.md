@@ -271,7 +271,7 @@ The current `KudiHttpError` status variants remain stable. Add only the followin
 
 Do not place raw credential values or header contents in error display text. The bounded error-body helper reports truncation separately from transport errors; reaching the byte limit is not itself a network error.
 
-Avoid exposing reqwest errors in public enum fields. Preserve safe operation context while ensuring credentials and authorization headers are never included in error messages or logs.
+Avoid exposing reqwest errors in public enum fields. Preserve safe operation context while ensuring credentials and authorization headers are never included in error messages or logs. URLs in errors and logs must be redacted to remove query strings and fragments; request/response bodies and header values must never be logged. This applies to retry warnings as well as terminal errors.
 
 ## 8. File SDK migration contract
 
