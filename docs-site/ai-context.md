@@ -17,7 +17,7 @@
 > - `services/notification-service/src/bin/outbox_publisher.rs`（ntf-outbox-publisher binary）
 > - `services/iam-outbox-publisher/AGENTS.md`（`/metrics` 显式豁免；用 process exporter）
 > - `docs-site/guides/migrations-state.md`、`docs-site/runbooks/{secret-rotation,backup,log-aggregation}.md`（log-aggregation 新增于 2026-08-18；mysql-replication 已随 replica 移除删除）
-> - `docs-site/decisions/{ADR-003-multi-tenancy-architecture,ADR-004-release-engineering-architecture,ADR-005-shared-db-vs-per-service-db,ADR-006-gateway-long-term-strategy,CONVENTIONS-libs-crate-strategy,frontend-e2e-coverage-eval,test-case-migration-eval}.md`
+> - `docs-site/decisions/{ADR-003-multi-tenancy-architecture,ADR-004-release-engineering-architecture,ADR-005-shared-db-vs-per-service-db,ADR-006-gateway-long-term-strategy,ADR-010-idevance-rust-crate-namespace,CONVENTIONS-libs-crate-strategy,frontend-e2e-coverage-eval,test-case-migration-eval}.md`
 > - `docs-site/{slo,perf-baseline}.md`、`docs-site/plans/k3s-decision-review.md`
 > - `sdk/java/KNOWN-DRIFT.md`（12 处 SDK/OpenAPI 端点漂移）
 > - `scripts/check-{java-sdk-drift,doc-links,service-standard,spec,db-naming,reconcile-todo-docs}.js`（原 `check-i18n-namespace.js` 已随 PRISM console 移除而删除）
@@ -496,7 +496,7 @@ cd sdk/java && mvn -B verify                       # 仅 rules.changes: sdk/java
 | 跑 / 写测试 | `docs-site/guides/testing.md` |
 | 备份与恢复 | `docs-site/runbooks/backup.md` |
 | 凭据轮换 SOP | `docs-site/runbooks/secret-rotation.md` |
-| ADR（架构决策记录） | `docs-site/decisions/ADR-{001..008}*.md` + `CONVENTIONS-libs-crate-strategy.md` |
+| ADR（架构决策记录） | `docs-site/decisions/ADR-{001..010}*.md` + `CONVENTIONS-libs-crate-strategy.md` |
 | 多租户注意事项快查 | §4.3.1（[ADR-003](../decisions/ADR-003-multi-tenancy-architecture.md)） |
 | 发行工程打包流程快查 | §4.4.1（[ADR-004](../decisions/ADR-004-release-engineering-architecture.md) + 3 份 2026-07-23 spec） |
 | K3s / 2.0 路线 | `docs-site/plans/k3s-decision-review.md` |
