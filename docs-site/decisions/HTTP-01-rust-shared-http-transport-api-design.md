@@ -293,16 +293,16 @@ The migration is not complete merely because direct reqwest is removed; tests mu
 
 1. Bytes GET and POST preserve arbitrary non-UTF-8 bytes.
 2. GET retries and backoff share one absolute deadline; retries cannot extend the logical operation beyond that deadline.
-12. Every operation uses one absolute request deadline; a delayed multi-chunk body and a caller pause between polls cannot extend it. Expiry yields exactly one terminal stream error, followed by EOF.
-3. Response status and headers are preserved.
-4. Multipart supports multiple fields, repeated names, filenames, and per-part content types.
-5. Multipart Content-Type includes a generated boundary and the body matches it.
-6. Streaming yields multiple chunks in order without aggregating the entire body.
-7. Mid-stream socket failure is surfaced as an error, not EOF.
-8. Dropping a stream stops further body consumption and releases resources.
-9. Unsupported custom transport returns `Unsupported`, not `Network`.
-10. Existing JSON/form/GET/PUT/DELETE contract tests remain green.
-11. Existing retry semantics remain unchanged for GET and non-GET.
+3. Every operation uses one absolute request deadline; a delayed multi-chunk body and a caller pause between polls cannot extend it. Expiry yields exactly one terminal stream error, followed by EOF.
+4. Response status and headers are preserved.
+5. Multipart supports multiple fields, repeated names, filenames, and per-part content types.
+6. Multipart Content-Type includes a generated boundary and the body matches it.
+7. Streaming yields multiple chunks in order without aggregating the entire body.
+8. Mid-stream socket failure is surfaced as an error, not EOF.
+9. Dropping a stream stops further body consumption and releases resources.
+10. Unsupported custom transport returns `Unsupported`, not `Network`.
+11. Existing JSON/form/GET/PUT/DELETE contract tests remain green.
+12. Existing retry semantics remain unchanged for GET and non-GET.
 
 ### File SDK regression tests
 
@@ -320,7 +320,7 @@ Default trait methods preserve **source compatibility** for downstream `HttpTran
 
 ### 10.2 Multipart input validation
 
-- Part names must be non-empty ASCII HTTP token characters only: letters, digits, and `!#$%&'*+-.^_`|~`. Reject whitespace, quotes, backslashes, separators, non-ASCII bytes, and all control characters; do not normalize or rewrite the value.
+- Part names must be non-empty ASCII HTTP token characters only: letters, digits, and ``!#$%&'*+-.^_`|~``. Reject whitespace, quotes, backslashes, separators, non-ASCII bytes, and all control characters; do not normalize or rewrite the value.
 - Optional filenames must be a single path-free filename component on every supported platform: reject `/`, `\\`, CR, LF, NUL, all Unicode control characters, and the exact values `.` and `..`. Do not normalize or strip path components. The File SDK remains responsible for its domain-level filename policy; the transport must still prevent header injection.
 - Optional content types must parse as a valid MIME type and be representable as a valid header value.
 - Invalid metadata fails before network I/O with a typed validation/header error.
