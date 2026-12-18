@@ -138,13 +138,25 @@ pub struct HttpBytesResponse {
 }
 
 pub type HttpByteStream =
-    std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
+    std::pin::Pin<Box<dyn Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
+
+pub struct CollectedErrorBody {
+    pub body: bytes::Bytes,
+    pub truncated: bool,
+}
+
+pub async fn collect_error_body(
+    stream: HttpByteStream,
+    limit: usize,
+) -> Result<CollectedErrorBody, KudiHttpError>;
 
 pub struct HttpStreamResponse {
     pub status: u16,
     pub headers: http::HeaderMap,
     pub body: HttpByteStream,
 }
+
+use async_trait::async_trait;
 
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
@@ -184,21 +196,33 @@ The built-in `ReqwestTransport` overrides all four methods. The public facade `K
 impl KudiWebClient {
     pub async fn get_bytes(
         &self, url: &str, bearer: Option<&str>, options: &HttpRequestOptions,
-    ) -> Result<HttpBytesResponse, KudiHttpError>;
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        // Resolve bearer once, then delegate to HttpTransport::get_bytes.
+        todo!()
+    }
 
     pub async fn post_bytes(
         &self, url: &str, bearer: Option<&str>, body: Bytes,
         options: &HttpRequestOptions,
-    ) -> Result<HttpBytesResponse, KudiHttpError>;
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        // Resolve bearer once, then delegate to HttpTransport::post_bytes.
+        todo!()
+    }
 
     pub async fn post_multipart(
         &self, url: &str, bearer: Option<&str>, form: MultipartForm,
         options: &HttpRequestOptions,
-    ) -> Result<HttpBytesResponse, KudiHttpError>;
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        // Resolve bearer once, then delegate to HttpTransport::post_multipart.
+        todo!()
+    }
 
     pub async fn get_stream(
         &self, url: &str, bearer: Option<&str>, options: &HttpRequestOptions,
-    ) -> Result<HttpStreamResponse, KudiHttpError>;
+    ) -> Result<HttpStreamResponse, KudiHttpError> {
+        // Resolve bearer once, then delegate to HttpTransport::get_stream.
+        todo!()
+    }
 }
 ```
 
@@ -342,7 +366,7 @@ No implementation should begin until HTTP-01 has an independent review and the A
 
 ## 13. Dependency and implementation notes
 
-The public `http` and `bytes` types must be re-exported from `digua_http_client`; consumers must not need a direct dependency solely to name these public types. The stream trait is exposed through `futures_core::Stream` in the public alias, so `futures-core` must be a direct dependency and re-exported as needed, or the public alias must use a crate-owned wrapper that avoids requiring downstream users to name the dependency. HTTP-02 must choose one approach and lock it with compile-time downstream-consumer tests. The existing crate currently uses reqwest 0.12, whose `http` types must be confirmed to be the same major version as the direct `http` dependency.
+The public `http` and `bytes` types must be re-exported from `digua_http_client` (for example, `pub use http::{HeaderMap, HeaderName, HeaderValue}; pub use bytes::Bytes;`); consumers must not need a direct dependency solely to name these public types. `futures-core` must be a direct dependency, and the crate must re-export its `Stream` trait (`pub use futures_core::Stream;`) because it appears in the public `HttpByteStream` alias. HTTP-02 must add these exact re-exports and lock them with compile-time downstream-consumer tests. The existing crate currently uses reqwest 0.12, whose `http` types must be confirmed to be the same major version as the direct `http` dependency.
 
 The implementation must not claim that reqwest's configured timeout alone proves the full stream-lifetime contract. The absolute deadline behavior in §6.4 is normative and must be tested with a delayed multi-chunk response and a caller pause between polls.
 
