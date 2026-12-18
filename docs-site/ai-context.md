@@ -3,7 +3,7 @@
 > **文档性质**：状态快照 + AI 协作入口（**不是**架构教程或历史流水账）。
 > AI 协作者在本仓库工作前**必须先读**本文件；它把当前事实、漂移点、未完成项收口到一处。
 >
-> **最后核验日期**：2026-10-30
+> **最后核验日期**：2026-12-18
 >
 > **事实来源**（已核对）：
 > - `docs-site/ai-context.md`（本文旧版本）
@@ -541,7 +541,9 @@ cd sdk/java && mvn -B verify                       # 仅 rules.changes: sdk/java
 
 ---
 
-_最后核验：2026-10-30。事实来源以本文档顶部"事实来源"清单为准（顶部清单与末尾引用一一对应）。本轮重大变更：
+_最后核验：2026-12-18。事实来源以本文档顶部"事实来源"清单为准（顶部清单与末尾引用一一对应）。本轮重大变更：
+
+- **2026-12-18（ADR-010 提案）**：新增 `docs-site/decisions/ADR-010-idevance-rust-crate-namespace.md`，明确将 `libs/*` 与 `sdk/rust/*` 下现有 24 个 `digua_*` Cargo package 迁移为 `idevance_*`；仅替代 ADR-007 的 Rust 包命名决策，保持目录路径、`services/*` crate、Maven/npm/Docker 与服务身份命名不变。同步更新本文件事实来源清单与 ADR 导航范围。
 
 - **2026-10-30（PRISM console 前端移除）**：`frontend/` 整体删除，框架不再随附前端控制台；原 `frontend/packages/{contracts,http}` 上移为顶层 `packages/`（`@digua/contracts` + `@digua/http`，发布到 `npm.kudi.repos`，`pnpm run packages:publish`）。前端集成改为业务仓经 `packages/` 与 `sdk/` 接入 api-gateway:3000 唯一公共入口。同步失效项：compose/prod 的 frontend 服务、前端守卫脚本（check-frontend-dead-code / check-i18n-* / check-v-perms / check-prism-* / check-router-modules / check-vitest-coverage / split-locales）与 CI frontend job、e2e UI 套件（tests/e2e/ui）、STAGING_BASE_URL 改 `http://192.168.2.31:3000`、release.js 骨架改同步 `packages/`。
 - **2026-08-19（合并 feat/centralized-logging + P1 收口）**：§4.1 第 1/2 条修正为"已闭合"（migration-state 三项 + application.yml 死代码移除）；新增 `scripts/reconcile-todo-docs.js` 漂移检测器（R1 父行 vs 子项 / R2 guide 状态行）+ CI `reconcile_todo_docs_check` job（`feat/reconcile-todo-docs` 分支 commits `ba3310b` / `57ae894` / `7f4f601`）。
