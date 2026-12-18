@@ -79,6 +79,12 @@ async fn main() -> anyhow::Result<()> {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_default(), // not used for self-mint
     ));
+    // SJA-02: start the background service-JWT renewal loop, fed from the
+    // same shutdown channel as the JWKS loop. The sender lives in this
+    // scope until shutdown; the library also exits on channel closure as
+    // defense in depth (Phase A finding N-1).
+    let _service_jwt_loop =
+        iam_service::start_service_jwt_refresh_loop(service_jwt.clone(), &jwks_shutdown);
     let token_forward = Arc::new(TokenForwardClient::new(
         service_jwt.clone(),
         std::env::var("TOKEN_SERVICE_URL").unwrap_or_else(|_| "http://token-service:8082".into()),
@@ -113,8 +119,9 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
-    // Register before serving. On shutdown, stop accepting requests and drain
-    // in-flight handlers first; then stop background JWKS refresh and deregister.
+    // Register before serving. On shutdown the signal future stops background
+    // refresh (JWKS + service-JWT renewal loop) at signal receipt, axum then
+    // drains in-flight handlers, and consul deregistration runs last.
     let consul_guard = digua_common_consul::consul_guard();
     let shutdown = async move {
         digua_common_consul::wait_for_shutdown_signal().await;
