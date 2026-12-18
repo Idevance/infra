@@ -81,9 +81,8 @@ Add a stream response that transfers ownership of the response body to the calle
 
 ```rust
 pub type HttpByteStream =
-    Pin<Box<dyn Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
+    Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
 
-#[derive(Debug)]
 pub struct HttpStreamResponse {
     pub status: u16,
     pub headers: http::HeaderMap,
