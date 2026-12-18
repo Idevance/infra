@@ -25,7 +25,7 @@ Current observations:
 - `HttpTransport` is public and can have downstream implementations. Adding required trait methods would be a source-breaking change.
 - At the audited baseline, the File SDK package is `digua_file_sdk` (target name after the namespace migration: `idevance_file_sdk`); it has a `KudiWebClient` plus a separate `reqwest::Client`. Multipart upload and byte download use the latter.
 - File download currently calls `Response::bytes()`, buffering the complete response in memory; it is not streaming.
-- The four other service SDK manifests depend on `idevance_http_client` without a direct `reqwest` dependency.
+- The four other service SDK manifests depend on the baseline package `digua_http_client` (target package name: `idevance_http_client`) without a direct `reqwest` dependency.
 
 ## 3. Design principles
 
