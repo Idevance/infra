@@ -81,7 +81,7 @@ Add a stream response that transfers ownership of the response body to the calle
 
 ```rust
 pub type HttpByteStream =
-    Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
+    std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<bytes::Bytes, KudiHttpError>> + Send + 'static>>;
 
 pub struct HttpStreamResponse {
     pub status: u16,
@@ -235,7 +235,7 @@ pub async fn collect_error_body(
 ### 6.2 Retry policy
 
 - Preserve the existing rule: GET is retryable according to `retry_count`; non-GET retry remains disabled unless the existing explicit transport-wide opt-in is enabled.
-- For `get_stream`, retries are permitted only before a response has been returned to the caller (for example, while establishing the request or awaiting response headers), and only under the existing GET retry policy. Once status/headers are returned, the transport has transferred ownership to the caller and must never restart the request.
+- For `get_stream`, retries are permitted only before a response has been returned to the caller (for example, while establishing the request or awaiting response headers), and only under the existing GET retry policy. Once status/headers are returned, the transport has transferred ownership to the caller and must never restart the request. All attempts and backoff delays for one logical operation share the same absolute deadline captured before the first attempt; retries must not reset or extend it. If the deadline expires during backoff, no further attempt is made.
 - A body-read failure after a streaming response has been returned is surfaced as a stream item error. It is never retried or converted into EOF.
 - HTTP-01 byte POST and multipart POST must not silently become retryable.
 - A request body is replayable only if the implementation can recreate it exactly. V1 multipart uses owned `Bytes`, but still follows the conservative non-GET policy.
@@ -251,7 +251,7 @@ pub async fn collect_error_body(
 ### 6.4 Timeouts and cancellation
 
 - Existing connect and overall request timeout configuration remains authoritative. In the current implementation, `KudiHttpOptions::read_timeout` configures reqwest's client-wide total request timeout; HTTP-02 must verify the exact behavior against the pinned reqwest 0.12 API and preserve it.
-- At request start, `ReqwestTransport` captures one absolute Tokio deadline: `deadline = tokio::time::Instant::now() + read_timeout`. The send/headers future is bounded by that deadline. If a streaming response is returned, the same absolute deadline is moved into the response stream wrapper; every poll of the underlying body is bounded with `tokio::time::timeout_at(deadline, next_chunk)`. The deadline is never recomputed or extended after a chunk. Once elapsed, the wrapper yields exactly one timeout/network error and then terminates. This makes the deadline cover connection/send, response headers, and all caller-driven body consumption, including periods when the caller pauses between polls. A paused caller may therefore receive an already-expired timeout on its next poll. V1 introduces no separate stream-idle timeout. The connect timeout remains limited to connection establishment.
+- At logical operation start, before the first retry attempt, `ReqwestTransport` captures one absolute Tokio deadline: `deadline = tokio::time::Instant::now() + read_timeout`. The send/headers future is bounded by that deadline. Retries and backoff share this same deadline and cannot reset it. If a streaming response is returned, the same absolute deadline is moved into the response stream wrapper; every poll of the underlying body is bounded with `tokio::time::timeout_at(deadline, next_chunk)`. The deadline is never recomputed or extended after a chunk. Once elapsed, the wrapper yields exactly one timeout/network error and then terminates. This makes the deadline cover connection/send, response headers, and all caller-driven body consumption, including periods when the caller pauses between polls. A paused caller may therefore receive an already-expired timeout on its next poll. V1 introduces no separate stream-idle timeout. The connect timeout remains limited to connection establishment.
 - `get_bytes` and `post_bytes` apply the same total deadline through complete body collection. A stream's lifetime is governed by the request's captured deadline, not by a new timeout started when `get_stream` returns.
 - Dropping the stream drops the reqwest response/body immediately; no spawned task or background buffer is permitted.
 
@@ -292,7 +292,8 @@ The migration is not complete merely because direct reqwest is removed; tests mu
 ### Shared transport tests
 
 1. Bytes GET and POST preserve arbitrary non-UTF-8 bytes.
-2. Every operation uses one absolute request deadline; a delayed multi-chunk body and a caller pause between polls cannot extend it. Expiry yields exactly one terminal stream error, followed by EOF.
+2. GET retries and backoff share one absolute deadline; retries cannot extend the logical operation beyond that deadline.
+12. Every operation uses one absolute request deadline; a delayed multi-chunk body and a caller pause between polls cannot extend it. Expiry yields exactly one terminal stream error, followed by EOF.
 3. Response status and headers are preserved.
 4. Multipart supports multiple fields, repeated names, filenames, and per-part content types.
 5. Multipart Content-Type includes a generated boundary and the body matches it.
@@ -319,7 +320,7 @@ Default trait methods preserve **source compatibility** for downstream `HttpTran
 
 ### 10.2 Multipart input validation
 
-- Part names must be non-empty and must not contain control characters or characters prohibited by the multipart encoder's field-name rules.
+- Part names must be non-empty ASCII HTTP token characters only: letters, digits, and `!#$%&'*+-.^_`|~`. Reject whitespace, quotes, backslashes, separators, non-ASCII bytes, and all control characters; do not normalize or rewrite the value.
 - Optional filenames must be a single path-free filename component on every supported platform: reject `/`, `\\`, CR, LF, NUL, all Unicode control characters, and the exact values `.` and `..`. Do not normalize or strip path components. The File SDK remains responsible for its domain-level filename policy; the transport must still prevent header injection.
 - Optional content types must parse as a valid MIME type and be representable as a valid header value.
 - Invalid metadata fails before network I/O with a typed validation/header error.
