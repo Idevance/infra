@@ -240,3 +240,40 @@ async fn network_error_messages_redact_query_string() {
         other => panic!("expected Network, got {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn post_form_sets_urlencoded_content_type() {
+    // §6.3：post_form 必须携带 application/x-www-form-urlencoded
+    // （transport 层直测——facade 不暴露 post_form）。
+    use digua_http_client::options::KudiHttpOptions;
+    use digua_http_client::transport::HttpTransport;
+    use std::collections::HashMap;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+
+    let transport = digua_http_client::transport::ReqwestTransport::new(KudiHttpOptions::default())
+        .expect("build transport");
+    let mut form = HashMap::new();
+    form.insert("grant_type".to_string(), "client_credentials".to_string());
+    form.insert("client_id".to_string(), "cid".to_string());
+
+    transport
+        .post_form(format!("{}/token", server.uri()).as_str(), &form)
+        .await
+        .expect("post_form ok");
+
+    let requests = server.received_requests().await.expect("captured");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].headers.get("content-type").unwrap(),
+        "application/x-www-form-urlencoded",
+        "post_form Content-Type discipline (§6.3)"
+    );
+    // GET/DELETE 已在 content_type_discipline 测试覆盖"无 CT"；此处补齐
+    // post_form 分支后 §6.3 的方法级 CT 矩阵全部有断言。
+}

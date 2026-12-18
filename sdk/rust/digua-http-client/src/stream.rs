@@ -158,7 +158,12 @@ impl Stream for DeadlineStream {
         let mut inner = this.inner.as_mut();
         match inner.as_mut().poll_next(cx) {
             Poll::Pending => Poll::Pending,
-            Poll::Ready(None) => Poll::Ready(None),
+            // EOF：置终止位——此后即使 deadline 已过，也不会在 None 之后
+            // 再浮出虚假的超时错误项（流契约：终止后不得再有项）。
+            Poll::Ready(None) => {
+                this.terminated = true;
+                Poll::Ready(None)
+            }
             Poll::Ready(Some(Ok(chunk))) => Poll::Ready(Some(Ok(chunk))),
             Poll::Ready(Some(Err(e))) => {
                 // 底层 chunk 失败（RawChunks 已完成脱敏映射）：若 deadline

@@ -50,7 +50,7 @@ client.post("http://user-svc/api/users", r#"{"name":"x"}"#, None).await?;
 
 ## HTTP-01 shared transport capabilities (v1.10.0)
 
-Implemented per [HTTP-01 v0.3](../../docs-site/decisions/HTTP-01-rust-shared-http-transport-api-design.md) / [ADR-009](../../docs-site/decisions/ADR-009-rust-sdk-http-transport-standard.md).
+Implemented per [HTTP-01 v0.3](../../../docs-site/decisions/HTTP-01-rust-shared-http-transport-api-design.md) / [ADR-009](../../../docs-site/decisions/ADR-009-rust-sdk-http-transport-standard.md).
 
 ```rust
 use digua_http_client::{
