@@ -148,7 +148,10 @@ pub struct CollectedErrorBody {
 pub async fn collect_error_body(
     stream: HttpByteStream,
     limit: usize,
-) -> Result<CollectedErrorBody, KudiHttpError>;
+) -> Result<CollectedErrorBody, KudiHttpError> {
+    // Consume at most limit + 1 bytes; drop the stream on truncation.
+    todo!()
+}
 
 pub struct HttpStreamResponse {
     pub status: u16,
@@ -157,6 +160,7 @@ pub struct HttpStreamResponse {
 }
 
 use async_trait::async_trait;
+use futures_core::Stream;
 
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
@@ -240,8 +244,8 @@ The exact facade signatures and bearer-resolution requirements are normative in 
 
 - A completed HTTP response, including non-2xx, is returned with status and headers at the transport boundary.
 - SDK methods remain responsible for mapping non-2xx statuses through the shared `classify_status_error` policy.
-- For streaming responses, the caller/SDK must inspect status before consuming the body. A shared bounded helper should collect at most the caller-specified limit plus one detection byte and return `{ body: Bytes, truncated: bool }`. If the response exceeds the limit, it must stop reading immediately, set `truncated = true`, and drop the remaining stream; it must never silently return an apparently complete error body. The helper must not have an unbounded default. SDKs choose and document their own finite limit for status-error parsing. If a status error does not require body parsing, the SDK should drop the stream without reading it.
-- Connect, send, body-read, and stream-read failures are `Network` (or a more specific transport error variant), never an HTTP status error. A deadline expiration is reported as the crate's typed timeout error if one exists; otherwise it is `Network` with a stable timeout classification that does not include credentials.
+- For streaming responses, the caller/SDK must inspect status before consuming the body. The public helper is `collect_error_body(stream: HttpByteStream, limit: usize) -> Result<CollectedErrorBody, KudiHttpError>`. It consumes at most `limit + 1` bytes to detect truncation, returns at most `limit` bytes, and returns `{ body: Bytes, truncated: bool }`. If the response exceeds the limit, it must set `truncated = true` and drop the unread remainder immediately; it must never silently return an apparently complete error body. A zero limit is valid. The helper must not have an unbounded default. SDKs choose and document their own finite limit for status-error parsing. If a status error does not require body parsing, the SDK should drop the stream without reading it.
+- Connect, send, body-read, and stream-read failures are `Network`, never an HTTP status error. V1 represents deadline expiry as `KudiHttpError::Network("request timed out")`; the message must not include a URL query, bearer, or header value.
 - Unsupported capability is not a network failure.
 
 ### 6.2 Retry policy
