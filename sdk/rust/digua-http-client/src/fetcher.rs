@@ -101,10 +101,12 @@ mod tests {
     async fn empty_access_token_does_not_leak_refresh_token_in_error() {
         let refresh_token = "REFRESH_TOKEN_SENTINEL_7d1b";
         let client_secret = "CLIENT_SECRET_SENTINEL_9a2c";
+        // The server echoes both credential fields back in the token response.
+        // Neither may reach the public error via `details`, Debug or Display.
         let transport = Arc::new(TokenResponseTransport {
             body: format!(
-                r#"{{"access_token":"","refresh_token":"{}","token_type":"Bearer","expires_in":3600}}"#,
-                refresh_token
+                r#"{{"access_token":"","refresh_token":"{}","client_secret":"{}","token_type":"Bearer","expires_in":3600}}"#,
+                refresh_token, client_secret
             ),
         });
         let fetcher = ClientCredentialsFetcher::new(transport, "http://token-service/tokens");
@@ -113,7 +115,14 @@ mod tests {
             .fetch("client-id", client_secret)
             .await
             .expect_err("empty access_token must be rejected");
-        assert!(matches!(err, KudiHttpError::Auth { details: None, .. }));
+        let details = match &err {
+            KudiHttpError::Auth { details, .. } => details,
+            other => panic!("unexpected error variant: {other:?}"),
+        };
+        assert_eq!(
+            details, &None,
+            "details must not retain the token response body"
+        );
         let debug = format!("{err:?}");
         let display = err.to_string();
         assert!(
