@@ -393,7 +393,7 @@ async fn multipart_upload_classifies_http_statuses() {
             .unwrap_err();
         assert_matches_status(status, &err);
         if status != 304 {
-            assert_details_preserved(&err, &format!("boom-{}", status));
+            assert_details_redacted(&err, &format!("boom-{}", status));
         }
     }
 }
@@ -407,7 +407,7 @@ async fn binary_download_classifies_http_statuses() {
         let err = client.download_file("f-1").await.unwrap_err();
         assert_matches_status(status, &err);
         if status != 304 {
-            assert_details_preserved(&err, &format!("boom-{}", status));
+            assert_details_redacted(&err, &format!("boom-{}", status));
         }
     }
 }
@@ -629,7 +629,7 @@ async fn binary_download_non_utf8_error_body_is_redacted() {
         let client = bearer_client(&server, "test.jwt");
         let err = client.download_file("f-bin-err").await.unwrap_err();
         assert_matches_status(status, &err);
-        assert_details_preserved(&err, expected_details);
+        assert_details_redacted(&err, expected_details);
     }
 
     // Mixed ASCII + invalid UTF-8 bytes must also preserve exact hex bytes.
@@ -643,7 +643,7 @@ async fn binary_download_non_utf8_error_body_is_redacted() {
     let client = bearer_client(&server, "test.jwt");
     let err = client.download_file("f-mixed-err").await.unwrap_err();
     assert_matches_status(503, &err);
-    assert_details_preserved(
+    assert_details_redacted(
         &err,
         "<non-utf8 body: 12 bytes, hex=757073747265616dff657272>",
     );
@@ -664,7 +664,7 @@ async fn binary_download_non_utf8_error_body_is_redacted() {
         "<non-utf8 body: 300 bytes, hex[..256]=ff{}>",
         "ab".repeat(255)
     );
-    assert_details_preserved(&err, &expected_big);
+    assert_details_redacted(&err, &expected_big);
 }
 
 /// Normal 200 binary downloads containing arbitrary non-UTF-8 bytes must return
