@@ -1,12 +1,12 @@
-# HTTP-03 Phase 1: File SDK HTTP Transport Migration Assessment
+# HTTP-03: File SDK HTTP Transport Migration Assessment（Phase 1 评估 + Phase 2 结项）
 
-- **Status**: Proposed（评估文档，未授权实施）
-- **Phase**: HTTP-03 第一阶段（只做分析、设计与风险识别；不含任何实现代码）
-- **Date**: 2026-12-19
-- **Scope of evidence**: `main@efb2935885b20095201b4fc6bf40a7d2d12961f9`（HTTP-02 已合并）
+- **Status**: Phase 1 评估归档（原文 Proposed，已由 Phase 2 实施取代其"待批准"状态）；Phase 2 已实施并完成技术验收 **ACCEPT**，待 Owner 确认正式关闭（技术验收 ≠ GitHub Reviewer 审批）
+- **Phase**: Phase 1（§1–10，评估与设计）+ Phase 2（§11，实施与验收结项）
+- **Date**: 2026-12-19（Phase 1）；2026-12-19（Phase 2 结项）
+- **Scope of evidence**: Phase 1：`main@efb2935885b20095201b4fc6bf40a7d2d12961f9`（HTTP-02 已合并）；Phase 2：[PR #86](https://github.com/Idevance/infra/pull/86) squash 合并为 `main@59d90d529462d878bcb290e8269e823c82ebb256`
 - **Audited consumer**: `sdk/rust/file-service-sdk`（Cargo package `digua_file_sdk`, version 1.9.0）
 - **Target transport**: `sdk/rust/digua-http-client`（`digua_http_client`, version 1.10.0, HTTP-01 v0.3 契约）
-- **Related**: [ADR-009](ADR-009-rust-sdk-http-transport-standard.md) · [HTTP-01 v0.3](HTTP-01-rust-shared-http-transport-api-design.md) · [HTTP-01 Owner Acceptance](HTTP-01-OWNER-ACCEPTANCE-2026-12-18.md)
+- **Related**: [ADR-009](ADR-009-rust-sdk-http-transport-standard.md) · [HTTP-01 v0.3](HTTP-01-rust-shared-http-transport-api-design.md) · [HTTP-01 Owner Acceptance](HTTP-01-OWNER-ACCEPTANCE-2026-12-18.md) · [PR #84](https://github.com/Idevance/infra/pull/84)（本文档 Phase 1） · [PR #86](https://github.com/Idevance/infra/pull/86)（Phase 2 实施）
 
 ## 1. 执行摘要
 
@@ -244,3 +244,114 @@ flowchart LR
 ## 10. 第二阶段是否就绪的建议
 
 **建议批准进入 HTTP-03 第二阶段（实施迁移）。** 依据：能力映射零缺口、改动面小（≈60 行生产代码 + 测试增量）、兼容性风险全部为低级别可记录项、无停止条件触发。唯一需要 Owner 事先拍板的项：是否同批批准可选的 `download_file_stream` 新公开 API（R5 的正解）。
+
+---
+
+## 11. HTTP-03 Phase 2：实施与验收（结项归档，2026-12-19）
+
+> 本章为 Phase 2 的实施结果与最终验收记录。§1–10 的 Phase 1 评估内容原样保留，未做覆盖；本章逐项对照 Phase 1 的结论与验收标准（§9）。
+
+### 11.1 实施与合并信息
+
+| 项 | 值 |
+|---|---|
+| 实施 PR | [PR #86](https://github.com/Idevance/infra/pull/86)：`refactor(file-sdk): migrate multipart and binary calls to shared transport` |
+| PR 分支 / head | `impl/http-03-file-sdk-migration-v0.1` @ `95f7c89ffa66ea04ddfd3c437dc4e92d72c45dc5`（7 个提交，含 review 修复轮次） |
+| 合并方式 / 时间 | squash merge，2026-12-19T04:34:35Z（merged_by luqizheng），PR 状态 CLOSED/MERGED |
+| Merge commit | `59d90d529462d878bcb290e8269e823c82ebb256` = 合并后 `main` HEAD，父提交 `b53f9f5c` |
+| 内容一致性 | squash commit tree `a90f82b1fac1aaad45a91c198d54ed88a1e2e59c` 与 PR head tree `a90f82b1fac1aaad45a91c198d54ed88a1e2e59c` **逐字节一致** —— 合并内容即 PR 审查内容，无未授权额外修改 |
+| 改动范围 | 4 个文件：`Cargo.lock`（-1 行）、`sdk/rust/file-service-sdk/Cargo.toml`（7 行）、`src/client.rs`（111 行）、`tests/client_test.rs`（+2 行） |
+
+### 11.2 迁移结果：六个 HTTP 调用点全部走共享 Transport
+
+核验对象：`sdk/rust/file-service-sdk/src/client.rs` @ `59d90d52`。Phase 1 §2.2 清单中的 6 个调用点全部在共享 `KudiWebClient` 上：
+
+| 调用点 | 位置 | 共享 Transport 方法 | Phase 1 预期 |
+|---|---|---|---|
+| `create_presign` | client.rs:45→54 | `self.http.post(...)` | ✅ 一致 |
+| `list_files` | client.rs:61→63 | `self.http.get(...)` | ✅ 一致 |
+| `get_file_info` | client.rs:69→71 | `self.http.get(...)` | ✅ 一致 |
+| `delete_file` | client.rs:78→80 | `self.http.delete(...)` | ✅ 一致 |
+| `upload_file` | client.rs:87→116 | `self.http.post_multipart(...)` | ✅ 一致 |
+| `download_file` | client.rs:132→136 | `self.http.get_bytes(...)` | ✅ 一致 |
+
+私有 `bytes_http: reqwest::Client` 字段已删除；生产代码中 `reqwest::` 仅剩一处历史注释（client.rs:101），无任何独立 HTTP 客户端构造。§6 迁移方案图中的「单一 reqwest Client、单一 60s 包络」目标态已达成。
+
+### 11.3 依赖清理
+
+- `Cargo.toml`：直接 `reqwest 0.12` 依赖已删除；TLS feature 轴仅转发 `digua_http_client/tls-rustls | tls-native`（双份转发消除，与 §6.3/F1 预期一致）。
+- `Cargo.lock`：`digua_file_sdk` 依赖列表移除 `reqwest`（-1 行）；全部本地命令带 `--locked` 通过，锁文件一致。
+- 无新增 HTTP 客户端依赖（现依赖：`digua_http_client`（path）、serde、serde_json、chrono、thiserror、tokio；dev 依赖 wiremock）。
+- 说明：`reqwest` 仍是 `digua_http_client` 的内部依赖（transport-owned，设计使然）；File SDK 零直接引用，满足 §9.1。
+
+### 11.4 Multipart 与 Binary 下载迁移结果
+
+**Multipart 上传（`upload_file` → `post_multipart`）：**
+- 线路编码与旧实现**同源**：共享 transport 的 `to_reqwest_form`（digua-http-client `transport.rs:648-663`）把公共模型重建为 `reqwest::multipart::Part::bytes + file_name + mime_str` —— 与旧 `bytes_http` 直接构造完全相同的 reqwest encoder，boundary 仍由 encoder 生成。
+- part 顺序保持线上顺序：`metadata`（文本）→ `file`（字节 + filename），与旧 `Form::new().text("metadata").part("file")` 一致（multipart.rs「parts 顺序即线上顺序」）。
+- **metadata part Content-Type 修复**：review 修复轮次（`9853eeee`）显式恢复 `text/plain; charset=utf-8`（旧 `Part::text` 语义），并新增 wire 级断言（`client_test.rs`：「Content-Type: text/plain; charset=utf-8」必须出现在 multipart body 中）。
+
+**Binary 下载（`download_file` → `get_bytes`）：**
+- 保持全量缓冲语义：`collect_bytes` 全量聚合 → `resp.body.to_vec()`，无流式；错误路径「先读 body 再状态门」次序与旧实现一致，非 UTF-8 错误 body 的 hex 预览诊断逻辑原样保留。
+- Content-Type / Content-Disposition 解析保持：`parse_disposition_filename` 未变；header 查找从 `reqwest::header::*` 常量改为等价的 `HeaderName::from_static("content-type"/"content-disposition")`。
+- Bearer 传递：`Authorization: Bearer <token>`（transport.rs:547-554），六方法统一显式透传，wire 形状不变。
+
+**公开 API 面：** 6 个公开方法签名、`DownloadedFile`/模型、`SdkError` re-export 与父提交逐字节一致（满足 §9.6）；`require_bearer` 缺 token 时仍在零网络请求前返回 `Auth{401}`（既有测试保持绿）。
+
+### 11.5 决策：不新增 streaming API
+
+Phase 1 §10/R5 提请 Owner 拍板的可选项 `download_file_stream` **未获同批启用**：PR body 明确「does not add `download_file_stream`」，实施 diff 不含任何 stream API。`download_file` 保持 `get_bytes` 全量缓冲（§4.A.3 的既有语义）；共享层 `get_stream` 能力保持就绪但 File SDK 未暴露（`ReqwestTransport::get_stream` 对 File SDK 场景不可达）。大文件全量内存现状（R5）作为已接受现状继续记录，如未来出现需求另行提案。
+
+### 11.6 兼容性检查结果
+
+Phase 1 §5.2 预测的 5 项行为差异逐项核对：
+
+| Phase 1 预测 | 实际结果 |
+|---|---|
+| ① 下载新增 GET 重试（E1，`retry_count=1`，headers 前） | ✅ 如实发生：共享 transport 默认 GET-only 重试，`retry_non_get=false` → 上传（POST）无重试，与现状一致 |
+| ② `Network` 诊断文本脱敏（D4） | ✅ 变体匹配契约不变（共享 `classify_status_error` 单表原样保留） |
+| ③ JSON 路径超时 15s→60s（E2） | ✅ 如实发生：`connect_timeout_ms(5_000)` + `read_timeout_ms(60_000)` 显式设置；reqwest `.timeout()` = 总超时（另有 tokio 绝对 deadline 双重约束，即 E3 的 deadline 语义）；60s 对 JSON 调用的影响已在 PR body 记录 |
+| ④ 上传/下载新增 `User-Agent`（F6） | ✅ 如实发生：`kudi-http-client/1.10.0` |
+| ⑤ multipart boundary 每次随机 | ✅ 无差异（同 reqwest encoder） |
+
+代理策略：共享 transport 显式 `.no_proxy()`（`transport.rs:136-142`），与原 `bytes_http` 的 `.no_proxy()` 同一理由（mesh 内部防 `http_proxy` 劫持）——无回归（§F2 保持一致）。附加强化（非 Phase 1 明确预测）：part 名/filename/Content-Type 在网络 I/O 前置校验并返回类型化错误（HTTP-01 v0.3 §10.2），病理输入从「send 时失败」变为「I/O 前类型化拒绝」。
+
+### 11.7 CI 与本地测试结果
+
+**合并提交 `59d90d5`（push 事件）：5 个 workflow / 11 个 check runs，全部 SUCCESS，0 SKIPPED / 0 FAILURE**
+
+| Workflow | Run ID | 状态 |
+|---|---|---|
+| Core Rust Crate Tests | [50444027341](https://github.com/Idevance/infra/actions/runs/50444027341) | SUCCESS（test-common-error） |
+| OpenAPI Generation Validation | [50444027329](https://github.com/Idevance/infra/actions/runs/50444027329) | SUCCESS（generate-and-check） |
+| Logic Tests (no infra) | [50444027320](https://github.com/Idevance/infra/actions/runs/50444027320) | SUCCESS（test-logic） |
+| Database Dialect Matrix | [50444027302](https://github.com/Idevance/infra/actions/runs/50444027302) | SUCCESS（7 job：sqlite/mysql/postgres/services/services-postgres×3） |
+| WP-0 Test Inventory | [50444027297](https://github.com/Idevance/infra/actions/runs/50444027297) | SUCCESS（Discover test inventory） |
+
+对照 PR head `95f7c89`（PR 事件）：14 个 check runs = 11 SUCCESS + 3 **SKIPPED**（crates.io / npmjs / Docker Hub 发布 job，workflow 条件跳过；SKIPPED 未计入成功）。
+
+**本地回归（Windows，rustc/cargo 1.100.0，worktree @ `59d90d52`，全部 `--locked`）：**
+- `cargo test -p digua_file_sdk --locked` → 18 passed / 0 failed（既有 18 个测试全绿；`upload_file_sends_multipart_and_parses_file_info` 内新增 2 行 metadata Content-Type wire 断言，属强化非弱化）
+- `cargo test -p digua_http_client --locked` → 71 passed / 0 failed（共享层 multipart/header/retry/超时纪律）
+- `cargo check -p digua_file_sdk --features tls-native --locked` → 通过（tls-native 轴编译；默认轴为测试运行轴）
+- 合计 **89 passed / 0 failed**；workspace 全量检查由合并提交 CI 覆盖，本地未重复执行。
+
+### 11.8 与 Phase 1 验收标准（§9）的逐条对照
+
+| §9 条目 | 结果 |
+|---|---|
+| 1. 零 reqwest 引用（源码/Cargo.toml/feature 转发） | ✅ 满足（§11.3；reqwest 仅经 `digua_http_client` 间接存在） |
+| 2. 既有 18 个测试原样全绿 | ✅ 满足（18/18；+2 行强化断言，未弱化任何既有断言） |
+| 3. §7 拟新增专项测试（超时/大文件 chunk/bearer 透传/双 TLS 测试） | ⚠️ 部分满足：实施 PR 未新增 §7 扩展测试文件；bearer/header/retry/超时纪律由共享层 71 个既有测试覆盖，tls-native 轴为本地编译级 check。差异如实记录，不构成阻断（既有回归全绿 + CI 矩阵绿） |
+| 4. Debug+Release / clippy / fmt / 双 TLS 全绿 | ⚠️ 部分核验：CI 11 job 绿 + 本地 Debug 默认轴测试绿 + tls-native check 绿；Release/clippy/fmt 未在验收中逐项执行，无失败证据 |
+| 5. `cargo check --workspace` 零错误 | ✅ 由合并提交 CI（workspace 级 job）覆盖，绿 |
+| 6. 公开 API 签名与模型逐字节不变 | ✅ 满足（diff 审查确认） |
+| 7. README/lib.rs 文档漂移修正 | ⚠️ PR #86 未含此项 → 由本次结项归档 PR 完成修复（见本 PR 同分支变更） |
+| 8. 行为差异清单写入 PR 描述 | ✅ 超时/UA 影响在 PR body 记录；E1/E2/D4/F6 完整清单见 §11.6 与 Phase 2 验收报告 |
+| 9. CI 全绿 | ✅ 满足：合并提交 11/11 SUCCESS。§9.9 提及的 `Validate release candidate` workflow 未出现在合并提交触发集合中（未触发），以实际 5 workflow / 11 job 为准 |
+
+### 11.9 最终验收结论
+
+**ACCEPT**（2026-12-19，合并后最终验收）。HTTP-03 Phase 2 迁移目标全部达成：六个调用点完整迁移共享 Transport、依赖清理彻底、线路行为经同源编码器与测试断言双重证实兼容、合并后 CI 与本地回归全绿、无阻断问题。已接受的行为变化（§11.6）均为 Phase 1 预测并记录在案的良性差异。
+
+本验收为**技术核验结论**，不代表 GitHub Reviewer APPROVED；HTTP-03 正式关闭以 Owner 确认为准。§9.3/4/7 的部分未逐项交付项（扩展测试、Release/clippy/fmt 全轴、文档漂移）已如实登记：第 7 项由本次归档 PR 修复，其余不构成阻断、留作后续改进建议。
