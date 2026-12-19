@@ -82,12 +82,17 @@ pub(crate) fn merge_headers(defaults: &HeaderMap, caller: &HeaderMap) -> HeaderM
 /// HTTP-01 v0.3 §7：URL 脱敏 —— 去掉 query string 与 fragment，仅保留
 /// scheme://host/path。用于所有错误消息与日志（含 retry warning）。
 pub(crate) fn redact_url(url: &str) -> String {
-    let no_fragment = url.split('#').next().unwrap_or(url);
-    no_fragment
-        .split('?')
-        .next()
-        .unwrap_or(no_fragment)
-        .to_string()
+    match reqwest::Url::parse(url) {
+        Ok(mut parsed) => {
+            // User-info is credential material and must never reach diagnostics.
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            parsed.to_string()
+        }
+        Err(_) => "<invalid-url>".to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -95,7 +100,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn redact_url_strips_query_and_fragment() {
+    fn redact_url_strips_user_info_query_and_fragment() {
         assert_eq!(
             redact_url("https://svc:8080/v1/files?token=secret&x=1#frag"),
             "https://svc:8080/v1/files"
@@ -109,7 +114,9 @@ mod tests {
             redact_url("https://svc/v1/files#frag"),
             "https://svc/v1/files"
         );
-        assert_eq!(redact_url(""), "");
+        assert_eq!(redact_url(""), "<invalid-url>");
+        assert_eq!(redact_url("https://alice:password@svc:8443/v1?q=secret#frag"), "https://svc:8443/v1");
+        assert_eq!(redact_url("https://alice@svc/v1"), "https://svc/v1");
     }
 
     #[test]
