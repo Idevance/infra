@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use digua_http_client::client::KudiWebClient;
-use digua_http_client::{transport::HttpResponse, HeaderName, HttpRequestOptions, MultipartForm, MultipartPart, SdkError};
+use digua_http_client::{
+    transport::HttpResponse, HeaderName, HttpRequestOptions, MultipartForm, MultipartPart, SdkError,
+};
 
 use crate::model::{
     CreatePresignUrl, DownloadedFile, FileInfo, ListFilesQuery, PagedFiles, PresignUrlResponse,
@@ -29,11 +31,11 @@ impl FileClient {
             .read_timeout_ms(60_000)
             .build()
             .expect("file-sdk: shared HTTP client build");
-Self {
+        Self {
             base_url,
             bearer: Arc::new(bearer_supplier),
             http,
-}
+        }
     }
 
     pub fn base_url(&self) -> &str {
@@ -91,31 +93,65 @@ Self {
         let url = format!("{}/file/upload", self.base_url);
         let meta_json = serde_json::to_string(meta)
             .map_err(|e| SdkError::Network(format!("serialize UploadFileMeta: {}", e)))?;
-        let form = MultipartForm { parts: vec![
-            MultipartPart { name: "metadata".into(), filename: None, content_type: None, body: meta_json.into() },
-            MultipartPart { name: "file".into(), filename: Some(filename.to_string()), content_type: None, body: data.into() },
-        ]};
-        let resp = self.http.post_multipart(&url, Some(&self.require_bearer()?), form, &HttpRequestOptions::default())
-            .await.map_err(|e| SdkError::Network(format!("file upload: {}", e)))?;
+        let form = MultipartForm {
+            parts: vec![
+                MultipartPart {
+                    name: "metadata".into(),
+                    filename: None,
+                    content_type: None,
+                    body: meta_json.into(),
+                },
+                MultipartPart {
+                    name: "file".into(),
+                    filename: Some(filename.to_string()),
+                    content_type: None,
+                    body: data.into(),
+                },
+            ],
+        };
+        let resp = self
+            .http
+            .post_multipart(
+                &url,
+                Some(&self.require_bearer()?),
+                form,
+                &HttpRequestOptions::default(),
+            )
+            .await
+            .map_err(|e| SdkError::Network(format!("file upload: {}", e)))?;
         let body = String::from_utf8_lossy(&resp.body);
         ensure_status(resp.status, &body, "file upload")?;
-        serde_json::from_str(&body).map_err(|e| SdkError::Network(format!("decode FileInfo: {}", e)))
+        serde_json::from_str(&body)
+            .map_err(|e| SdkError::Network(format!("decode FileInfo: {}", e)))
     }
 
     /// Binary download: `GET /file/{id}` (raw bytes, Content-Disposition
     /// filename parsed when present).
     pub async fn download_file(&self, id: &str) -> Result<DownloadedFile, SdkError> {
         let url = format!("{}/file/{}", self.base_url, url_encode_path(id));
-        let resp = self.http.get_bytes(&url, Some(&self.require_bearer()?), &HttpRequestOptions::default())
-            .await.map_err(|e| SdkError::Network(format!("file download: {}", e)))?;
+        let resp = self
+            .http
+            .get_bytes(
+                &url,
+                Some(&self.require_bearer()?),
+                &HttpRequestOptions::default(),
+            )
+            .await
+            .map_err(|e| SdkError::Network(format!("file download: {}", e)))?;
         if !(200..300).contains(&resp.status) {
             let body_text = format_error_body(&resp.body);
             ensure_status(resp.status, &body_text, "file download")?;
         }
-        let content_type = resp.headers.get(HeaderName::from_static("content-type"))
-            .and_then(|v| v.to_str().ok()).map(|s| s.to_string());
-        let filename = resp.headers.get(HeaderName::from_static("content-disposition"))
-            .and_then(|v| v.to_str().ok()).and_then(parse_disposition_filename);
+        let content_type = resp
+            .headers
+            .get(HeaderName::from_static("content-type"))
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+        let filename = resp
+            .headers
+            .get(HeaderName::from_static("content-disposition"))
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_disposition_filename);
         Ok(DownloadedFile {
             bytes: resp.body.to_vec(),
             content_type,
