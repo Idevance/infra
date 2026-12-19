@@ -47,7 +47,9 @@ impl ClientCredentialsFetcher {
             return Err(KudiHttpError::Auth {
                 status: resp.status,
                 message: "token response missing access_token".into(),
-                details: Some(resp.body),
+                // The token response may contain refresh_token or echoed secrets.
+                // Do not retain the raw response in a public error value.
+                details: None,
             });
         }
         Ok(info)
