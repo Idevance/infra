@@ -178,7 +178,7 @@ impl FileClient {
 /// shared `digua_http_client::classify_status_error` (FIX1 kept the exact
 /// same mapping: 404→NotFound, 409→Conflict, unknown→HttpStatus), with the
 /// response body deliberately excluded from public errors to prevent credential or sensitive-data leakage.
-fn ensure_status(status: u16, _body: &str, op: &str) -> Result<(), SdkError> {
+fn ensure_status(status: u16, body: &str, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&status) {
         return Ok(());
     }
