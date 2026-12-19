@@ -39,11 +39,17 @@ let page = client.list_files(&ListFilesQuery::new().page(0).size(20)).await?;
 | `create_presign(&CreatePresignUrl)` | POST | `/file/presign` |
 | `list_files(&ListFilesQuery)` | GET | `/file/list` |
 | `get_file_info(id)` | GET | `/file/{id}/info` |
+| `delete_file(id)` | DELETE | `/file/{id}` |
+| `upload_file(&UploadFileMeta, filename, bytes)` | POST multipart | `/file/upload` |
+| `download_file(id)` | GET binary | `/file/{id}` |
 
-**Not wrapped**: `POST /file/upload` (multipart) and `GET /file/{id}`
-(download). Both are byte-heavy — presign a URL and use any HTTP client
-directly. `digua_http_client`'s `HttpResponse` is text-only, so wrapping
-binary transfer would require extending that crate first.
+All six methods run over the shared `digua_http_client` transport
+(`KudiWebClient`): JSON calls use its JSON methods, `upload_file` uses
+`post_multipart` (the `metadata` text part keeps
+`Content-Type: text/plain; charset=utf-8`), and `download_file` uses
+`get_bytes` (fully buffered). Presigned URLs remain available for
+callers that prefer to move bytes directly against storage with their
+own HTTP client.
 
 ## Errors
 
