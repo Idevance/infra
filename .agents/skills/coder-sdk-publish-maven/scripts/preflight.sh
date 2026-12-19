@@ -31,7 +31,7 @@ WIZARD_CONFIG="${REPO_ROOT}/infrastructure/.docker-registry.json"
 M2_SETTINGS="${HOME}/.m2/settings.xml"
 
 # 默认 base（与 pom.xml <distributionManagement> + maven-publish.js DEFAULT 一致）
-REPOSILITE_BASE="http://192.168.2.12:18181"
+REPOSILITE_BASE="http://10.1.1.12:18181"
 
 # pom.xml 列出的 modules（与 sdk/java/pom.xml 第 13-21 行对齐）
 EXPECTED_MODULES=(

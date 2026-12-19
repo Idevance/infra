@@ -21,6 +21,10 @@ const {
   deriveVersion,
 } = require('./update-image-env');
 
+// registry 断言跟随 image-env.js 的缺省值，避免测试里硬编码 registry 地址
+// （2026-12-19 迁移 harbor 后曾因硬编码 zhcoder 而失败）
+const { DEFAULT_REGISTRY, DEFAULT_REPO } = require('../packages/cli/lib/image-env.js');
+
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DEPLOY_DIR = path.join(REPO_ROOT, 'examples', 'docker-deploy');
 const IMAGE_ENV = path.join(DEPLOY_DIR, '.image.env');
@@ -59,9 +63,10 @@ test('validateVersion 拒绝非法版本号', () => {
 
 test('统一镜像：全部平台服务使用无后缀版本 tag（无 -pg）', () => {
   const out = buildImageEnv({ version: '1.8.0' });
-  assert.ok(out.includes('IMAGE_API_GATEWAY=zhcoder-docker-registry.com:8000/micro-server/api-gateway:1.8.0\n'));
-  assert.ok(out.includes('IMAGE_TOKEN_SERVICE=zhcoder-docker-registry.com:8000/micro-server/token-service:1.8.0\n'));
-  assert.ok(out.includes('IMAGE_AUDIT_SERVICE=zhcoder-docker-registry.com:8000/micro-server/audit-service:1.8.0\n'));
+  const reg = `${DEFAULT_REGISTRY}/${DEFAULT_REPO}`;
+  assert.ok(out.includes(`IMAGE_API_GATEWAY=${reg}/api-gateway:1.8.0\n`));
+  assert.ok(out.includes(`IMAGE_TOKEN_SERVICE=${reg}/token-service:1.8.0\n`));
+  assert.ok(out.includes(`IMAGE_AUDIT_SERVICE=${reg}/audit-service:1.8.0\n`));
   const assignments = out.split('\n').filter((l) => l.startsWith('IMAGE_'));
   assert.ok(assignments.length > 0);
   for (const line of assignments) assert.ok(!line.endsWith('-pg'), `统一镜像不该有 -pg 后缀: ${line}`);

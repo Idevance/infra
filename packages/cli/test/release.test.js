@@ -305,7 +305,7 @@ test('所有公开 npm 包声明 Apache-2.0，且 publishConfig 指向内部 npm
   for (const p of NPM_PACKAGES) {
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, p.dir, 'package.json'), 'utf8'));
     assert.equal(pkg.license, 'Apache-2.0', `${p.name} 的 license 必须是 Apache-2.0`);
-    assert.equal(pkg.publishConfig?.registry, 'http://192.168.2.12:14873/', `${p.name} 必须发布到内部 npm Registry`);
+    assert.equal(pkg.publishConfig?.registry, 'http://10.1.1.12:14873/', `${p.name} 必须发布到内部 npm Registry`);
   }
 });
 

@@ -55,8 +55,8 @@
     <profile>
       <id>reposilite-publishing</id>
       <distributionManagement>
-        <repository><id>reposilite-repository-releases</id><url>http://192.168.2.12:18181/releases</url></repository>
-        <snapshotRepository><id>reposilite-repository-snapshots</id><url>http://192.168.2.12:18181/snapshots</url></snapshotRepository>
+        <repository><id>reposilite-repository-releases</id><url>http://10.1.1.12:18181/releases</url></repository>
+        <snapshotRepository><id>reposilite-repository-snapshots</id><url>http://10.1.1.12:18181/snapshots</url></snapshotRepository>
       </distributionManagement>
     </profile>
   </profiles>

@@ -16,18 +16,18 @@
 
   ── Why no <mirrors> ──
   Reposilite is a hosted-only Maven repository by default — it does NOT proxy
-  Maven Central. Adding <mirror>central → http://192.168.2.12:18181/releases
+  Maven Central. Adding <mirror>central → http://10.1.1.12:18181/releases
   would redirect all third-party downloads (jackson, junit, …) to Reposilite,
   which would 404 them. Third-party dependencies resolve from Maven Central
   directly. Internal io.digua:* artifacts resolve from the custom
   <repositories> declared below (which point to the same Reposilite host).
 
   If a future operator configures Reposilite as a Maven Central proxy, add a
-  <mirror> block here mirroring central → http://192.168.2.12:18181/releases.
+  <mirror> block here mirroring central → http://10.1.1.12:18181/releases.
 
   ── Server IDs align with sdk/java/pom.xml <distributionManagement> ──
-    - reposilite-repository-releases    →  http://192.168.2.12:18181/releases
-    - reposilite-repository-snapshots   →  http://192.168.2.12:18181/snapshots
+    - reposilite-repository-releases    →  http://10.1.1.12:18181/releases
+    - reposilite-repository-snapshots   →  http://10.1.1.12:18181/snapshots
   Local dev .mvn/settings.xml uses the same IDs (hardcoded creds for the
   wizard-generated local file). CI injects credentials via env vars to keep
   this file safe to commit.
@@ -63,7 +63,7 @@
         <repository>
           <id>reposilite-repository-releases</id>
           <name>Reposilite Repository</name>
-          <url>http://192.168.2.12:18181/releases</url>
+          <url>http://10.1.1.12:18181/releases</url>
           <releases>
             <enabled>true</enabled>
           </releases>
@@ -74,7 +74,7 @@
         <repository>
           <id>reposilite-repository-snapshots</id>
           <name>Reposilite Snapshots</name>
-          <url>http://192.168.2.12:18181/snapshots</url>
+          <url>http://10.1.1.12:18181/snapshots</url>
           <releases>
             <enabled>false</enabled>
           </releases>
@@ -88,7 +88,7 @@
         <pluginRepository>
           <id>reposilite-repository-releases</id>
           <name>Reposilite Repository</name>
-          <url>http://192.168.2.12:18181/releases</url>
+          <url>http://10.1.1.12:18181/releases</url>
           <releases>
             <enabled>true</enabled>
           </releases>
@@ -99,7 +99,7 @@
         <pluginRepository>
           <id>reposilite-repository-snapshots</id>
           <name>Reposilite Snapshots</name>
-          <url>http://192.168.2.12:18181/snapshots</url>
+          <url>http://10.1.1.12:18181/snapshots</url>
           <releases>
             <enabled>false</enabled>
           </releases>

@@ -3,6 +3,31 @@
 本文件记录面向下游消费者（ai-pm / smark-sem / smark-artifact-service 及部署方）的显著变更。
 格式参考 Keep a Changelog；版本号遵循 SemVer。
 
+## [1.0.0] — 2026-12-19
+
+版本号调整（Owner 指示，2026-12-19；对齐 Idevance 1.0 alpha 发布目标），
+未随镜像发布——正式发布仍按 release.toml 流程走 `coder release images --push` + `v1.0.0` tag。
+
+### Changed
+
+- **平台发布版本 1.9.0 → 1.0.0**：仅调整根 Cargo.toml `[workspace.package].version`
+  （7 个 services/* 经 `version.workspace = true` 继承，镜像 tag 随之为 1.0.0）；
+  Cargo.lock、两处 `.image.env`、4 个 openapi.yaml（token/iam/audit/file，
+  走 `CARGO_PKG_VERSION`）同步再生成。
+- **SDK / libs 包版本不动**（release.toml 既定解耦原则，下游按包升级）：
+  `digua_http_client` / `digua_file_sdk` 维持 1.10.0，其余 libs/* 与 npm / java 包维持 1.9.0。
+- **发布目标随 2026-12-19 Idevance 内网迁移调整**（192.168.2.* → 10.1.1.*，末位不变）：
+  服务镜像 → `harbor.kudi.inter:8000/idevance`（Harbor）；Rust crates →
+  `crates.kudi.inter:16444`（Kellnr，原 192.168.2.12:16444）；npm → `http://10.1.1.12:14873/`；
+  Java Reposilite → `10.1.1.12:18181`。base/builder 镜像仍从 zhcoder 拉取（未迁移）。
+- **旧 tag `v1.0.0` 已处置（Owner 方案 A，2026-12-19）**：历史 tag（2026-07-13，指向
+  60c2e8b7）已从远程与本地删除；该提交仍是 main 历史的祖先（零数据损失），本地保留备份
+  ref `refs/backup/old-v1.0.0-20260713`（指向原 tag 对象 9756027f）。正式发布直接打
+  `v1.0.0` 无冲突。
+- api-gateway / notification-service 的 openapi info version 为源码内写死的 "1.0.0"
+  （与本次调整后恰好一致；机制上与其余 4 个服务的 `CARGO_PKG_VERSION` 派生不同源，
+  已存在的漂移，本变更未触碰）。
+
 ## [1.9.0] — 2026-12-03
 
 自 1.8.6 以来：一轮独立安全审计的全量修复、prue_backend 退役、方案 A 业务权限解耦，

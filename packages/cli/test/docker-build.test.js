@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { SERVICES, DEFAULT_REGISTRY, parseBuildArgs, resolvePlan, buildService, buildImages, pruneBuildCache } = require('../lib/docker-build.js');
+const { SERVICES, DEFAULT_REGISTRY, DEFAULT_REPO, parseBuildArgs, resolvePlan, buildService, buildImages, pruneBuildCache } = require('../lib/docker-build.js');
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coder-dockerbuild-'));
@@ -56,7 +56,7 @@ test('resolvePlan can emit immutable version-only tags for release publishing', 
   args.latest = false;
   const plan = resolvePlan({ args, isTTY: false });
   assert.deepEqual(plan.tagsByService['token-service'], [
-    `${DEFAULT_REGISTRY}/micro-server/token-service:1.8.0`,
+    `${DEFAULT_REGISTRY}/${DEFAULT_REPO}/token-service:1.8.0`,
   ]);
 });
 
@@ -79,8 +79,8 @@ test('buildImages local mode: one buildx build, versioned + latest tags, never p
   assert.ok(build, 'docker buildx build invoked');
   const tags = build.filter((x, i) => build[i - 1] === '-t');
   assert.deepEqual(tags, [
-    `${DEFAULT_REGISTRY}/micro-server/api-gateway:1.6.0`,
-    `${DEFAULT_REGISTRY}/micro-server/api-gateway:latest`,
+    `${DEFAULT_REGISTRY}/${DEFAULT_REPO}/api-gateway:1.6.0`,
+    `${DEFAULT_REGISTRY}/${DEFAULT_REPO}/api-gateway:latest`,
   ]);
   assert.ok(build.includes('--load'), 'local mode uses --load');
   assert.ok(!calls.some((c) => c.includes('push')), 'local mode never pushes');
@@ -95,7 +95,7 @@ test('buildImages load-and-push pushes each tag after a successful load', () => 
 
   const pushes = calls.filter((c) => c[0] === 'docker' && c[1] === 'push');
   assert.equal(pushes.length, 2, 'one docker push per tag');
-  assert.ok(pushes[0].includes(`${DEFAULT_REGISTRY}/micro-server/api-gateway:1.6.0`));
+  assert.ok(pushes[0].includes(`${DEFAULT_REGISTRY}/${DEFAULT_REPO}/api-gateway:1.6.0`));
 });
 
 test('buildImages collects failures without stopping the rest', () => {
@@ -132,8 +132,8 @@ test('unified multi-dialect build: all services use plain version tags and no SE
   fs.writeFileSync(path.join(root, 'services', 'token-service', 'Dockerfile'), 'FROM scratch\n');
   const plan = resolvePlan({ args: parseBuildArgs(['-v', '1.6.0', 'token-service']), isTTY: false });
   assert.deepEqual(plan.tagsByService['token-service'], [
-    `${DEFAULT_REGISTRY}/micro-server/token-service:1.6.0`,
-    `${DEFAULT_REGISTRY}/micro-server/token-service:latest`,
+    `${DEFAULT_REGISTRY}/${DEFAULT_REPO}/token-service:1.6.0`,
+    `${DEFAULT_REGISTRY}/${DEFAULT_REPO}/token-service:latest`,
   ]);
   buildService('token-service', plan, { root, exec, out: { log: () => {}, warn: () => {} } });
   const build = calls.find((c) => c[0] === 'docker');

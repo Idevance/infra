@@ -199,7 +199,7 @@ services/{name}/
         <repository>
             <id>digua-maven</id>
             <name>Internal Maven Repository (Reposilite)</name>
-            <url>http://192.168.2.12:18181/releases</url>
+            <url>http://10.1.1.12:18181/releases</url>
         </repository>
     </repositories>
 

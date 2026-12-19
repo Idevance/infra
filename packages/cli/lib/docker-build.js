@@ -9,8 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { makeExec } = require('./spawn.js');
 
-const DEFAULT_REGISTRY = 'zhcoder-docker-registry.com:8000';
-const DEFAULT_REPO = 'micro-server';
+const DEFAULT_REGISTRY = 'harbor.kudi.inter:8000';
+const DEFAULT_REPO = 'idevance';
 const DEFAULT_PLATFORM = 'linux/amd64';
 
 const SERVICES = [

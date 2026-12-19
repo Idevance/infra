@@ -5,7 +5,7 @@
 // 三个生态各自独立版本线（用户裁决：不跟平台镜像版本绑定）：
 //   rust  : libs/*（17）→ sdk/rust/*（7）发内部 Kellnr，按依赖拓扑排序
 //   npm   : packages/@digua/* + sdk/*-services 发内部 npm Registry
-//           （http://192.168.2.12:14873/，AGENTS.md「npm 包发布规则」）
+//           （http://10.1.1.12:14873/，AGENTS.md「npm 包发布规则」）
 //   java  : sdk/java 多模块发 Maven（mvn deploy）
 //
 // ⚠️ 发布目标安全守则：registry 必须显式且非空才允许发布/dry-run。
@@ -316,7 +316,7 @@ function publishNpm({
     throw new GuardError(
       'NPM_REGISTRY_UNSET',
       'publish target registry is not set — refusing to publish (implicit public registry fallback is forbidden). ' +
-        'Set [sdk].npm_registry in release.toml (e.g. "http://192.168.2.12:14873/").',
+        'Set [sdk].npm_registry in release.toml (e.g. "http://10.1.1.12:14873/").',
     );
   }
 
@@ -364,7 +364,7 @@ function publishNpm({
 
 // ── Java 发布 ───────────────────────────────────────────────────────────────
 // 仓库 URL 与快照路由的单一真相源是 pom 的 `reposilite-publishing` profile
-// （<distributionManagement> → http://192.168.2.12:18181/releases|snapshots）。
+// （<distributionManagement> → http://10.1.1.12:18181/releases|snapshots）。
 // release / snapshot 由 pom <version> 后缀自动路由，CLI 不拼 URL、不传
 // altDeploymentRepository（87d1a86c 曾把 repositoryId 误当 URL 传入，已回退）。
 // 认证：~/.m2/settings.xml 需含 id=reposilite-repository-releases /
