@@ -482,7 +482,7 @@ impl ReqwestTransport {
                     return Err(KudiHttpError::Network(REQUEST_TIMED_OUT.into()));
                 }
                 return Err(KudiHttpError::Network(format!(
-                    "{} {}: response body read failed or exceeded {} byte limit (HTTP {})",
+                    "{} {}: read response body failed or exceeded {} byte limit (HTTP {})",
                     method, redacted, MAX_TEXT_RESPONSE_BYTES, status
                 )));
             }
