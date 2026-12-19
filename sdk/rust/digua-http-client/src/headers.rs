@@ -115,7 +115,10 @@ mod tests {
             "https://svc/v1/files"
         );
         assert_eq!(redact_url(""), "<invalid-url>");
-        assert_eq!(redact_url("https://alice:password@svc:8443/v1?q=secret#frag"), "https://svc:8443/v1");
+        assert_eq!(
+            redact_url("https://alice:password@svc:8443/v1?q=secret#frag"),
+            "https://svc:8443/v1"
+        );
         assert_eq!(redact_url("https://alice@svc/v1"), "https://svc/v1");
     }
 
