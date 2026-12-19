@@ -489,3 +489,184 @@ async fn client_level_builder_exposes_retry_policy() {
         "default must be off: only GET retries"
     );
 }
+
+// HTTP-04 F1: token-style POST requests must not follow redirects.
+#[tokio::test]
+async fn post_form_does_not_follow_redirects() {
+    let target = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("reached-target"))
+        .mount(&target)
+        .await;
+
+    let source = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(307)
+                .insert_header("Location", format!("{}/credential-target", target.uri())),
+        )
+        .mount(&source)
+        .await;
+
+    let transport = transport(0, false);
+    let response = transport
+        .post_form(
+            &source.uri(),
+            &std::collections::HashMap::from([(
+                "client_secret".to_string(),
+                "DO_NOT_FORWARD_SENTINEL".to_string(),
+            )]),
+        )
+        .await
+        .expect("redirect response should be surfaced, not followed");
+    assert_eq!(response.status, 307);
+    assert_eq!(response.body, "");
+    assert!(target.received_requests().await.unwrap().is_empty());
+}
+
+// HTTP-04 F3: text response buffering is bounded while chunks are consumed.
+#[tokio::test]
+async fn text_response_over_one_mib_is_rejected() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'x'; 1024 * 1024 + 1]))
+        .mount(&server)
+        .await;
+
+    let err = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect_err("oversized text response must be rejected");
+    let rendered = format!("{err:?} {err}");
+    assert!(rendered.contains("exceeds") || rendered.contains("failed"));
+    assert!(!rendered.contains(&"x".repeat(128)));
+}
+
+#[tokio::test]
+async fn text_response_at_one_mib_is_accepted() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'x'; 1024 * 1024]))
+        .mount(&server)
+        .await;
+
+    let response = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect("response at exact limit should succeed");
+    assert_eq!(response.body.len(), 1024 * 1024);
+}
+
+#[tokio::test]
+async fn chunked_text_response_over_one_mib_is_rejected_without_content_length() {
+    let payload = "x".repeat(1024 * 1024 + 1);
+    let chunk_size = format!("{:X}", payload.len());
+    let wire = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{}\r\n{}\r\n0\r\n\r\n",
+        chunk_size, payload
+    );
+    let server = FakeServer::new(vec![wire.into_bytes()]);
+    let err = transport(0, false)
+        .get(&server.url, None)
+        .await
+        .expect_err("chunked response over the limit must fail");
+    let rendered = format!("{err:?} {err}");
+    assert!(rendered.contains("limit") || rendered.contains("exceeds"));
+    let total = server.shutdown();
+    assert_eq!(total, 1);
+}
+
+// HTTP-04 F3 compatibility: this crate does not enable reqwest's `charset`
+// feature, so `response.text()` decodes with `String::from_utf8_lossy`.
+// Malformed bytes become U+FFFD and no BOM/charset conversion is performed.
+#[tokio::test]
+async fn invalid_utf8_text_response_is_lossy_decoded() {
+    let server = MockServer::start().await;
+    let body = b"prefix-\xff\xfe-suffix".to_vec();
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+        .mount(&server)
+        .await;
+
+    let response = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect("invalid UTF-8 must decode lossily, not surface as Network");
+    assert_eq!(response.body, "prefix-\u{FFFD}\u{FFFD}-suffix");
+}
+
+#[tokio::test]
+async fn valid_utf8_text_response_is_unchanged() {
+    let server = MockServer::start().await;
+    let body = "héllo 世界 — ok";
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .mount(&server)
+        .await;
+
+    let response = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect("valid UTF-8 response must succeed");
+    assert_eq!(response.body, body);
+}
+
+#[tokio::test]
+async fn utf8_bom_is_preserved_as_in_legacy_text_decoding() {
+    // With `charset` disabled, reqwest's `text()` uses from_utf8_lossy and
+    // does not strip the BOM — preserve that exact behavior.
+    let server = MockServer::start().await;
+    let mut body = vec![0xEF, 0xBB, 0xBF];
+    body.extend_from_slice(b"payload");
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+        .mount(&server)
+        .await;
+
+    let response = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect("BOM-prefixed response must succeed");
+    assert_eq!(response.body, "\u{FEFF}payload");
+}
+
+#[tokio::test]
+async fn invalid_utf8_oversized_text_response_is_still_rejected() {
+    // Lossy decoding must not weaken the 1 MiB collection bound: the check
+    // runs on raw bytes before any decoding happens.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0xFF; 1024 * 1024 + 1]))
+        .mount(&server)
+        .await;
+
+    let err = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect_err("invalid UTF-8 does not exempt the size limit");
+    let rendered = format!("{err:?} {err}");
+    assert!(
+        rendered.contains("limit") || rendered.contains("exceeds") || rendered.contains("failed")
+    );
+    assert!(!rendered.contains(&"\u{FFFD}".repeat(64)));
+}
+
+#[tokio::test]
+async fn oversized_text_error_does_not_include_response_body() {
+    let sentinel = "SERVER_BODY_SENTINEL_DO_NOT_LEAK";
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(sentinel.repeat(40_000)))
+        .mount(&server)
+        .await;
+
+    let err = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect_err("oversized text response must be rejected");
+    let rendered = format!("{err:?} {err}");
+    assert!(
+        !rendered.contains(sentinel),
+        "error leaked response body: {rendered}"
+    );
+}
