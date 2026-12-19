@@ -489,3 +489,70 @@ async fn client_level_builder_exposes_retry_policy() {
         "default must be off: only GET retries"
     );
 }
+
+
+// HTTP-04 F1: token-style POST requests must not follow redirects.
+#[tokio::test]
+async fn post_form_does_not_follow_redirects() {
+    let target = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("reached-target"))
+        .mount(&target)
+        .await;
+
+    let source = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(307)
+                .insert_header("Location", format!("{}/credential-target", target.uri())),
+        )
+        .mount(&source)
+        .await;
+
+    let transport = transport(0, false);
+    let response = transport
+        .post_form(
+            &source.uri(),
+            &std::collections::HashMap::from([
+                ("client_secret".to_string(), "DO_NOT_FORWARD_SENTINEL".to_string()),
+            ]),
+        )
+        .await
+        .expect("redirect response should be surfaced, not followed");
+    assert_eq!(response.status, 307);
+    assert_eq!(response.body, "");
+    assert!(target.received_requests().await.unwrap().is_empty());
+}
+
+// HTTP-04 F3: text response buffering is bounded while chunks are consumed.
+#[tokio::test]
+async fn text_response_over_one_mib_is_rejected() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'x'; 1024 * 1024 + 1]))
+        .mount(&server)
+        .await;
+
+    let err = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect_err("oversized text response must be rejected");
+    let rendered = format!("{err:?} {err}");
+    assert!(rendered.contains("exceeds") || rendered.contains("failed"));
+    assert!(!rendered.contains(&"x".repeat(128)));
+}
+
+#[tokio::test]
+async fn text_response_at_one_mib_is_accepted() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'x'; 1024 * 1024]))
+        .mount(&server)
+        .await;
+
+    let response = transport(0, false)
+        .get(&server.uri(), None)
+        .await
+        .expect("response at exact limit should succeed");
+    assert_eq!(response.body.len(), 1024 * 1024);
+}
