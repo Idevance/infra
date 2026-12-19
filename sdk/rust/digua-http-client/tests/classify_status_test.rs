@@ -59,14 +59,19 @@ fn assert_mapping(status: u16, expect_variant: &'static str) {
         "message must carry op + status context: {message}"
     );
     assert_eq!(
-        details,
-        None,
+        details, None,
         "untrusted response body must never be retained in public error details"
     );
     let debug = format!("{err:?}");
     let display = err.to_string();
-    assert!(!debug.contains(&body), "Debug leaked response body: {debug}");
-    assert!(!display.contains(&body), "Display leaked response body: {display}");
+    assert!(
+        !debug.contains(&body),
+        "Debug leaked response body: {debug}"
+    );
+    assert!(
+        !display.contains(&body),
+        "Display leaked response body: {display}"
+    );
 }
 
 #[test]
