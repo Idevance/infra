@@ -3,6 +3,25 @@
 本文件记录面向下游消费者（ai-pm / smark-sem / smark-artifact-service 及部署方）的显著变更。
 格式参考 Keep a Changelog；版本号遵循 SemVer。
 
+## [1.0.0] — 2026-12-19
+
+版本号调整（Owner 指示，2026-12-19；对齐 Idevance 1.0 alpha 发布目标），
+未随镜像发布——正式发布仍按 release.toml 流程走 `coder release images --push` + `v1.0.0` tag。
+
+### Changed
+
+- **平台发布版本 1.9.0 → 1.0.0**：仅调整根 Cargo.toml `[workspace.package].version`
+  （7 个 services/* 经 `version.workspace = true` 继承，镜像 tag 随之为 1.0.0）；
+  Cargo.lock、两处 `.image.env`、4 个 openapi.yaml（token/iam/audit/file，
+  走 `CARGO_PKG_VERSION`）同步再生成。
+- **SDK / libs 包版本不动**（release.toml 既定解耦原则，下游按包升级）：
+  `digua_http_client` / `digua_file_sdk` 维持 1.10.0，其余 libs/* 与 npm / java 包维持 1.9.0。
+- **注意**：仓库已有历史 tag `v1.0.0`（2026-07-13，指向 60c2e8b7）。正式发布打 tag 前
+  需删除/迁移旧 tag（Owner 决定）。
+- api-gateway / notification-service 的 openapi info version 为源码内写死的 "1.0.0"
+  （与本次调整后恰好一致；机制上与其余 4 个服务的 `CARGO_PKG_VERSION` 派生不同源，
+  已存在的漂移，本变更未触碰）。
+
 ## [1.9.0] — 2026-12-03
 
 自 1.8.6 以来：一轮独立安全审计的全量修复、prue_backend 退役、方案 A 业务权限解耦，
