@@ -59,10 +59,14 @@ fn assert_mapping(status: u16, expect_variant: &'static str) {
         "message must carry op + status context: {message}"
     );
     assert_eq!(
-        details.as_deref(),
-        Some(body.as_str()),
-        "body must be preserved in details"
+        details,
+        None,
+        "untrusted response body must never be retained in public error details"
     );
+    let debug = format!("{err:?}");
+    let display = err.to_string();
+    assert!(!debug.contains(&body), "Debug leaked response body: {debug}");
+    assert!(!display.contains(&body), "Display leaked response body: {display}");
 }
 
 #[test]
@@ -118,23 +122,23 @@ fn success_statuses_never_reach_classifier_by_contract() {
 }
 
 #[test]
-fn empty_body_is_preserved_as_empty_details() {
+fn empty_body_is_not_retained_in_error_details() {
     let err = classify_status_error(500, "", "op");
     match err {
-        SdkError::Server { details, .. } => assert_eq!(details.as_deref(), Some("")),
+        SdkError::Server { details, .. } => assert_eq!(details, None),
         other => panic!("expected Server, got {other:?}"),
     }
 }
 
 #[test]
-fn non_utf8_safe_body_passthrough() {
+fn response_body_is_not_retained_even_when_utf8_replacement_is_present() {
     // Body arrived as a Rust String already (transport guarantees UTF-8 or
     // replacement chars) — arbitrary bytes are fine, classifier must not
     // mutate them.
     let body = "error: token quota \u{FFFD} exceeded";
     let err = classify_status_error(429, body, "token issue");
     match err {
-        SdkError::RateLimit { details, .. } => assert_eq!(details.as_deref(), Some(body)),
+        SdkError::RateLimit { details, .. } => assert_eq!(details, None),
         other => panic!("expected RateLimit, got {other:?}"),
     }
 }
