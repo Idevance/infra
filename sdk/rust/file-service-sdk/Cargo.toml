@@ -9,14 +9,11 @@ license = "Apache-2.0"
 # TLS 后端轴与 digua_http_client 对齐（见其 Cargo.toml 的说明）：默认 rustls，
 # native-tls 消费方用 default-features = false + features = ["tls-native"]。
 default = ["tls-rustls"]
-tls-rustls = ["digua_http_client/tls-rustls", "reqwest/rustls-tls-webpki-roots"]
-tls-native = ["digua_http_client/tls-native", "reqwest/native-tls"]
+tls-rustls = ["digua_http_client/tls-rustls"]
+tls-native = ["digua_http_client/tls-native"]
 
 [dependencies]
 digua_http_client = { path = "../digua-http-client", default-features = false, version = "1.9.0" }
-# multipart/bytes paths (upload_file / download_file) need reqwest directly:
-# digua-http-client's transport is String-body only.
-reqwest = { version = "0.12", default-features = false, features = ["multipart"] }
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
