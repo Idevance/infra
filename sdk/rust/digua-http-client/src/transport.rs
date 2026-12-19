@@ -489,12 +489,12 @@ impl ReqwestTransport {
             }
             Err(_elapsed) => return Err(KudiHttpError::Network(REQUEST_TIMED_OUT.into())),
         }
-        let text = String::from_utf8(collected).map_err(|_| {
-            KudiHttpError::Network(format!(
-                "{} {}: response body is not valid UTF-8 (HTTP {})",
-                method, redacted, status
-            ))
-        })?;
+        // reqwest's `response.text()` (this crate does not enable the
+        // `charset` feature) decodes via `String::from_utf8_lossy`: invalid
+        // bytes become U+FFFD and no BOM/charset conversion is applied.
+        // Keep that exact compatibility inside the 1 MiB bound — `collected`
+        // is already capped above, so lossy decoding cannot grow it.
+        let text = String::from_utf8_lossy(&collected).into_owned();
         Ok(HttpResponse { status, body: text })
     }
 
