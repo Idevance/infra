@@ -8,11 +8,6 @@
 //! 注意：多 MySQL 容器并发易 StartupTimeout，用 `--test-threads=1` 串行。
 mod common;
 
-use idevance_common_cache::MemoryCache;
-use idevance_common_crypto::password::hash as hash_password;
-use idevance_common_event::perm_epoch::{get_perm_epoch, perm_epoch_key};
-use idevance_common_event::MySqlOutboxRepo;
-use idevance_jwt_ctx::TenantScope;
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -20,6 +15,11 @@ use iam_service::dto::LoginRequest;
 use iam_service::service::token_forward::TokenForwardClient;
 use iam_service::service::{AuthService, PermissionService, RoleService};
 use iam_service::state::AppState;
+use idevance_common_cache::MemoryCache;
+use idevance_common_crypto::password::hash as hash_password;
+use idevance_common_event::perm_epoch::{get_perm_epoch, perm_epoch_key};
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_jwt_ctx::TenantScope;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 

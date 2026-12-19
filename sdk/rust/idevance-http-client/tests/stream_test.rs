@@ -18,7 +18,9 @@ fn client(read_timeout_ms: u64) -> IdevanceWebClient {
         .expect("build client")
 }
 
-async fn next(stream: &mut idevance_http_client::HttpByteStream) -> Option<Result<Bytes, SdkError>> {
+async fn next(
+    stream: &mut idevance_http_client::HttpByteStream,
+) -> Option<Result<Bytes, SdkError>> {
     std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await
 }
 

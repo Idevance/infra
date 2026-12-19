@@ -14,7 +14,6 @@
 mod common;
 
 use bytes::Bytes;
-use idevance_jwt_ctx::TenantScope;
 use file_service::models::file_info::UploadFileMeta;
 use file_service::models::presign_url::{CreatePresignUrl, PresignOperation};
 use file_service::services::file::{
@@ -24,6 +23,7 @@ use file_service::services::file::{
 use file_service::storage::object_store::ObjectStore;
 use file_service::store::in_memory::InMemoryFileMetadataStore;
 use file_service::store::FileMetadataStore;
+use idevance_jwt_ctx::TenantScope;
 
 fn meta(filename: &str) -> UploadFileMeta {
     UploadFileMeta {

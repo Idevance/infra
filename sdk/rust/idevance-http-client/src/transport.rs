@@ -44,7 +44,8 @@ pub trait HttpTransport: Send + Sync {
         bearer: Option<&str>,
         json_body: &str,
     ) -> Result<HttpResponse, IdevanceHttpError>;
-    async fn get(&self, url: &str, bearer: Option<&str>) -> Result<HttpResponse, IdevanceHttpError>;
+    async fn get(&self, url: &str, bearer: Option<&str>)
+        -> Result<HttpResponse, IdevanceHttpError>;
     /// PUT JSON（带可选 bearer）。管理面状态更新端点用。
     ///
     /// 默认实现返回 Network 错误——已有（含下游的）transport
@@ -213,7 +214,11 @@ impl HttpTransport for ReqwestTransport {
         .await
     }
 
-    async fn get(&self, url: &str, bearer: Option<&str>) -> Result<HttpResponse, IdevanceHttpError> {
+    async fn get(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+    ) -> Result<HttpResponse, IdevanceHttpError> {
         self.collect_text(
             "GET",
             url,
@@ -246,7 +251,11 @@ impl HttpTransport for ReqwestTransport {
         .await
     }
 
-    async fn delete(&self, url: &str, bearer: Option<&str>) -> Result<HttpResponse, IdevanceHttpError> {
+    async fn delete(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+    ) -> Result<HttpResponse, IdevanceHttpError> {
         self.collect_text(
             "DELETE",
             url,
@@ -570,10 +579,11 @@ impl ReqwestTransport {
         let mut headers = merge_headers(&method_default_headers, &options.headers);
         if let Some(b) = bearer {
             let raw = format!("Bearer {}", b);
-            let value =
-                http::HeaderValue::from_str(&raw).map_err(|_| IdevanceHttpError::InvalidHeader {
+            let value = http::HeaderValue::from_str(&raw).map_err(|_| {
+                IdevanceHttpError::InvalidHeader {
                     reason: "invalid bearer value",
-                })?;
+                }
+            })?;
             headers.insert(reqwest::header::AUTHORIZATION, value);
         }
 
@@ -677,9 +687,11 @@ fn to_reqwest_form(form: MultipartForm) -> Result<reqwest::multipart::Form, Idev
             p = p.file_name(filename.clone());
         }
         if let Some(ct) = &part.content_type {
-            p = p.mime_str(ct).map_err(|_| IdevanceHttpError::InvalidHeader {
-                reason: "invalid multipart content type",
-            })?;
+            p = p
+                .mime_str(ct)
+                .map_err(|_| IdevanceHttpError::InvalidHeader {
+                    reason: "invalid multipart content type",
+                })?;
         }
         out = out.part(part.name.clone(), p);
     }

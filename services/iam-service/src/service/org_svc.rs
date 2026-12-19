@@ -45,9 +45,13 @@ impl OrgService {
         // QueryBuilder（and_tenant 条件过滤）→ 双臂（prue 样板）。
         let exists: Option<(String,)> = match &self.state.db {
             #[cfg(feature = "mysql")]
-            idevance_common_db::DbPool::Mysql(p) => org_code_exists_mysql(p, &req.code, scope).await?,
+            idevance_common_db::DbPool::Mysql(p) => {
+                org_code_exists_mysql(p, &req.code, scope).await?
+            }
             #[cfg(feature = "postgres")]
-            idevance_common_db::DbPool::Postgres(p) => org_code_exists_pg(p, &req.code, scope).await?,
+            idevance_common_db::DbPool::Postgres(p) => {
+                org_code_exists_pg(p, &req.code, scope).await?
+            }
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(

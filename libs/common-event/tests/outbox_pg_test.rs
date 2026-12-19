@@ -72,7 +72,9 @@ fn user_created(user_id: &str) -> Envelope<IamUserCreated> {
 
 async fn setup(table: &str) -> Option<(DbPool, sqlx::PgPool)> {
     let url = test_pg_url()?;
-    let pool = idevance_common_db::init_pool(&url).await.expect("init_pool");
+    let pool = idevance_common_db::init_pool(&url)
+        .await
+        .expect("init_pool");
     assert_eq!(pool.dialect(), DialectKind::Postgres);
     let pg = pool.as_postgres().expect("pg pool").clone();
     create_table(&pg, table).await;

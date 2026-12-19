@@ -14,8 +14,8 @@
 #![cfg(feature = "postgres")]
 
 use chrono::{DateTime, TimeZone, Utc};
-use idevance_common_db::{db_execute, db_qb_fetch_all, DbPool};
 use file_service::models::file_info::FileInfo;
+use idevance_common_db::{db_execute, db_qb_fetch_all, DbPool};
 
 fn test_pg_url() -> Option<String> {
     match std::env::var("TEST_PG_URL") {
@@ -201,11 +201,11 @@ async fn pg_ensure_schema_is_idempotent() {
 mod service_path {
     use super::*;
     use bytes::Bytes;
-    use idevance_common_jwt::JWKSCache;
-    use idevance_jwt_ctx::TenantScope;
     use file_service::models::file_info::{QueryFiles, UploadFileMeta};
     use file_service::services::FileService;
     use file_service::storage::{LocalStorage, ObjectStore};
+    use idevance_common_jwt::JWKSCache;
+    use idevance_jwt_ctx::TenantScope;
     use jwt_simple::prelude::*;
     use std::sync::Arc;
 

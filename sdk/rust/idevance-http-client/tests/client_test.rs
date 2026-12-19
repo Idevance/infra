@@ -49,7 +49,11 @@ impl HttpTransport for MockTransport {
         })
     }
 
-    async fn get(&self, _url: &str, bearer: Option<&str>) -> Result<HttpResponse, IdevanceHttpError> {
+    async fn get(
+        &self,
+        _url: &str,
+        bearer: Option<&str>,
+    ) -> Result<HttpResponse, IdevanceHttpError> {
         self.downstream_calls.fetch_add(1, Ordering::SeqCst);
         *self.last_authorization.lock().unwrap() = bearer.map(|s| format!("Bearer {}", s));
         Ok(HttpResponse {

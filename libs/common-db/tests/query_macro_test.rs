@@ -288,7 +288,9 @@ mod postgres_backend {
         let Some(url) = test_pg_url() else {
             return Ok(());
         };
-        let pool = idevance_common_db::init_pool(&url).await.expect("init_pool");
+        let pool = idevance_common_db::init_pool(&url)
+            .await
+            .expect("init_pool");
         assert_eq!(
             pool.dialect(),
             idevance_common_db::dialect::DialectKind::Postgres
