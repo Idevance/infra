@@ -1975,7 +1975,6 @@ version = "1.9.0"
 dependencies = [
  "chrono",
  "digua_http_client",
- "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.18",

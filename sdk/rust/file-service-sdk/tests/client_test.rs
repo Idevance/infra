@@ -201,6 +201,8 @@ async fn upload_file_sends_multipart_and_parses_file_info() {
     let body = String::from_utf8_lossy(&received[0].body);
     assert!(body.contains("user_id"));
     assert!(body.contains("user-9"));
+    // Preserve the old reqwest Part::text wire Content-Type for metadata.
+    assert!(body.contains("Content-Type: text/plain; charset=utf-8"));
     assert!(body.contains(&"hello".to_string()) || received[0].body.ends_with(b"hello"));
     let _ = body_partial_json(json!({})); // keep import referenced
 }
