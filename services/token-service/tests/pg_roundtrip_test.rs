@@ -1,7 +1,7 @@
 //! token-service 在 **PostgreSQL** 上的读写往返验证。
 //!
 //! 本轮改造的实质目标：删掉本 crate 自建的只有 `Mysql` 变体的 `DbPool`，
-//! 统一到基座层 `digua_common_db::DbPool`，并让**同一份 SQL 源码**在 PG 上跑通。
+//! 统一到基座层 `idevance_common_db::DbPool`，并让**同一份 SQL 源码**在 PG 上跑通。
 //!
 //! 覆盖四类 PG 专属差异：
 //! 1. `TIMESTAMPTZ` → `DateTime<Utc>` 解码（不是 TIMESTAMP）
@@ -56,7 +56,7 @@ async fn fresh_pg_pool() -> Option<DbPool> {
     admin.close().await;
 
     Some(
-        digua_common_db::init_pool(&with_db(&url, &db_name))
+        idevance_common_db::init_pool(&with_db(&url, &db_name))
             .await
             .expect("init_pool on fresh pg db"),
     )

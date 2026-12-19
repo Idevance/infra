@@ -1,6 +1,6 @@
-# digua_notification_sdk
+# idevance_notification_sdk
 
-Rust client SDK for the KudiCoder `notification-service`. Endpoint paths
+Rust client SDK for the IdevanceCoder `notification-service`. Endpoint paths
 and request/response shapes from
 `services/notification-service/openapi.yaml`.
 
@@ -8,7 +8,7 @@ and request/response shapes from
 
 ```toml
 [dependencies]
-digua_notification_sdk = { path = "../digua_notification_sdk" }
+idevance_notification_sdk = { path = "../idevance_notification_sdk" }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -16,7 +16,7 @@ tokio = { version = "1", features = ["full"] }
 
 ```rust
 use std::sync::{Arc, Mutex};
-use digua_notification_sdk::{NotificationClient, ListAnnouncementsQuery};
+use idevance_notification_sdk::{NotificationClient, ListAnnouncementsQuery};
 
 let token = Arc::new(Mutex::new(Some("user.jwt".to_string())));
 let client = NotificationClient::new("https://gw.kudi.repos", move || {
@@ -47,7 +47,7 @@ for a in page.items {
 
 ## Errors
 
-All methods return `Result<T, digua_http_client::SdkError>` (re-exported
-as `digua_notification_sdk::SdkError`). Five variants per the
+All methods return `Result<T, idevance_http_client::SdkError>` (re-exported
+as `idevance_notification_sdk::SdkError`). Five variants per the
 multi-lang SDK design spec §9: `Auth` / `Validation` / `RateLimit` /
 `Server` / `Network`.

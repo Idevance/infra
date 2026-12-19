@@ -1,6 +1,6 @@
-use digua_common_db::DbPool;
-use digua_common_event::events::IamUserCreated;
-use digua_common_event::{Envelope, HandlerError, MySqlOutboxRepo};
+use idevance_common_db::DbPool;
+use idevance_common_event::events::IamUserCreated;
+use idevance_common_event::{Envelope, HandlerError, MySqlOutboxRepo};
 use tracing::warn;
 
 use crate::service::announcement_service::ensure_welcome_for_user;

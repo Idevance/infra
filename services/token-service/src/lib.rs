@@ -1,5 +1,5 @@
 use crate::db::DbPool;
-use digua_common_http::ResilientClient;
+use idevance_common_http::ResilientClient;
 
 use reqwest::{
     header::{HeaderMap, HeaderValue, AUTHORIZATION},
@@ -7,10 +7,10 @@ use reqwest::{
 };
 use std::sync::Arc;
 
-// 显式引用（匿名 use）：本 crate 的方言 feature 需要转发 `digua_common` 的
+// 显式引用（匿名 use）：本 crate 的方言 feature 需要转发 `idevance_common` 的
 // 同名 feature（见 Cargo.toml `[features]`），而 cargo 的 unused_dependencies
 // lint 不把 feature 转发计为使用，需在代码里留一个真实引用点。
-use digua_common as _;
+use idevance_common as _;
 
 /// Fetch JSON from iam-service via ResilientClient (timeout/retry/breaker).
 /// `user_jwt` is the original `Authorization: Bearer <jwt>` value from the
@@ -86,7 +86,7 @@ pub fn mint_service_bearer_with_kid(
         "roles": ["service"],
         "purpose": crate::issuer::purpose::SERVICE,
     });
-    digua_common_jwt::sign_token_with_kid(
+    idevance_common_jwt::sign_token_with_kid(
         private_key_pem,
         kid,
         &claims,
@@ -108,7 +108,7 @@ pub struct TokenServerState {
     /// `private_key_pem` string fields, which went stale after rotation.
     pub keys: Arc<std::sync::RwLock<crate::keystore::KeyStore>>,
     /// Phase 5-B: JWKS cache for verifying inbound tokens.
-    pub jwks: Arc<digua_common_jwt::JWKSCache>,
+    pub jwks: Arc<idevance_common_jwt::JWKSCache>,
     /// WP-LMMS-SERVICE-JWT-AUDIENCE-ADMIN-02 (P1-01): 可调用
     /// `/admin/service-jwt-grants*` 管理面的 service-jwt 主体清单
     /// （canonical bootstrap owner）。来自 `TOKEN_SERVICE_JWT_GRANT_ADMINS`
@@ -138,7 +138,7 @@ pub struct TokenServerState {
     /// WP-IAM-SECURITY-01 FIX-C (IAM-P0-8): shared token revocation blacklist
     /// (`{prefix}blacklist:{jti}`) matching `api-gateway` & `iam-service`.
     /// When `None`, `/tokens/revoke` fails closed (503) so revocation never pretends to succeed.
-    pub blacklist: Option<digua_common_cache::TokenBlacklistService>,
+    pub blacklist: Option<idevance_common_cache::TokenBlacklistService>,
 }
 
 impl TokenServerState {
@@ -206,7 +206,7 @@ impl TokenServerState {
 /// Rejects authenticated `aud=token-service` callers whose `sub` is not in the given allowlist (403).
 pub async fn require_key_admin_middleware(
     axum::extract::State(state): axum::extract::State<TokenServerState>,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -224,7 +224,7 @@ pub async fn require_key_admin_middleware(
 
 pub async fn require_oauth_client_admin_middleware(
     axum::extract::State(state): axum::extract::State<TokenServerState>,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -242,7 +242,7 @@ pub async fn require_oauth_client_admin_middleware(
 
 pub async fn require_user_jwt_caller_middleware(
     axum::extract::State(state): axum::extract::State<TokenServerState>,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -260,7 +260,7 @@ pub async fn require_user_jwt_caller_middleware(
 
 pub async fn require_internal_bootstrap_caller_middleware(
     axum::extract::State(state): axum::extract::State<TokenServerState>,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -276,8 +276,8 @@ pub async fn require_internal_bootstrap_caller_middleware(
     next.run(req).await
 }
 
-impl digua_jwt_ctx::PrincipalStateProvider for TokenServerState {
-    fn jwks(&self) -> Arc<digua_common_jwt::JWKSCache> {
+impl idevance_jwt_ctx::PrincipalStateProvider for TokenServerState {
+    fn jwks(&self) -> Arc<idevance_common_jwt::JWKSCache> {
         self.jwks.clone()
     }
 }
@@ -298,7 +298,7 @@ pub use config::{
     apply_env_overrides, load_config, load_config_with_env, validate_all_fields_present,
     Config as TokenServerConfig, DatabaseCfg, DbType, DEFAULT_CONFIG_PATH,
 };
-pub use digua_common_jwt;
+pub use idevance_common_jwt;
 pub use issuer::TokenIssuer;
 pub use routes::service_jwt::{
     handle_service_jwt, routes as service_jwt_routes, ServiceJwtRequest, ServiceJwtResponse,

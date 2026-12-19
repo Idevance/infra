@@ -4,7 +4,7 @@
 use audit_service::store::in_memory::{InMemoryAuditEventStore, InMemoryOperationLogStore};
 use audit_service::store::{AuditEventStore, OperationLogStore};
 use chrono::{Duration, Utc};
-use digua_common_event::Envelope;
+use idevance_common_event::Envelope;
 use serde_json::json;
 
 fn envelope(event_id: uuid::Uuid) -> Envelope<serde_json::Value> {

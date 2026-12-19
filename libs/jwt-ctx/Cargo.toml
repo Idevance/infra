@@ -1,12 +1,12 @@
 [package]
-name = "digua_jwt_ctx"
+name = "idevance_jwt_ctx"
 version = "1.9.0"
 license = "Apache-2.0"
-description = "Axum extractor for JWT principal context in KudiCoder services"
+description = "Axum extractor for JWT principal context in IdevanceCoder services"
 edition = "2021"
 
 [dependencies]
-digua_common_jwt = { path = "../common-jwt", version = "1.9.0" }
+idevance_common_jwt = { path = "../common-jwt", version = "1.9.0" }
 axum.workspace = true
 thiserror.workspace = true
 tower = "0.5"

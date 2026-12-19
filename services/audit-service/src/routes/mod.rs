@@ -8,9 +8,9 @@ use crate::error::AppResult;
 use crate::models::RetentionPolicy;
 use crate::services::{AuditService, CleanupService};
 use axum::{middleware as axum_mw, routing::get, Router};
-use digua_common_db::DbPool;
-use digua_common_jwt::JWKSCache;
-use digua_jwt_ctx::PrincipalStateProvider;
+use idevance_common_db::DbPool;
+use idevance_common_jwt::JWKSCache;
+use idevance_jwt_ctx::PrincipalStateProvider;
 use prometheus::{Encoder, TextEncoder};
 use std::sync::Arc;
 
@@ -60,7 +60,7 @@ pub fn routes(state: AppState) -> Router {
     let migration_state_with_authz =
         migration_state::routes(state.clone()).layer(axum_mw::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<AppState>("audit-service"),
+            idevance_authz::verify_aud_principal_middleware::<AppState>("audit-service"),
         ));
     // 2026-11-05 review (P0-4): the four business nests below were mounted
     // with NO authentication at all — any authenticated user could dump the
@@ -71,7 +71,7 @@ pub fn routes(state: AppState) -> Router {
     // (see retention.rs).
     let user_jwt_gate = axum_mw::from_fn_with_state(
         state.clone(),
-        digua_authz::verify_aud_principal_middleware::<AppState>("coder-micro-services"),
+        idevance_authz::verify_aud_principal_middleware::<AppState>("coder-micro-services"),
     );
     Router::new()
         .nest(
@@ -95,7 +95,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/audit/health", get(health))
         .route("/metrics", get(metrics))
         .route_layer(axum_mw::from_fn(
-            digua_common_telemetry_axum::trace_request_middleware,
+            idevance_common_telemetry_axum::trace_request_middleware,
         ))
 }
 

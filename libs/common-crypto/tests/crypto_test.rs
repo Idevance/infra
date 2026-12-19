@@ -1,5 +1,5 @@
-use digua_common_crypto::aead::{gen_key, Aead};
-use digua_common_crypto::password::{hash, verify};
+use idevance_common_crypto::aead::{gen_key, Aead};
+use idevance_common_crypto::password::{hash, verify};
 
 #[test]
 fn password_roundtrip() {

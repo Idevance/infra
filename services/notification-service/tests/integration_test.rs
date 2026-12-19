@@ -1,7 +1,7 @@
 //! 端到端 DB 流程（需要 DATABASE_URL，`--include-ignored` 运行）：
 //! 创建（写 tenant_id）→ 投递 → 已读（投递关系校验）→ 未读数以 DB 为准。
 
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use notification_service::config::AppConfig;
 use notification_service::db::{Db, ReadOutcome};
 use notification_service::models::{CreateAnnouncement, ScopeInput, ScopeType};

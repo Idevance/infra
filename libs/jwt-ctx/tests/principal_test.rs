@@ -2,7 +2,7 @@
 use axum::http::HeaderMap;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use digua_jwt_ctx::{Principal, PrincipalError};
+use idevance_jwt_ctx::{Principal, PrincipalError};
 use std::collections::HashSet;
 
 fn create_test_jwt(payload: &str) -> String {

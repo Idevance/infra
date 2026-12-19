@@ -14,7 +14,7 @@
 
 #![cfg(feature = "postgres")]
 
-use digua_common_db::{db_execute, db_fetch_one, DbPool};
+use idevance_common_db::{db_execute, db_fetch_one, DbPool};
 use std::time::Duration;
 
 fn test_pg_url() -> Option<String> {
@@ -46,7 +46,7 @@ async fn fresh_pg_db() -> Option<DbPool> {
         .expect("create test database");
     admin.close().await;
 
-    let pool = digua_common_db::init_pool_with(&with_db(&url, &db_name), 20)
+    let pool = idevance_common_db::init_pool_with(&with_db(&url, &db_name), 20)
         .await
         .expect("connect fresh pg db");
     iam_service::db::ensure_schema(&pool)
@@ -138,16 +138,16 @@ fn pg_app_state(pool: &DbPool) -> iam_service::state::AppState {
             service_name: "iam-service".into(),
         },
     };
-    let cache = digua_common_cache::MemoryCache::new(10000);
-    let outbox_repo = StdArc::new(digua_common_event::MySqlOutboxRepo::new(pool.clone()));
+    let cache = idevance_common_cache::MemoryCache::new(10000);
+    let outbox_repo = StdArc::new(idevance_common_event::MySqlOutboxRepo::new(pool.clone()));
     let jwks = StdArc::new(
-        digua_common_jwt::JWKSCache::from_pem(include_str!(
+        idevance_common_jwt::JWKSCache::from_pem(include_str!(
             "../../token-service/tests/fixtures/test_token_public.pem"
         ))
         .expect("test public key must parse"),
     );
-    let service_jwt = StdArc::new(digua_common_jwt::ServiceJwtCache::new(
-        digua_common_jwt::ServiceJwtConfig {
+    let service_jwt = StdArc::new(idevance_common_jwt::ServiceJwtCache::new(
+        idevance_common_jwt::ServiceJwtConfig {
             token_service_url: "http://localhost:0".into(),
             bootstrap_token: "test-bt".into(),
             caller_service_name: "iam-service".into(),
@@ -186,7 +186,7 @@ async fn pg_stub_token_service(identity_ready: bool) -> wiremock::MockServer {
         "iss": "token-service", "sub": "iam-service", "aud": "token-service",
         "tid": 1, "iat": now, "exp": now + 3600, "roles": ["service"],
     });
-    let service_jwt = digua_common_jwt::sign_token(
+    let service_jwt = idevance_common_jwt::sign_token(
         include_str!("../../token-service/tests/fixtures/test_token_private.pem"),
         &svc_claims,
         Duration::from_secs(3600),
@@ -252,8 +252,8 @@ fn pg_point_state_to(
 ) -> iam_service::state::AppState {
     use std::sync::Arc as StdArc;
     let mut s = state.clone();
-    let service_jwt = StdArc::new(digua_common_jwt::ServiceJwtCache::new(
-        digua_common_jwt::ServiceJwtConfig {
+    let service_jwt = StdArc::new(idevance_common_jwt::ServiceJwtCache::new(
+        idevance_common_jwt::ServiceJwtConfig {
             token_service_url: uri.to_string(),
             bootstrap_token: "test-bt".into(),
             caller_service_name: "iam-service".into(),

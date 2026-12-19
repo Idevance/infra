@@ -31,8 +31,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context};
-use digua_common_db::DbPool;
-use digua_common_event::{
+use idevance_common_db::DbPool;
+use idevance_common_event::{
     outbox_archive, MySqlOutboxRepo, OutboxRepo, Publisher, RabbitMqPublisher,
 };
 use tracing::{info, warn};
@@ -119,7 +119,7 @@ fn seed_if_absent(path: &Path) -> std::io::Result<bool> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    digua_common_telemetry::init_tracing("iam-outbox-publisher");
+    idevance_common_telemetry::init_tracing("iam-outbox-publisher");
     info!("iam-outbox-publisher starting");
 
     let db_url = load_db_url().context("resolve DATABASE_URL")?;
@@ -137,11 +137,11 @@ async fn main() -> anyhow::Result<()> {
     let metrics_path = std::env::var("METRICS_FILE_PATH")
         .unwrap_or_else(|_| "/var/run/prometheus/iam_outbox.prom".to_string());
 
-    // 池按 URL 方言化（`digua_common_db::init_pool_with`，PG 分支锁会话时区 UTC）；
+    // 池按 URL 方言化（`idevance_common_db::init_pool_with`，PG 分支锁会话时区 UTC）；
     // `SqlOutboxRepo`（别名 `MySqlOutboxRepo`）本身就是方言通用的——claim_batch /
     // mark_published 的 SQL 由库层按方言 render，本 bin 只需换池类型。
     // （原 MySqlPoolOptions 显式 acquire_timeout 5s 由 init_pool_with 的统一默认替代。）
-    let pool: DbPool = digua_common_db::init_pool_with(&db_url, 8)
+    let pool: DbPool = idevance_common_db::init_pool_with(&db_url, 8)
         .await
         .map_err(|e| anyhow::anyhow!("DB_CONNECT: {e}"))?;
     let repo = MySqlOutboxRepo::new(pool.clone());

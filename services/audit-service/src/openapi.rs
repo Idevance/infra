@@ -32,8 +32,8 @@ use crate::{
         PagedLoginLogs,
         RetentionPolicy,
         RetentionStats,
-        digua_common_db::migration_state::MigrationStateResponse,
-        digua_common_db::migration_state::MigrationInfo,
+        idevance_common_db::migration_state::MigrationStateResponse,
+        idevance_common_db::migration_state::MigrationInfo,
         DataStage,
     )),
     tags(

@@ -15,7 +15,7 @@ pub use scope::WithTenantScope;
 pub use sqlx;
 
 use dialect::DialectKind;
-use digua_common_error::{AppError, AppResult};
+use idevance_common_error::{AppError, AppResult};
 #[cfg(feature = "mysql")]
 use sqlx::mysql::MySql;
 #[cfg(feature = "postgres")]

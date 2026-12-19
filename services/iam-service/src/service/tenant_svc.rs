@@ -3,9 +3,9 @@ use crate::{
     error::IamError,
     state::AppState,
 };
-use digua_common_crypto::password::hash;
-use digua_common_event::events::IamTenantCreated;
-use digua_common_event::{AnyTx, Envelope, OutboxRepo};
+use idevance_common_crypto::password::hash;
+use idevance_common_event::events::IamTenantCreated;
+use idevance_common_event::{AnyTx, Envelope, OutboxRepo};
 use uuid::Uuid;
 
 pub struct TenantService {
@@ -32,7 +32,7 @@ impl TenantService {
         // admin user/role/绑定 + 事件 outbox → 双臂（prue 样板）。
         let tenant_id: i64 = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 let tenant_res = sqlx::query(
                     "INSERT INTO iam_tenants (slug, display_name, status, created_at, updated_at) \
@@ -129,7 +129,7 @@ impl TenantService {
             // PG 臂：$N 编号占位符；PG 无 last_insert_id()，IDENTITY 主键经
             // RETURNING id 取回（notification-service create_announcement 样板）。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let (tenant_id,): (i64,) = sqlx::query_as(
                     "INSERT INTO iam_tenants (slug, display_name, status, created_at, updated_at) \

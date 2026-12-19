@@ -21,7 +21,7 @@
 mod common;
 
 use axum::Json;
-use digua_common_db::{db_execute, db_fetch_optional, db_fetch_scalar, DbPool};
+use idevance_common_db::{db_execute, db_fetch_optional, db_fetch_scalar, DbPool};
 use token_service::models::service_jwt_grant as grant;
 use token_service::routes::internal_bootstrap::{
     handle_ensure_grants, EnsureGrantsRequest, EnsureGrantsResponse,
@@ -381,7 +381,7 @@ mod pg {
             .expect("create test database");
         admin.close().await;
         let (base, _) = url.rsplit_once('/').expect("TEST_PG_URL must contain /db");
-        let pool = digua_common_db::init_pool_with(&format!("{base}/{db_name}"), 5)
+        let pool = idevance_common_db::init_pool_with(&format!("{base}/{db_name}"), 5)
             .await
             .expect("connect fresh pg db");
         Some(pool)
@@ -400,7 +400,7 @@ mod pg {
             "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), ",
             "PRIMARY KEY (owner, audience))"
         );
-        digua_common_db::db_execute!(pool, ddl).expect("create grants table");
+        idevance_common_db::db_execute!(pool, ddl).expect("create grants table");
     }
 
     async fn pg_case() -> Option<(DbPool, TokenServerState)> {
@@ -425,8 +425,8 @@ mod pg {
             owner = second().0,
             action = action
         );
-        digua_common_db::db_execute!(pool, body).expect("create inject function");
-        digua_common_db::db_execute!(
+        idevance_common_db::db_execute!(pool, body).expect("create inject function");
+        idevance_common_db::db_execute!(
             pool,
             format!(
                 "CREATE TRIGGER {name} BEFORE INSERT ON token_service_jwt_grants FOR EACH ROW EXECUTE FUNCTION {func}()"
@@ -438,12 +438,12 @@ mod pg {
 
     async fn remove_pg_trigger(pool: &DbPool, name: &str) {
         let func = format!("{name}_fn");
-        digua_common_db::db_execute!(
+        idevance_common_db::db_execute!(
             pool,
             format!("DROP TRIGGER IF EXISTS {name} ON token_service_jwt_grants")
         )
         .expect("drop inject trigger");
-        digua_common_db::db_execute!(pool, format!("DROP FUNCTION IF EXISTS {func}()"))
+        idevance_common_db::db_execute!(pool, format!("DROP FUNCTION IF EXISTS {func}()"))
             .expect("drop inject function");
     }
 

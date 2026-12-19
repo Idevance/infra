@@ -9,7 +9,7 @@ pub use memory::MemoryCache;
 pub use redis::{DistributedLock, RedisCache, SharedRedisCache};
 
 use async_trait::async_trait;
-use digua_common_error::AppResult;
+use idevance_common_error::AppResult;
 use std::time::Duration;
 
 // clippy 1.99 `double_must_use` 误报源于 async-trait 宏展开（生成的 must_use
@@ -22,14 +22,14 @@ pub trait Cache: Send + Sync {
     async fn del(&self, key: &str) -> AppResult<()>;
     async fn incr(&self, key: &str) -> AppResult<i64> {
         let _ = key;
-        Err(digua_common_error::AppError::internal(
+        Err(idevance_common_error::AppError::internal(
             "CACHE_NOT_SUPPORTED",
             "incr not supported",
         ))
     }
     async fn mget(&self, keys: &[&str]) -> AppResult<Vec<Option<Vec<u8>>>> {
         let _ = keys;
-        Err(digua_common_error::AppError::internal(
+        Err(idevance_common_error::AppError::internal(
             "CACHE_NOT_SUPPORTED",
             "mget not supported",
         ))

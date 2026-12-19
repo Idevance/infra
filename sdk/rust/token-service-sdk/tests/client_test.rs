@@ -1,4 +1,4 @@
-use digua_token_sdk::{
+use idevance_token_sdk::{
     AccessRequest, CreateApiKeyRequest, CreateServiceJwtGrantRequest, ListApiKeysQuery,
     ListServiceJwtGrantsQuery, RefreshRequest, RevokeRequest, SetServiceJwtGrantStatusRequest,
     TokenClient,
@@ -157,7 +157,7 @@ async fn mint_service_jwt_sends_bootstrap_bearer_and_returns_token() {
     let resp = client
         .mint_service_jwt(
             "bt-secret",
-            &digua_token_sdk::ServiceJwtRequest {
+            &idevance_token_sdk::ServiceJwtRequest {
                 aud: "file-service".into(),
                 tid: 1,
                 ct: false,
@@ -186,7 +186,7 @@ async fn access_401_maps_to_auth_error() {
     };
     let err = client.access(&req).await.expect_err("expected Auth error");
     match err {
-        digua_http_client::SdkError::Auth { status, .. } => assert_eq!(status, 401),
+        idevance_http_client::SdkError::Auth { status, .. } => assert_eq!(status, 401),
         other => panic!("expected Auth, got {:?}", other),
     }
 }
@@ -268,7 +268,7 @@ async fn create_service_jwt_grant_maps_409_to_conflict_error() {
     // F-01: 409 now surfaces as Conflict (shared platform-wide classifier),
     // not Validation as this SDK previously mapped it.
     assert!(
-        matches!(err, digua_http_client::SdkError::Conflict { .. }),
+        matches!(err, idevance_http_client::SdkError::Conflict { .. }),
         "409 must surface as Conflict: {err}"
     );
 }

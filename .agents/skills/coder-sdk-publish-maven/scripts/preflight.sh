@@ -36,12 +36,12 @@ REPOSILITE_BASE="http://10.1.1.12:18181"
 # pom.xml 列出的 modules（与 sdk/java/pom.xml 第 13-21 行对齐）
 EXPECTED_MODULES=(
   common
-  digua-user-user-sdk
-  digua-user-client-sdk
-  digua-token-user-sdk
-  digua-token-client-sdk
-  digua-http-client
-  digua-notification-sdk
+  idevance-user-user-sdk
+  idevance-user-client-sdk
+  idevance-token-user-sdk
+  idevance-token-client-sdk
+  idevance-http-client
+  idevance-notification-sdk
 )
 
 # ── 颜色 ──────────────────────────────────────────────────────────────────

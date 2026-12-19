@@ -1,20 +1,20 @@
 # LMMS Java SDK
 
-LMMS Java SDK 是一个 Maven 多模块项目，支持 Java 8 / 17 / 21。Maven Central 发布坐标使用 `io.github.luqizheng`；Java 源码包名仍保留历史 `io.digua.*`，本次只迁移 Maven artifact coordinates，不重命名 Java packages。
+LMMS Java SDK 是一个 Maven 多模块项目，支持 Java 8 / 17 / 21。Maven Central 发布坐标使用 `io.github.luqizheng`；Java 源码包名仍保留历史 `io.idevance.*`，本次只迁移 Maven artifact coordinates，不重命名 Java packages。
 
 ## 模块
 
 | Module | Maven coordinate（groupId:artifactId） |
 |---|---|
-| common | `io.github.luqizheng:digua-sdk-common` |
-| digua-user-user-sdk | `io.github.luqizheng:digua-user-user-sdk` |
-| digua-user-client-sdk | `io.github.luqizheng:digua-user-client-sdk` |
-| digua-token-user-sdk | `io.github.luqizheng:digua-token-user-sdk` |
-| digua-token-client-sdk | `io.github.luqizheng:digua-token-client-sdk` |
-| digua-http-client | `io.github.luqizheng:digua-http-client` |
-| digua-notification-sdk | `io.github.luqizheng:digua-notification-sdk` |
+| common | `io.github.luqizheng:idevance-sdk-common` |
+| idevance-user-user-sdk | `io.github.luqizheng:idevance-user-user-sdk` |
+| idevance-user-client-sdk | `io.github.luqizheng:idevance-user-client-sdk` |
+| idevance-token-user-sdk | `io.github.luqizheng:idevance-token-user-sdk` |
+| idevance-token-client-sdk | `io.github.luqizheng:idevance-token-client-sdk` |
+| idevance-http-client | `io.github.luqizheng:idevance-http-client` |
+| idevance-notification-sdk | `io.github.luqizheng:idevance-notification-sdk` |
 
-父 POM：`io.github.luqizheng:digua-sdk-parent:1.8.6`。
+父 POM：`io.github.luqizheng:idevance-sdk-parent:1.8.6`。
 
 ## 编译与测试
 
@@ -41,9 +41,9 @@ mvn -B -f sdk/java/pom.xml -Pjava21 clean verify
 ```xml
 <dependency>
     <groupId>io.github.luqizheng</groupId>
-    <artifactId>digua-token-client-sdk</artifactId>
+    <artifactId>idevance-token-client-sdk</artifactId>
     <version>1.8.6</version>
 </dependency>
 ```
 
-Java 源码 package 保持 `io.digua.*`。内网 Reposilite 发布入口仍保留，Central 发布通过独立 Maven profile 启用。
+Java 源码 package 保持 `io.idevance.*`。内网 Reposilite 发布入口仍保留，Central 发布通过独立 Maven profile 启用。

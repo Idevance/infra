@@ -30,8 +30,8 @@ use crate::TokenServerState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use digua_authz::perms::perms;
-use digua_jwt_ctx::Principal;
+use idevance_authz::perms::perms;
+use idevance_jwt_ctx::Principal;
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 

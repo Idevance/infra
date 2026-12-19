@@ -27,8 +27,8 @@ use crate::{
         CreatePresignUrl,
         PresignOperation,
         PresignUrlResponse,
-        digua_common_db::migration_state::MigrationStateResponse,
-        digua_common_db::migration_state::MigrationInfo,
+        idevance_common_db::migration_state::MigrationStateResponse,
+        idevance_common_db::migration_state::MigrationInfo,
     )),
     tags(
         (name = "file", description = "File upload / download / info"),

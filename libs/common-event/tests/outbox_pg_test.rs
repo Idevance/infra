@@ -18,11 +18,11 @@
 
 #![cfg(feature = "postgres")]
 
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::DbPool;
-use digua_common_event::events::IamUserCreated;
-use digua_common_event::outbox::{AnyTx, OutboxRepo, SqlOutboxRepo};
-use digua_common_event::Envelope;
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::DbPool;
+use idevance_common_event::events::IamUserCreated;
+use idevance_common_event::outbox::{AnyTx, OutboxRepo, SqlOutboxRepo};
+use idevance_common_event::Envelope;
 
 fn test_pg_url() -> Option<String> {
     match std::env::var("TEST_PG_URL") {
@@ -72,7 +72,7 @@ fn user_created(user_id: &str) -> Envelope<IamUserCreated> {
 
 async fn setup(table: &str) -> Option<(DbPool, sqlx::PgPool)> {
     let url = test_pg_url()?;
-    let pool = digua_common_db::init_pool(&url).await.expect("init_pool");
+    let pool = idevance_common_db::init_pool(&url).await.expect("init_pool");
     assert_eq!(pool.dialect(), DialectKind::Postgres);
     let pg = pool.as_postgres().expect("pg pool").clone();
     create_table(&pg, table).await;

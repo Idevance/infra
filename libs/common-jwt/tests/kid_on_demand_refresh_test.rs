@@ -9,7 +9,7 @@
 //!    still-unknown `kid-c` within the cooldown window does NOT hit the mock server
 //!    a third time (request count stays at 2).
 
-use digua_common_jwt::{JWKSCache, JwksConfig};
+use idevance_common_jwt::{JWKSCache, JwksConfig};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

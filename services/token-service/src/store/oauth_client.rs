@@ -2,7 +2,7 @@ use crate::db::DbPool;
 use crate::models::oauth_client::{Client, ClientRow};
 use crate::store::{ClientView, OAuthClientStore, OAuthClientStoreError};
 use async_trait::async_trait;
-use digua_common_db::{
+use idevance_common_db::{
     db_execute, db_fetch_optional, db_fetch_scalar, db_qb_fetch_all, db_qb_fetch_one,
 };
 

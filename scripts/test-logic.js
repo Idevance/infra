@@ -32,15 +32,15 @@ const repoRoot = path.resolve(__dirname, '..');
 // key = cargo 包名（下划线），value = tests/ 下文件名（不含 .rs）。
 const PURE_TEST_FILES = {
   // ── libs ──
-  digua_authz: ['verify_aud_test'],
-  digua_common: ['password_test'],
-  digua_common_cache: ['cache_test', 'tiered_cache_test', 'blacklist_service_test'],
-  digua_common_config: ['config_test', 'hot_config_test', 'provider_test'],
+  idevance_authz: ['verify_aud_test'],
+  idevance_common: ['password_test'],
+  idevance_common_cache: ['cache_test', 'tiered_cache_test', 'blacklist_service_test'],
+  idevance_common_config: ['config_test', 'hot_config_test', 'provider_test'],
   // provider_test 用 wiremock 桩 config-service 的 HTTP 导出端点，依赖
   // opt-in feature `config-service`（reqwest）。见 FEATURES 表。
-  digua_common_consul: ['registration'],
-  digua_common_crypto: ['crypto_test'],
-  digua_common_db: [
+  idevance_common_consul: ['registration'],
+  idevance_common_crypto: ['crypto_test'],
+  idevance_common_db: [
     'dbpool_test',
     'dialect_test',
     'sql_render_test',
@@ -48,23 +48,23 @@ const PURE_TEST_FILES = {
     'query_macro_test',
     'sqlite_fixture_test',
   ],
-  digua_common_error: ['error_test'],
-  digua_common_event: [
+  idevance_common_error: ['error_test'],
+  idevance_common_event: [
     'outbox_sql_test',
     'enqueue_trace_id_test',
     'error_classes',
     'events_codegen',
     'event_trait',
   ],
-  digua_common_health: ['health_test'],
-  digua_common_http: ['http_test', 'resilient_test', 'resilient_streaming_test'],
-  digua_common_jwt: ['cache_test', 'verify_test', 'service_jwt_test', 'kid_on_demand_refresh_test'],
-  digua_common_log: ['log_test', 'audit_test'],
-  digua_common_ratelimit: ['unit_test'],
-  digua_common_telemetry: ['current_trace_id_test'],
-  digua_common_telemetry_axum: ['access_log_trace_id'],
-  digua_common_validator: ['validator_test'],
-  digua_jwt_ctx: [
+  idevance_common_health: ['health_test'],
+  idevance_common_http: ['http_test', 'resilient_test', 'resilient_streaming_test'],
+  idevance_common_jwt: ['cache_test', 'verify_test', 'service_jwt_test', 'kid_on_demand_refresh_test'],
+  idevance_common_log: ['log_test', 'audit_test'],
+  idevance_common_ratelimit: ['unit_test'],
+  idevance_common_telemetry: ['current_trace_id_test'],
+  idevance_common_telemetry_axum: ['access_log_trace_id'],
+  idevance_common_validator: ['validator_test'],
+  idevance_jwt_ctx: [
     'extractor_test',
     'principal_test',
     'principal_tenant_test',
@@ -102,7 +102,7 @@ const PURE_TEST_FILES = {
 
 // 个别包跑白名单测试需要的额外 feature（均为 opt-in、纯 HTTP/嵌入式，不拉任何服务端）。
 const PKG_FEATURES = {
-  digua_common_config: ['config-service'],
+  idevance_common_config: ['config-service'],
 };
 
 // 基础设施类测试文件（MYSQL / REDIS / RABBITMQ / POSTGRES / E2E）——
@@ -112,7 +112,7 @@ const INFRA_TEST_FILES = new Set([
   // api-gateway blacklist_test：REDIS 类（DEC-02 第 9 条）——直连真实
   // Redis（REDIS_URL，缺省 redis://127.0.0.1:6379），常规 CI 不执行；
   // 本地执行方法见该文件头注释。业务逻辑回归由
-  // digua_common_cache/tests/blacklist_service_test.rs（MEMORY）承担。
+  // idevance_common_cache/tests/blacklist_service_test.rs（MEMORY）承担。
   'blacklist_test',
   // SharedRedisCache（生产 blacklist 适配器）真实 Redis 往返/TTL 验证，
   // REDIS_URL gate + cfg(feature = "redis")，同上仅本地执行。

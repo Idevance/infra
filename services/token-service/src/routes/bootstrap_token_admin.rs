@@ -36,7 +36,7 @@ use crate::TokenServerState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use digua_common_db::Transaction;
+use idevance_common_db::Transaction;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -69,7 +69,7 @@ async fn rollback_internal(tx: Transaction<'_>, e: sqlx::Error) -> (StatusCode, 
 ///   改参数无法越权。
 fn require_bootstrap_token_admin(
     state: &TokenServerState,
-    principal: &digua_jwt_ctx::Principal,
+    principal: &idevance_jwt_ctx::Principal,
 ) -> Result<(), (StatusCode, &'static str)> {
     if state.is_service_jwt_bootstrap_token_admin(&principal.user_id) {
         return Ok(());
@@ -525,7 +525,7 @@ pub mod ops {
 )]
 pub async fn handle_list(
     State(state): State<TokenServerState>,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
 ) -> Result<Json<ListBootstrapTokensResponse>, (StatusCode, &'static str)> {
     require_bootstrap_token_admin(&state, &principal)?;
     Ok(Json(ops::list(&state.db).await?))
@@ -548,7 +548,7 @@ pub async fn handle_list(
 )]
 pub async fn handle_get(
     State(state): State<TokenServerState>,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Path(owner): Path<String>,
 ) -> Result<Json<BootstrapTokenDto>, (StatusCode, &'static str)> {
     require_bootstrap_token_admin(&state, &principal)?;
@@ -574,7 +574,7 @@ pub async fn handle_get(
 pub async fn handle_create(
     State(state): State<TokenServerState>,
     headers: HeaderMap,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Json(req): Json<CreateBootstrapTokenRequest>,
 ) -> Result<Json<BootstrapTokenCreated>, (StatusCode, &'static str)> {
     let actor = bt::Actor::Service {
@@ -618,7 +618,7 @@ pub async fn handle_create(
 pub async fn handle_rotate(
     State(state): State<TokenServerState>,
     headers: HeaderMap,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Path(owner): Path<String>,
     Query(q): Query<RotateQuery>,
 ) -> Result<Json<RotateBootstrapTokenResponse>, (StatusCode, &'static str)> {
@@ -670,7 +670,7 @@ pub async fn handle_rotate(
 pub async fn handle_set_status(
     State(state): State<TokenServerState>,
     headers: HeaderMap,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Path(owner): Path<String>,
     Json(req): Json<SetStatusRequest>,
 ) -> Result<Json<BootstrapTokenDto>, (StatusCode, &'static str)> {
@@ -719,7 +719,7 @@ pub async fn handle_set_status(
 pub async fn handle_delete(
     State(state): State<TokenServerState>,
     headers: HeaderMap,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Path(owner): Path<String>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
     let actor = bt::Actor::Service {
@@ -766,7 +766,7 @@ pub fn routes(state: crate::TokenServerState) -> axum::Router {
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
+            idevance_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
                 "token-service",
             ),
         ))

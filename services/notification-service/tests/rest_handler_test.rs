@@ -21,9 +21,9 @@ mod common;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use axum::Router;
-use digua_common_http::{NoopObserver, ResilienceConfig, ResilientClient};
-use digua_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
-use digua_common_ratelimit::RateLimiter;
+use idevance_common_http::{NoopObserver, ResilienceConfig, ResilientClient};
+use idevance_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
+use idevance_common_ratelimit::RateLimiter;
 use notification_service::db::Db;
 use notification_service::iam_client::IamMemberClient;
 use notification_service::models::{CreateAnnouncement, ScopeInput, ScopeType};
@@ -45,7 +45,7 @@ const TEST_PUBLIC_PEM: &str =
 
 const TENANT_A: i64 = 7;
 const TENANT_B: i64 = 8;
-const PUBLISH_PERM: &str = digua_authz::perms::perms::NTF_ANNOUNCEMENT_PUBLISH;
+const PUBLISH_PERM: &str = idevance_authz::perms::perms::NTF_ANNOUNCEMENT_PUBLISH;
 
 // ── 假 Redis（RESP2 子集）─────────────────────────────────────────────────
 
@@ -450,7 +450,7 @@ fn publish_uri(ann_id: i64) -> String {
 fn publish_permission_code_exists_in_generated_contract() {
     // 权限码三处一致性：生成常量 ↔ 字面值 ↔ 字典校验（contracts/permissions.yaml 经 contracts-gen 产出）。
     assert_eq!(PUBLISH_PERM, "NTF_ANNOUNCEMENT_PUBLISH");
-    assert!(digua_authz::perms::is_valid(PUBLISH_PERM));
+    assert!(idevance_authz::perms::is_valid(PUBLISH_PERM));
 }
 
 #[tokio::test]
@@ -493,7 +493,7 @@ async fn publish_forbidden_without_permission_code_or_manage_role() {
         "author",
         TENANT_A,
         &[],
-        &[digua_authz::perms::perms::NTF_ANNOUNCEMENT_CREATE],
+        &[idevance_authz::perms::perms::NTF_ANNOUNCEMENT_CREATE],
     );
     let (status, body) = call(&app, "POST", &publish_uri(ann), &tok).await;
     assert_eq!(
@@ -504,7 +504,7 @@ async fn publish_forbidden_without_permission_code_or_manage_role() {
 
     // 状态未被改动（403 发生在任何写入之前）
     let got =
-        h.db.get_in_tenant(ann, &digua_jwt_ctx::TenantScope::Single(TENANT_A))
+        h.db.get_in_tenant(ann, &idevance_jwt_ctx::TenantScope::Single(TENANT_A))
             .await
             .unwrap()
             .unwrap();
@@ -596,7 +596,7 @@ async fn unread_count_reflects_publish_delivery_immediately() {
     // scheduled 公告 → 走生产 publish_announcement（创建 deliveries）→ 立即查询
     let ann = scheduled(&h.db, TENANT_A, "a1").await;
     let users =
-        h.db.publish_announcement(ann, &digua_jwt_ctx::TenantScope::Single(TENANT_A))
+        h.db.publish_announcement(ann, &idevance_jwt_ctx::TenantScope::Single(TENANT_A))
             .await
             .unwrap();
     assert_eq!(users.len(), 1, "user scope 解析出 a1");

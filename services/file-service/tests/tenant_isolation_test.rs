@@ -17,8 +17,8 @@ use axum::{
     http::{Request, StatusCode},
 };
 use chrono::Utc;
-use digua_common_jwt::JWKSCache;
-use digua_jwt_ctx::{Principal, TenantScope};
+use idevance_common_jwt::JWKSCache;
+use idevance_jwt_ctx::{Principal, TenantScope};
 use file_service::models::file_info::FileInfo;
 use file_service::routes::{self, create_state_with_store};
 use file_service::storage::ObjectStore;

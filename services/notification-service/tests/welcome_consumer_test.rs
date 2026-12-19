@@ -5,7 +5,7 @@
 mod common;
 
 use chrono::Utc;
-use digua_common_event::events::IamUserCreated;
+use idevance_common_event::events::IamUserCreated;
 use notification_service::db::Db;
 use notification_service::service::announcement_service::ensure_welcome_for_user;
 use uuid::Uuid;

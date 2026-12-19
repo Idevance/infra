@@ -4,8 +4,8 @@ use axum::{
     routing::post,
     Json as AxumJson, Router,
 };
-use digua_authz::perms::perms;
-use digua_jwt_ctx::Principal;
+use idevance_authz::perms::perms;
+use idevance_jwt_ctx::Principal;
 use validator::Validate;
 
 use crate::{

@@ -3,7 +3,7 @@ use aes_gcm::{
     aead::{Aead as _, AeadCore, KeyInit, OsRng},
     Key, Nonce,
 };
-use digua_common_error::{AppError, AppResult};
+use idevance_common_error::{AppError, AppResult};
 
 pub fn gen_key() -> [u8; 32] {
     use rand::RngCore;

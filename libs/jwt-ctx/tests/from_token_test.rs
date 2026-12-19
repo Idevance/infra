@@ -1,7 +1,7 @@
 //! Phase 5-B: tests for `Principal::from_token` (async, with verify).
 
-use digua_common_jwt::{sign_token, JWKSCache};
-use digua_jwt_ctx::Principal;
+use idevance_common_jwt::{sign_token, JWKSCache};
+use idevance_jwt_ctx::Principal;
 use std::time::Duration;
 
 const TEST_PRIVATE_PEM: &str = include_str!("../../common-jwt/tests/fixtures/test_private.pem");
@@ -64,6 +64,6 @@ async fn from_token_with_tampered_signature_fails() {
         .unwrap_err();
     assert!(matches!(
         err,
-        digua_jwt_ctx::PrincipalVerifyError::VerifyFailed(_)
+        idevance_jwt_ctx::PrincipalVerifyError::VerifyFailed(_)
     ));
 }

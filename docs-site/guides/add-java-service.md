@@ -303,38 +303,38 @@ node scripts/contracts-gen.js          # 重新生成 Rust 侧 codes.rs / perms.
 
 ### 7.2 Maven 依赖
 
-在 `contract-app-infrastructure/pom.xml` 按需放开（groupId 统一 `io.digua`，版本用父 POM 的 `${digua-sdk.version}`）：
+在 `contract-app-infrastructure/pom.xml` 按需放开（groupId 统一 `io.idevance`，版本用父 POM 的 `${idevance-sdk.version}`）：
 
 ```xml
 <dependency>
-  <groupId>io.digua</groupId>
+  <groupId>io.idevance</groupId>
   <artifactId>audit-service-sdk</artifactId>          <!-- 审计：AuditServiceClient -->
-  <version>${digua-sdk.version}</version>
+  <version>${idevance-sdk.version}</version>
 </dependency>
 <dependency>
-  <groupId>io.digua</groupId>
+  <groupId>io.idevance</groupId>
   <artifactId>notification-service-sdk</artifactId>   <!-- 通知：公告 facade -->
-  <version>${digua-sdk.version}</version>
+  <version>${idevance-sdk.version}</version>
 </dependency>
 <dependency>
-  <groupId>io.digua</groupId>
+  <groupId>io.idevance</groupId>
   <artifactId>user-service-client-sdk</artifactId>    <!-- 应用身份查用户/角色/组织 -->
-  <version>${digua-sdk.version}</version>
+  <version>${idevance-sdk.version}</version>
 </dependency>
 <dependency>
-  <groupId>io.digua</groupId>
+  <groupId>io.idevance</groupId>
   <artifactId>user-service-user-sdk</artifactId>      <!-- 用户身份查用户（少见） -->
-  <version>${digua-sdk.version}</version>
+  <version>${idevance-sdk.version}</version>
 </dependency>
 <dependency>
-  <groupId>io.digua</groupId>
+  <groupId>io.idevance</groupId>
   <artifactId>config-service-sdk</artifactId>         <!-- 动态配置 -->
-  <version>${digua-sdk.version}</version>
+  <version>${idevance-sdk.version}</version>
 </dependency>
 <dependency>
-  <groupId>io.digua</groupId>
+  <groupId>io.idevance</groupId>
   <artifactId>file-service-sdk</artifactId>           <!-- 附件/对象存储 -->
-  <version>${digua-sdk.version}</version>
+  <version>${idevance-sdk.version}</version>
 </dependency>
 ```
 
@@ -371,19 +371,19 @@ try {
 
 ```java
 @Bean
-public AuditServiceClient auditServiceClient(@Value("${digua.gateway.base-url}") String gw) {
+public AuditServiceClient auditServiceClient(@Value("${idevance.gateway.base-url}") String gw) {
     return new AuditServiceClient(gw, BearerTokenHolder::get);   // 代表当前用户
 }
 
 @Bean
-public NotificationServiceClient notificationServiceClient(@Value("${digua.gateway.base-url}") String gw) {
+public NotificationServiceClient notificationServiceClient(@Value("${idevance.gateway.base-url}") String gw) {
     return new NotificationServiceClient(gw, BearerTokenHolder::get);
 }
 
 // 应用身份（后台任务）：新式 client，自动 client_credentials
 @Bean
-public UserServiceClientClient userServiceClientClient(@Value("${digua.gateway.base-url}") String gw,
-                                                       KudiClientProps props) {
+public UserServiceClientClient userServiceClientClient(@Value("${idevance.gateway.base-url}") String gw,
+                                                       IdevanceClientProps props) {
     return UserServiceClientClient.create(gw, props.getApiKey(), props.getApiSecret(), props.getCode());
 }
 ```
@@ -391,13 +391,13 @@ public UserServiceClientClient userServiceClientClient(@Value("${digua.gateway.b
 配置走 `application.yml`（账号/密钥用环境变量注入，勿硬编码）：
 
 ```yaml
-digua:
+idevance:
   gateway:
-    base-url: ${DIGUA_GATEWAY_URL:http://api-gateway:3000}
+    base-url: ${IDEVANCE_GATEWAY_URL:http://api-gateway:3000}
   client:
-    api-key: ${DIGUA_CLIENT_API_KEY:}
-    api-secret: ${DIGUA_CLIENT_API_SECRET:}
-    code: ${DIGUA_CLIENT_CODE:}
+    api-key: ${IDEVANCE_CLIENT_API_KEY:}
+    api-secret: ${IDEVANCE_CLIENT_API_SECRET:}
+    code: ${IDEVANCE_CLIENT_CODE:}
 ```
 
 > `api-key / secret / code` 是在 token-service 注册的 OAuth client 凭证（见 [Java 集成](./java-integration) §鉴权）。代表用户的 facade 不需要这组凭证，透传用户 JWT 即可。
@@ -488,7 +488,7 @@ PageResult<Announcement> mine = notificationClient.listMyAnnouncements(false, 1,
 notificationClient.markAsRead(a.getId());
 ```
 
-**(b) 发一条业务消息（如「合同待审批」推给指定人）** —— 直接 POST 通知服务的消息端点（examples 用 `KudiHttpClient`）：
+**(b) 发一条业务消息（如「合同待审批」推给指定人）** —— 直接 POST 通知服务的消息端点（examples 用 `IdevanceHttpClient`）：
 
 ```java
 Map<String, Object> body = Map.of(
@@ -544,7 +544,7 @@ String approvalTimeoutDays = cache.get("approval.timeout.days");
   │  ③ 展示/下载     <img src=fileUrl(id)> 或 GET /v1/file/{id} ──▶ file-service 回源
 ```
 
-文件字节**不经过** contract-service —— 业务服务零文件 IO、零大 body 内存压力，存储/限额/权限全在 file-service。这是客户端（浏览器 / 业务仓前端，经 `packages/@digua/http` 客户端）直传 file-service 的模式。
+文件字节**不经过** contract-service —— 业务服务零文件 IO、零大 body 内存压力，存储/限额/权限全在 file-service。这是客户端（浏览器 / 业务仓前端，经 `packages/@idevance/http` 客户端）直传 file-service 的模式。
 
 ### 8.2 file-service 接口速查（经网关 `/v1/file/*`）
 
@@ -566,10 +566,10 @@ String approvalTimeoutDays = cache.get("approval.timeout.days");
 
 ### 8.3 客户端（业务仓前端）：上传 / 展示 / 下载
 
-业务仓前端用 `packages/@digua/http`（`createHttp`，自动带 JWT / 单飞刷新）直传网关 `/v1/file/*`：
+业务仓前端用 `packages/@idevance/http`（`createHttp`，自动带 JWT / 单飞刷新）直传网关 `/v1/file/*`：
 
 ```ts
-import { http } from "@/http";   // 业务仓内用 createHttp() 初始化的 @digua/http 实例
+import { http } from "@/http";   // 业务仓内用 createHttp() 初始化的 @idevance/http 实例
 
 // ① 上传（input[type=file] 拿到 File 对象），multipart 直传网关 /v1/file/upload
 const form = new FormData();
@@ -589,7 +589,7 @@ await createContract({ title, attachmentFileId: fileId });
 // ③b 触发下载：GET /v1/file/{id}（带 JWT；<a href> 场景用预签名 URL）
 ```
 
-客户端守卫（业务仓自实现，新页面沿用）：上传前校验大小（<=100MB）与扩展名（拦截 `.exe/.bat/.sh/.js` 等高危扩展名，纯 UX 守卫、后端不强制）。按钮按权限码 `FILE_UPLOAD` 控制可见（权限码清单见 `packages/@digua/contracts`）。
+客户端守卫（业务仓自实现，新页面沿用）：上传前校验大小（<=100MB）与扩展名（拦截 `.exe/.bat/.sh/.js` 等高危扩展名，纯 UX 守卫、后端不强制）。按钮按权限码 `FILE_UPLOAD` 控制可见（权限码清单见 `packages/@idevance/contracts`）。
 
 > 为什么 `<img>` 要用预签名 URL：后端返回的是相对路径 `/v1/file/<id>`，`<img src>` 不会自动带 baseURL 与 JWT；走 `POST /v1/file/presign` 换取 `http(s)://…` 预签名地址即可直连。
 

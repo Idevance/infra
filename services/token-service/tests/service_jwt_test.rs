@@ -10,8 +10,8 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_db::db_execute;
-use digua_common_jwt::verify_token;
+use idevance_common_db::db_execute;
+use idevance_common_jwt::verify_token;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -82,7 +82,7 @@ async fn service_jwt_with_valid_bootstrap_returns_signed_jwt() {
     let access_token = parsed["access_token"].as_str().unwrap();
 
     // Verify with the public key
-    let cache = digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(access_token, &cache, Some("token-service"))
         .await
         .unwrap();
@@ -192,7 +192,7 @@ async fn service_jwt_ct_claim_and_owner_from_db() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
     let parsed: Value = serde_json::from_slice(&body).unwrap();
-    let cache = digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(
         parsed["access_token"].as_str().unwrap(),
         &cache,
@@ -281,7 +281,7 @@ async fn seed_defaults_falls_back_to_built_in_dev_tokens() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
     let parsed: Value = serde_json::from_slice(&body).unwrap();
-    let cache = digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(
         parsed["access_token"].as_str().unwrap(),
         &cache,
@@ -319,7 +319,7 @@ async fn seed_defaults_is_idempotent_and_does_not_overwrite_existing_owner() {
     assert_eq!(second, 0);
 
     // 预置行的 token 未被覆盖
-    let row: Option<(String,)> = digua_common_db::db_fetch_optional!(
+    let row: Option<(String,)> = idevance_common_db::db_fetch_optional!(
         &pool,
         (String,),
         "SELECT token_hash FROM token_bootstrap_tokens WHERE owner = ?",
@@ -345,7 +345,7 @@ async fn seed_pairs_write_declared_identities() {
     .expect("seed from pairs");
     assert_eq!(inserted, 2);
 
-    let rows: Vec<(String, String)> = digua_common_db::db_fetch_all!(
+    let rows: Vec<(String, String)> = idevance_common_db::db_fetch_all!(
         &pool,
         (String, String),
         "SELECT owner, token_hash FROM token_bootstrap_tokens ORDER BY owner"

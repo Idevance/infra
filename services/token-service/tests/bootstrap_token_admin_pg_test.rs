@@ -13,7 +13,7 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_db::{db_execute, db_fetch_all};
+use idevance_common_db::{db_execute, db_fetch_all};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -56,7 +56,7 @@ async fn fresh_pool() -> Option<token_service::db::DbPool> {
         .expect("create test database");
     admin.close().await;
 
-    let pool = digua_common_db::init_pool(&with_db(&url, &db_name))
+    let pool = idevance_common_db::init_pool(&with_db(&url, &db_name))
         .await
         .expect("init_pool on fresh pg db");
     token_service::db::ensure_schema(&pool)
@@ -88,7 +88,7 @@ fn subject_bearer(subject: &str) -> String {
         "exp": now + 3600,
         "roles": ["service"],
     });
-    digua_common_jwt::sign_token_with_kid(
+    idevance_common_jwt::sign_token_with_kid(
         TEST_PRIVATE_PEM,
         "default",
         &claims,

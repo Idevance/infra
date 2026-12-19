@@ -13,7 +13,7 @@ pub use internal_users::TenantIdQuery;
 
 use crate::state::AppState;
 use axum::{middleware as axum_mw, routing::get, Router};
-use digua_authz::verify_aud_principal_middleware;
+use idevance_authz::verify_aud_principal_middleware;
 use prometheus::{Encoder, TextEncoder};
 
 pub fn build_router(state: AppState) -> Router {
@@ -56,7 +56,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/metrics", get(metrics))
         .route_layer(axum_mw::from_fn(
-            digua_common_telemetry_axum::trace_request_middleware,
+            idevance_common_telemetry_axum::trace_request_middleware,
         ))
 }
 

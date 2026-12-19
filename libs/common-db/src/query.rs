@@ -70,10 +70,10 @@
 //! 永远是「展开发生的 crate」）。因此：
 //!
 //! 1. 调用方 crate 必须定义与本库**同名**的 `mysql` / `postgres` / `sqlite` feature；
-//! 2. 调用方必须把它们**转发**到本库（`mysql = ["digua_common_db/mysql", ...]`），
+//! 2. 调用方必须把它们**转发**到本库（`mysql = ["idevance_common_db/mysql", ...]`），
 //!    否则「宏臂存在但库变体不存在」会在编译期报错（这是刻意的：配置错误必须响亮失败）。
 //!
-//! 本库自己作为调用方时，`cargo test -p digua_common_db --features postgres` 天然满足
+//! 本库自己作为调用方时，`cargo test -p idevance_common_db --features postgres` 天然满足
 //! 这一约定——集成测试与库同属一个 package，feature 集合一致。
 
 /// 内部辅助宏：渲染 SQL 并核对 bind 个数。

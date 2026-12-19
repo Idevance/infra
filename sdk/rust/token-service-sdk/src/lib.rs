@@ -1,4 +1,4 @@
-//! `token-service-sdk` — typed Rust client for the KudiCoder `token-service`.
+//! `token-service-sdk` — typed Rust client for the IdevanceCoder `token-service`.
 //!
 //! Endpoints from `services/token-service/openapi.yaml`.
 //!
@@ -18,4 +18,4 @@ pub use crate::model::{
     ListServiceJwtGrantsResponse, RefreshRequest, RefreshResponse, RevokeRequest, RevokeResponse,
     ServiceJwtGrant, ServiceJwtRequest, ServiceJwtResponse, SetServiceJwtGrantStatusRequest,
 };
-pub use digua_http_client::SdkError;
+pub use idevance_http_client::SdkError;

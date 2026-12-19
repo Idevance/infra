@@ -7,9 +7,9 @@ use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
 };
-use digua_common_cache::MemoryCache;
-use digua_common_event::MySqlOutboxRepo;
-use digua_jwt_ctx::{Principal, TenantScope};
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_jwt_ctx::{Principal, TenantScope};
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -80,11 +80,11 @@ async fn setup() -> Ctx {
     let cache = MemoryCache::new(10000);
     let outbox_repo = Arc::new(MySqlOutboxRepo::new(pool.clone()));
     let jwks = std::sync::Arc::new(
-        digua_common_jwt::JWKSCache::from_pem(public_pem).expect("test public key must parse"),
+        idevance_common_jwt::JWKSCache::from_pem(public_pem).expect("test public key must parse"),
     );
     let (server_uri, _) = common::stub_token_service("default_admin", 1, true).await;
-    let service_jwt = std::sync::Arc::new(digua_common_jwt::ServiceJwtCache::new(
-        digua_common_jwt::ServiceJwtConfig {
+    let service_jwt = std::sync::Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+        idevance_common_jwt::ServiceJwtConfig {
             token_service_url: server_uri.clone(),
             bootstrap_token: "test-bt".into(),
             caller_service_name: "iam-service".into(),
@@ -100,7 +100,7 @@ async fn setup() -> Ctx {
         server_uri.clone(),
     ));
     let state = AppState::new(
-        digua_common_db::DbPool::from(pool.clone()),
+        idevance_common_db::DbPool::from(pool.clone()),
         cache,
         config,
         None,

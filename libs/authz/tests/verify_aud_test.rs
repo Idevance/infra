@@ -6,9 +6,9 @@ use axum::{
     routing::get,
     Router,
 };
-use digua_authz::verify_aud_principal_middleware;
-use digua_common_jwt::{sign_token, JWKSCache};
-use digua_jwt_ctx::PrincipalStateProvider;
+use idevance_authz::verify_aud_principal_middleware;
+use idevance_common_jwt::{sign_token, JWKSCache};
+use idevance_jwt_ctx::PrincipalStateProvider;
 use std::sync::Arc;
 use std::time::Duration;
 use tower::ServiceExt;

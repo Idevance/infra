@@ -26,27 +26,27 @@
         </dependency>
         <dependency>
             <groupId>io.github.luqizheng</groupId>
-            <artifactId>digua-user-user-sdk</artifactId>
+            <artifactId>idevance-user-user-sdk</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.luqizheng</groupId>
-            <artifactId>digua-user-client-sdk</artifactId>
+            <artifactId>idevance-user-client-sdk</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.luqizheng</groupId>
-            <artifactId>digua-token-user-sdk</artifactId>
+            <artifactId>idevance-token-user-sdk</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.luqizheng</groupId>
-            <artifactId>digua-token-client-sdk</artifactId>
+            <artifactId>idevance-token-client-sdk</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.luqizheng</groupId>
-            <artifactId>digua-http-client</artifactId>
+            <artifactId>idevance-http-client</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.luqizheng</groupId>
-            <artifactId>digua-notification-sdk</artifactId>
+            <artifactId>idevance-notification-sdk</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

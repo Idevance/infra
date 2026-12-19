@@ -18,24 +18,24 @@ tempfile = "3"
 # Dialect features: default bundles mysql + postgres (selected at runtime via DB config).
 # `db_*!` macros evaluate `#[cfg(feature = ...)]` in the calling crate, so matching feature names are forwarded.
 default = ["mysql", "postgres"]
-mysql = ["sqlx/mysql", "digua_common_db/mysql", "digua_common/mysql"]
-postgres = ["sqlx/postgres", "digua_common_db/postgres", "digua_common/postgres"]
-sqlite = ["sqlx/sqlite", "digua_common_db/sqlite", "digua_common/sqlite"]
+mysql = ["sqlx/mysql", "idevance_common_db/mysql", "idevance_common/mysql"]
+postgres = ["sqlx/postgres", "idevance_common_db/postgres", "idevance_common/postgres"]
+sqlite = ["sqlx/sqlite", "idevance_common_db/sqlite", "idevance_common/sqlite"]
 # Explicit test-only feature exposing InMemoryTokenStore and ManualClock to
 # integration tests without polluting production default features.
 test-kit = []
 
 [dependencies]
-digua_common_consul = { path = "../../libs/common-consul" }
-digua_common = { path = "../../libs/common" }
-digua_common_cache = { path = "../../libs/common-cache", features = ["redis"] }
+idevance_common_consul = { path = "../../libs/common-consul" }
+idevance_common = { path = "../../libs/common" }
+idevance_common_cache = { path = "../../libs/common-cache", features = ["redis"] }
 redis.workspace = true
-digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
-digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
-digua_common_db = { path = "../../libs/common-db", features = ["mysql", "openapi"] }
-digua_common_http = { path = "../../libs/common-http" }
-digua_common_jwt = { path = "../../libs/common-jwt" }
-digua_jwt_ctx = { path = "../../libs/jwt-ctx" }
+idevance_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
+idevance_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
+idevance_common_db = { path = "../../libs/common-db", features = ["mysql", "openapi"] }
+idevance_common_http = { path = "../../libs/common-http" }
+idevance_common_jwt = { path = "../../libs/common-jwt" }
+idevance_jwt_ctx = { path = "../../libs/jwt-ctx" }
 reqwest.workspace = true
 axum.workspace = true
 tokio.workspace = true
@@ -59,7 +59,7 @@ hyper = "1"
 hyper-util = { version = "0.1", features = ["client-legacy", "tokio"] }
 http-body-util = "0.1"
 bytes = "1"
-digua_authz = { path = "../../libs/authz" }
+idevance_authz = { path = "../../libs/authz" }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "mysql", "macros", "chrono", "json"] }
 serde_yaml = "0.9"
 anyhow = "1"

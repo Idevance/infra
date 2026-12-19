@@ -1,13 +1,13 @@
-# digua_file_sdk
+# idevance_file_sdk
 
-Rust client SDK for the KudiCoder `file-service`. Endpoint paths and
+Rust client SDK for the IdevanceCoder `file-service`. Endpoint paths and
 request/response shapes from `services/file-service/openapi.yaml`.
 
 ## Install
 
 ```toml
 [dependencies]
-digua_file_sdk = { path = "../digua_file_sdk" }
+idevance_file_sdk = { path = "../idevance_file_sdk" }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -15,7 +15,7 @@ tokio = { version = "1", features = ["full"] }
 
 ```rust
 use std::sync::{Arc, Mutex};
-use digua_file_sdk::{FileClient, CreatePresignUrl, ListFilesQuery};
+use idevance_file_sdk::{FileClient, CreatePresignUrl, ListFilesQuery};
 
 let token = Arc::new(Mutex::new(Some("user.jwt".to_string())));
 let client = FileClient::new("https://gw.kudi.repos", move || {
@@ -43,8 +43,8 @@ let page = client.list_files(&ListFilesQuery::new().page(0).size(20)).await?;
 | `upload_file(&UploadFileMeta, filename, bytes)` | POST multipart | `/file/upload` |
 | `download_file(id)` | GET binary | `/file/{id}` |
 
-All six methods run over the shared `digua_http_client` transport
-(`KudiWebClient`): JSON calls use its JSON methods, `upload_file` uses
+All six methods run over the shared `idevance_http_client` transport
+(`IdevanceWebClient`): JSON calls use its JSON methods, `upload_file` uses
 `post_multipart` (the `metadata` text part keeps
 `Content-Type: text/plain; charset=utf-8`), and `download_file` uses
 `get_bytes` (fully buffered). Presigned URLs remain available for
@@ -53,8 +53,8 @@ own HTTP client.
 
 ## Errors
 
-All methods return `Result<T, digua_http_client::SdkError>` (re-exported
-as `digua_file_sdk::SdkError`). Every HTTP request path in this SDK —
+All methods return `Result<T, idevance_http_client::SdkError>` (re-exported
+as `idevance_file_sdk::SdkError`). Every HTTP request path in this SDK —
 JSON calls, multipart upload, binary download — shares one status
 classifier:
 

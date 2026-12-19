@@ -28,8 +28,8 @@ use crate::TokenServerState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use digua_authz::perms::perms;
-use digua_jwt_ctx::Principal;
+use idevance_authz::perms::perms;
+use idevance_jwt_ctx::Principal;
 
 /// 权限码 → 审计 action（权限拒绝场景）。
 fn perm_action(perm: &str) -> AuditAction {

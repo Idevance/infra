@@ -1,5 +1,5 @@
-use digua_common::config::{RedisConfig, ServerConfig};
-use digua_common_http::ResilienceConfig;
+use idevance_common::config::{RedisConfig, ServerConfig};
+use idevance_common_http::ResilienceConfig;
 use serde::Deserialize;
 use std::collections::HashMap;
 

@@ -8,9 +8,9 @@ use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
 };
-use digua_common_cache::MemoryCache;
-use digua_common_event::MySqlOutboxRepo;
-use digua_common_jwt::sign_token;
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::sign_token;
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -70,13 +70,13 @@ async fn setup() -> Ctx {
     let cache = MemoryCache::new(10000);
     let outbox_repo = Arc::new(MySqlOutboxRepo::new(pool.clone()));
     let jwks = std::sync::Arc::new(
-        digua_common_jwt::JWKSCache::from_pem(include_str!(
+        idevance_common_jwt::JWKSCache::from_pem(include_str!(
             "../../token-service/tests/fixtures/test_token_public.pem"
         ))
         .expect("test public key must parse"),
     );
-    let service_jwt = std::sync::Arc::new(digua_common_jwt::ServiceJwtCache::new(
-        digua_common_jwt::ServiceJwtConfig {
+    let service_jwt = std::sync::Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+        idevance_common_jwt::ServiceJwtConfig {
             token_service_url: "http://localhost:0".into(),
             bootstrap_token: "test-bt".into(),
             caller_service_name: "iam-service".into(),
@@ -89,7 +89,7 @@ async fn setup() -> Ctx {
     ));
     let token_forward = Arc::new(TokenForwardClient::new(service_jwt.clone(), String::new()));
     let state = AppState::new(
-        digua_common_db::DbPool::from(pool.clone()),
+        idevance_common_db::DbPool::from(pool.clone()),
         cache,
         config,
         None,

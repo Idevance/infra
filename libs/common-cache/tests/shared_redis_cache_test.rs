@@ -7,7 +7,7 @@
 //! ```bash
 //! pnpm run dev:infra   # 或任一可用 Redis
 //! REDIS_URL=redis://127.0.0.1:36379 \
-//!   cargo test -p digua_common_cache --features redis --test shared_redis_cache_test
+//!   cargo test -p idevance_common_cache --features redis --test shared_redis_cache_test
 //! ```
 //!
 //! 未设置 REDIS_URL 时打印 [skip] 并通过（不连接任何服务）。
@@ -16,7 +16,7 @@
 
 #![cfg(feature = "redis")]
 
-use digua_common_cache::{Cache, SharedRedisCache};
+use idevance_common_cache::{Cache, SharedRedisCache};
 use std::sync::Arc;
 use std::time::Duration;
 

@@ -4,19 +4,19 @@
 
 ## 1. 模块与 Maven 坐标
 
-父 POM：`io.github.luqizheng:digua-sdk-parent:1.1.1`。
+父 POM：`io.github.luqizheng:idevance-sdk-parent:1.1.1`。
 
 | Module | Artifact ID |
 |---|---|
-| common | digua-sdk-common |
-| digua-user-user-sdk | digua-user-user-sdk |
-| digua-user-client-sdk | digua-user-client-sdk |
-| digua-token-user-sdk | digua-token-user-sdk |
-| digua-token-client-sdk | digua-token-client-sdk |
-| digua-http-client | digua-http-client |
-| digua-notification-sdk | digua-notification-sdk |
+| common | idevance-sdk-common |
+| idevance-user-user-sdk | idevance-user-user-sdk |
+| idevance-user-client-sdk | idevance-user-client-sdk |
+| idevance-token-user-sdk | idevance-token-user-sdk |
+| idevance-token-client-sdk | idevance-token-client-sdk |
+| idevance-http-client | idevance-http-client |
+| idevance-notification-sdk | idevance-notification-sdk |
 
-所有发布坐标的 groupId 均为 `io.github.luqizheng`。Java 源码 package 仍使用历史 `io.digua.*`，不要求重命名。
+所有发布坐标的 groupId 均为 `io.github.luqizheng`。Java 源码 package 仍使用历史 `io.idevance.*`，不要求重命名。
 
 ## 2. Sonatype Central 一次性准备
 
@@ -110,7 +110,7 @@ Maven Central release 一经发布不可覆盖同一坐标版本；修复必须�
 ```xml
 <dependency>
     <groupId>io.github.luqizheng</groupId>
-    <artifactId>digua-token-client-sdk</artifactId>
+    <artifactId>idevance-token-client-sdk</artifactId>
     <version>1.1.1</version>
 </dependency>
 ```

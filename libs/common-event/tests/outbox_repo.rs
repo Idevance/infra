@@ -1,6 +1,6 @@
-use digua_common_event::events::IamUserCreated;
-use digua_common_event::outbox::{AnyTx, MySqlOutboxRepo, OutboxRepo, OutboxRow};
-use digua_common_event::Envelope;
+use idevance_common_event::events::IamUserCreated;
+use idevance_common_event::outbox::{AnyTx, MySqlOutboxRepo, OutboxRepo, OutboxRow};
+use idevance_common_event::Envelope;
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 use std::time::Duration;
 use testcontainers::runners::AsyncRunner;

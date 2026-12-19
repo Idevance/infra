@@ -10,8 +10,8 @@
 
 ```
 sdk/rust/
-├── digua-http-client/      # 目录名（crate name = digua_http_client，先发布）
-├── audit-service-sdk/      # 6 个 service SDK 都依赖 digua_http_client（path 依赖）
+├── idevance-http-client/      # 目录名（crate name = idevance_http_client，先发布）
+├── audit-service-sdk/      # 6 个 service SDK 都依赖 idevance_http_client（path 依赖）
 ├── config-service-sdk/     # （path 依赖在本地开发时；发布时切 version）
 ├── file-service-sdk/
 ├── iam-service-sdk/
@@ -23,13 +23,13 @@ sdk/rust/
 
 | crate | 版本 | registry |
 | --- | --- | --- |
-| `digua_http_client` | 1.0.0 | kellnr |
-| `digua_iam_sdk` | 1.0.0 | kellnr |
-| `digua_token_sdk` | 1.0.0 | kellnr |
-| `digua_audit_sdk` | 1.0.0 | kellnr |
-| `digua_file_sdk` | 1.0.0 | kellnr |
-| `digua_notification_sdk` | 1.0.0 | kellnr |
-| `digua_config_sdk` | 1.0.0 | kellnr |
+| `idevance_http_client` | 1.0.0 | kellnr |
+| `idevance_iam_sdk` | 1.0.0 | kellnr |
+| `idevance_token_sdk` | 1.0.0 | kellnr |
+| `idevance_audit_sdk` | 1.0.0 | kellnr |
+| `idevance_file_sdk` | 1.0.0 | kellnr |
+| `idevance_notification_sdk` | 1.0.0 | kellnr |
+| `idevance_config_sdk` | 1.0.0 | kellnr |
 
 ---
 
@@ -112,19 +112,19 @@ homepage = "https://github.com/your-org/your-repo"
 ## 4. 发布顺序与依赖关系
 
 ```
-digua_http_client   ←  基础库，先发
+idevance_http_client   ←  基础库，先发
        ↑
-       ├── digua_audit_sdk
-       ├── digua_config_sdk
-       ├── digua_file_sdk
-       ├── digua_iam_sdk
-       ├── digua_notification_sdk
-       └── digua_token_sdk      ← 6 个 service SDK，每个独立，互不依赖
+       ├── idevance_audit_sdk
+       ├── idevance_config_sdk
+       ├── idevance_file_sdk
+       ├── idevance_iam_sdk
+       ├── idevance_notification_sdk
+       └── idevance_token_sdk      ← 6 个 service SDK，每个独立，互不依赖
 ```
 
-发布顺序：先发 `digua_http_client`，等 crates.io 索引（约 30 秒）后，再发 6 个 service SDK。6 个 service SDK 之间互不依赖，可以串行或并行。
+发布顺序：先发 `idevance_http_client`，等 crates.io 索引（约 30 秒）后，再发 6 个 service SDK。6 个 service SDK 之间互不依赖，可以串行或并行。
 
-> ⚠️ 6 个 SDK 本地 Cargo.toml 用 `path = "../digua_http_client"`（workspace path 依赖），`cargo publish` 拒绝 path 依赖。脚本会自动把它们临时改为 `version = "<x.y.z>"`，发完后恢复（见 §5.1）。
+> ⚠️ 6 个 SDK 本地 Cargo.toml 用 `path = "../idevance_http_client"`（workspace path 依赖），`cargo publish` 拒绝 path 依赖。脚本会自动把它们临时改为 `version = "<x.y.z>"`，发完后恢复（见 §5.1）。
 
 ---
 
@@ -150,8 +150,8 @@ node packages/cli/bin/coder.js release publish rust <VERSION> [--dry-run] [--reg
 
 1. **前置检查**：每个 crate 必须有 `description` + `license`。`<VERSION>` 必填。
 2. **版本检查**：所有 crate 的 `version` 必须与 `<VERSION>` 一致。
-3. **发 digua_http_client**：基础库，直接 `cargo publish`。
-4. **替换 path 依赖**：把 6 个 service SDK 的 `path = "../digua-http-client"` 临时改为 `version = "<ver>"` + `registry = "kellnr"`，备份到 `.bak`。
+3. **发 idevance_http_client**：基础库，直接 `cargo publish`。
+4. **替换 path 依赖**：把 6 个 service SDK 的 `path = "../idevance-http-client"` 临时改为 `version = "<ver>"` + `registry = "kellnr"`，备份到 `.bak`。
 5. **逐个发 service SDK**：编译 → 打包 → 上传。
 6. **恢复 path 依赖**：mv `.bak` 还原。
 7. **汇总**：成功 / 失败列表。
@@ -201,9 +201,9 @@ token = "yyy"
 # 拉一个临时目录试装
 mkdir /tmp/sdk-verify && cd /tmp/sdk-verify
 cargo init --name verify-app
-cargo add digua_iam_sdk digua_http_client --registry kellnr
-cargo build           # 期望：从 kellnr 拉 digua_http_client 和 digua_iam_sdk
-cargo tree | head      # 期望：能看到 digua_http_client v1.0.0 是从 kellnr 拉的
+cargo add idevance_iam_sdk idevance_http_client --registry kellnr
+cargo build           # 期望：从 kellnr 拉 idevance_http_client 和 idevance_iam_sdk
+cargo tree | head      # 期望：能看到 idevance_http_client v1.0.0 是从 kellnr 拉的
 ```
 
 或在文档站浏览：[`./rust-sdk`](./rust-sdk) §「SDK 现状」给出 `cargo add` 示例。
@@ -241,10 +241,10 @@ crates.io 对**新账号**和**高频账号**有 rate limit：
 
 ### 8.2 一致性约束
 
-`digua_http_client` 和所有 service SDK **必须使用同一个版本号**（脚本默认行为）。原因：
+`idevance_http_client` 和所有 service SDK **必须使用同一个版本号**（脚本默认行为）。原因：
 
-- service SDK 依赖 `digua_http_client = { version = "0.1.0" }`（发布时脚本自动注入）
-- 如果 digua_http_client 升到 `0.2.0` 而 service SDK 还在 `0.1.0`，会引入两个版本共存问题
+- service SDK 依赖 `idevance_http_client = { version = "0.1.0" }`（发布时脚本自动注入）
+- 如果 idevance_http_client 升到 `0.2.0` 而 service SDK 还在 `0.1.0`，会引入两个版本共存问题
 
 发布流程：
 
@@ -256,10 +256,10 @@ crates.io 对**新账号**和**高频账号**有 rate limit：
 如果发现严重问题，需要 yank（标记为不可用、但仍可查）：
 
 ```bash
-cargo yank --version 0.1.0 digua_http_client
+cargo yank --version 0.1.0 idevance_http_client
 ```
 
-yank 后 `cargo add digua_http_client@0.1.0` 仍能拉取（已锁版本的项目不受影响），但新项目不会被推荐。需要彻底删只能联系 crates.io 管理员。
+yank 后 `cargo add idevance_http_client@0.1.0` 仍能拉取（已锁版本的项目不受影响），但新项目不会被推荐。需要彻底删只能联系 crates.io 管理员。
 
 ---
 
@@ -268,8 +268,8 @@ yank 后 `cargo add digua_http_client@0.1.0` 仍能拉取（已锁版本的项�
 | 现象 | 原因 | 解决 |
 | --- | --- | --- |
 | `Permission denied (os error 13) ... target/package/tmp-registry` | `target/` 是 docker volume root-owned | 用 `CARGO_TARGET_DIR=/tmp/sdk-publish` |
-| `error: no matching package named 'digua_http_client' found` | 基础库还没发布到 registry | 确保 `digua_http_client` 先发布成功再发 service SDK |
-| `error: failed to load source for dependency digua_http_client` | publish 后没等索引同步就发下一个 | `digua_http_client` 发完后等 30 秒再发 service SDK |
+| `error: no matching package named 'idevance_http_client' found` | 基础库还没发布到 registry | 确保 `idevance_http_client` 先发布成功再发 service SDK |
+| `error: failed to load source for dependency idevance_http_client` | publish 后没等索引同步就发下一个 | `idevance_http_client` 发完后等 30 秒再发 service SDK |
 | 脚本发完一半退出，service SDK 还是 `version` 依赖 | 脚本崩溃前未到恢复 .bak 的步骤 | 手动 `mv sdk/rust/*/Cargo.toml.bak sdk/rust/*/Cargo.toml` |
 | `warning: manifest has no documentation, homepage or repository` | 缺 repository / homepage 字段 | 在 `[package]` 加上，可忽略但建议补 |
 

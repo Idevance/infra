@@ -130,7 +130,7 @@ impl Modify for SecurityAddon {
         dto::PermissionQuery,
         internal_membership::MembershipBootstrap,
         internal_membership::UserMembership,
-        digua_common_db::migration_state::MigrationStateResponse,
+        idevance_common_db::migration_state::MigrationStateResponse,
     )),
     modifiers(&SecurityAddon),
     tags(

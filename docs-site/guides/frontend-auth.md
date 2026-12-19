@@ -1,6 +1,6 @@
 # 前端登录态刷新机制
 
-> ⚠️ **本文仅存历史参考**：本文所述 PRISM console（原 `frontend/` 目录）已于 2026-10 从本框架移除。业务仓前端的登录态 / token 刷新请使用 `packages/@digua/http`（内置 token 注入与单飞刷新），本文可作为机制原理参考。
+> ⚠️ **本文仅存历史参考**：本文所述 PRISM console（原 `frontend/` 目录）已于 2026-10 从本框架移除。业务仓前端的登录态 / token 刷新请使用 `packages/@idevance/http`（内置 token 注入与单飞刷新），本文可作为机制原理参考。
 
 > **状态**：草案 · 待前端负责人确认
 > **关联**：ai-context.md §4.2 前端登录态刷新机制细节待确认

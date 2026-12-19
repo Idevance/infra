@@ -20,7 +20,7 @@ use api_gateway::{
     RouteConfig, RouteTable, RouterConfig,
 };
 use cli::{Cli, Cmd};
-use digua_common_http::ResilientClient;
+use idevance_common_http::ResilientClient;
 
 fn find_and_render(routes: &[RouteConfig], path_and_query: &str) -> Option<(RouteConfig, String)> {
     for r in routes {
@@ -109,7 +109,7 @@ fn resolve_routes_dir(cli_routes: PathBuf) -> PathBuf {
 #[tokio::main]
 async fn main() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    digua_common_telemetry::init_tracing("api-gateway");
+    idevance_common_telemetry::init_tracing("api-gateway");
     middleware::rate_limit::init_metrics();
 
     let cli = Cli::parse();
@@ -128,7 +128,7 @@ async fn main() {
         Cmd::Serve { routes, admin_port } => serve(routes, admin_port).await,
     };
 
-    digua_common_telemetry::shutdown();
+    idevance_common_telemetry::shutdown();
 }
 
 async fn serve(routes_dir: PathBuf, admin_port: u16) {
@@ -173,7 +173,7 @@ async fn serve(routes_dir: PathBuf, admin_port: u16) {
     println!("========================================");
 
     let http_client = reqwest::Client::new();
-    use digua_common_jwt::{JWKSCache, JwksConfig};
+    use idevance_common_jwt::{JWKSCache, JwksConfig};
 
     let jwks_cache = Arc::new(JWKSCache::new(
         JwksConfig {
@@ -229,8 +229,8 @@ async fn serve(routes_dir: PathBuf, admin_port: u16) {
         }
     }
 
-    let blacklist_svc = digua_common_cache::TokenBlacklistService::new(
-        Arc::new(digua_common_cache::SharedRedisCache::new(
+    let blacklist_svc = idevance_common_cache::TokenBlacklistService::new(
+        Arc::new(idevance_common_cache::SharedRedisCache::new(
             redis_conn.clone(),
         )),
         cfg.redis.prefix.clone(),
@@ -311,7 +311,7 @@ async fn serve(routes_dir: PathBuf, admin_port: u16) {
             middleware::rate_limit::rate_limit_middleware,
         ))
         .route_layer(axum_mw::from_fn(
-            digua_common_telemetry_axum::trace_request_middleware,
+            idevance_common_telemetry_axum::trace_request_middleware,
         ))
         // Last-added layer runs first: reject dot-segment / backslash paths
         // before authorization and forwarding (2026-11-05 review P0-3).
@@ -328,11 +328,11 @@ async fn serve(routes_dir: PathBuf, admin_port: u16) {
     let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
 
     // 自注册（libs/common-consul）：SERVICE_NAME 未设时为 no-op。
-    let consul_guard = digua_common_consul::consul_guard();
+    let consul_guard = idevance_common_consul::consul_guard();
     tokio::spawn(async move {
         // SIGINT + SIGTERM（docker stop 走 SIGTERM；旧代码只听 ctrl_c，
         // SIGTERM 无人消费 → 超时 SIGKILL，注销路径从未真正执行）。
-        digua_common_consul::wait_for_shutdown_signal().await;
+        idevance_common_consul::wait_for_shutdown_signal().await;
         tracing::info!("received shutdown signal");
         let _ = jwks_shutdown.send(true);
         consul_guard.deregister().await;

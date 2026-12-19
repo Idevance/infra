@@ -14,7 +14,7 @@ use axum::{
     body::Body,
     http::{header, Method, Request, StatusCode},
 };
-use digua_common_jwt::{sign_token, verify_token, JWKSCache};
+use idevance_common_jwt::{sign_token, verify_token, JWKSCache};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,7 +65,7 @@ async fn wrong_audience_and_unauthorized_callers_are_rejected_fail_closed() {
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
+            idevance_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
                 "token-service",
             ),
         ))
@@ -77,7 +77,7 @@ async fn wrong_audience_and_unauthorized_callers_are_rejected_fail_closed() {
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
+            idevance_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
                 "token-service",
             ),
         ));

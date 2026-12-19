@@ -1,4 +1,4 @@
-//! `iam-service-sdk` — typed Rust client for the KudiCoder `iam-service`.
+//! `iam-service-sdk` — typed Rust client for the IdevanceCoder `iam-service`.
 //!
 //! Endpoints follow the api-gateway public entry (`/v1/iam/...` prefix per
 //! the gateway route table) and `services/iam-service/openapi.yaml` shapes.
@@ -10,7 +10,7 @@
 //! - `IamClient::new(base_url, bearer_supplier)` — caller owns the bearer supplier.
 //!
 //! ```no_run
-//! use digua_iam_sdk::IamClient;
+//! use idevance_iam_sdk::IamClient;
 //!
 //! let _f = async {
 //!     let (_client, login) = IamClient::login(
@@ -19,7 +19,7 @@
 //!         "secret",
 //!     ).await?;
 //!     println!("logged in as {} ({})", login.user.username, login.user.id);
-//!     Ok::<(), digua_http_client::SdkError>(())
+//!     Ok::<(), idevance_http_client::SdkError>(())
 //! };
 //! ```
 
@@ -33,4 +33,4 @@ pub use crate::model::{
     PermissionResponse, RefreshRequest, RefreshResponse, RoleListResponse, RoleResponse,
     UpdateRoleRequest, UpdateUserRequest, UserInfo, UserListResponse, UserResponse,
 };
-pub use digua_http_client::SdkError;
+pub use idevance_http_client::SdkError;

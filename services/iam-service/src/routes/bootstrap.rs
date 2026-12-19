@@ -28,7 +28,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use digua_common_error::AppError;
+use idevance_common_error::AppError;
 
 pub fn routes(state: AppState) -> Router {
     Router::new()

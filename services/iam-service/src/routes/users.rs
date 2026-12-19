@@ -12,9 +12,9 @@ use axum::{
     routing::get,
     Router,
 };
-use digua_authz::perms::perms;
-use digua_common_error::AppError;
-use digua_jwt_ctx::{Principal, TenantScope};
+use idevance_authz::perms::perms;
+use idevance_common_error::AppError;
+use idevance_jwt_ctx::{Principal, TenantScope};
 use validator::Validate;
 
 pub fn routes(state: AppState) -> Router {

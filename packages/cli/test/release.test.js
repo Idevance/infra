@@ -169,41 +169,41 @@ test('compose 引用的 IMAGE_* 变量集合 == .image.env 声明的变量集合
 // ── Rust 发布：path 依赖改写 ─────────────────────────────────────────────────
 test('rewritePathDeps 把 path 依赖改成 version + registry', () => {
   const before = [
-    'digua_common_error = { path = "../common-error" }',
-    'digua_common_db = { path = "../common-db", features = ["postgres"] }',
+    'idevance_common_error = { path = "../common-error" }',
+    'idevance_common_db = { path = "../common-db", features = ["postgres"] }',
   ].join('\n');
   const after = rewritePathDeps(before, {
     crateVersions: { 'common-error': '1.6.0', 'common-db': '1.7.0' },
     registry: 'kellnr',
-    pkgNames: { 'common-error': 'digua_common_error', 'common-db': 'digua_common_db' },
+    pkgNames: { 'common-error': 'idevance_common_error', 'common-db': 'idevance_common_db' },
   });
-  assert.ok(after.includes('digua_common_error = { version = "1.6.0", registry = "kellnr" }'));
-  assert.ok(after.includes('digua_common_db = { version = "1.7.0", registry = "kellnr", features = ["postgres"] }'));
+  assert.ok(after.includes('idevance_common_error = { version = "1.6.0", registry = "kellnr" }'));
+  assert.ok(after.includes('idevance_common_db = { version = "1.7.0", registry = "kellnr", features = ["postgres"] }'));
   assert.ok(!after.includes('path ='));
 });
 
 test('cargoPublishArgs 拒绝空 registry（禁止隐式回退 crates.io）', () => {
   assert.throws(
-    () => cargoPublishArgs('digua_common_error', null, false),
+    () => cargoPublishArgs('idevance_common_error', null, false),
     (err) => err.code === 'RUST_REGISTRY_UNSET',
   );
   assert.throws(
-    () => cargoPublishArgs('digua_common_error', '', false),
+    () => cargoPublishArgs('idevance_common_error', '', false),
     (err) => err.code === 'RUST_REGISTRY_UNSET',
   );
-  const args = cargoPublishArgs('digua_common_error', 'kellnr', false);
+  const args = cargoPublishArgs('idevance_common_error', 'kellnr', false);
   assert.ok(args.includes('publish'));
   assert.deepEqual(args.slice(-2), ['--registry', 'kellnr']);
-  const dry = cargoPublishArgs('digua_common_error', 'kellnr', true);
+  const dry = cargoPublishArgs('idevance_common_error', 'kellnr', true);
   assert.ok(dry.includes('--dry-run') && dry.includes('--registry'));
 });
 
 test('cargoPublishArgs 接受显式 crates.io（公网默认 registry，不带 --registry 参数）', () => {
   const { depRegistryFor } = require('../lib/sdk-publish.js');
-  const args = cargoPublishArgs('digua_common_error', 'crates.io', false);
+  const args = cargoPublishArgs('idevance_common_error', 'crates.io', false);
   assert.ok(args.includes('publish') && args.includes('-p'));
   assert.ok(!args.includes('--registry'), 'crates.io 是默认 registry，不得带 --registry 参数');
-  const dry = cargoPublishArgs('digua_common_error', 'crates.io', true);
+  const dry = cargoPublishArgs('idevance_common_error', 'crates.io', true);
   assert.ok(dry.includes('--dry-run') && !dry.includes('--registry'));
 
   // 依赖改写跟随目标：crates.io 上写裸 version，不带 registry 字段
@@ -212,23 +212,23 @@ test('cargoPublishArgs 接受显式 crates.io（公网默认 registry，不带 -
 });
 
 test('rewritePathDeps supports the default crates.io registry without a private registry alias', () => {
-  const before = 'digua_common_error = { path = "../common-error" }';
+  const before = 'idevance_common_error = { path = "../common-error" }';
   const after = rewritePathDeps(before, {
     crateVersions: { 'common-error': '1.6.0' },
     registry: null,
-    pkgNames: { 'common-error': 'digua_common_error' },
+    pkgNames: { 'common-error': 'idevance_common_error' },
   });
-  assert.equal(after, 'digua_common_error = { version = "1.6.0" }');
+  assert.equal(after, 'idevance_common_error = { version = "1.6.0" }');
   assert.ok(!after.includes('registry ='));
 });
 
 test('internalPathDeps 找出指向仓内 crate 的依赖，且排除自身', () => {
   const toml = [
-    'digua_common_error = { path = "../common-error" }',
-    'digua_common = { path = "../common" }',
+    'idevance_common_error = { path = "../common-error" }',
+    'idevance_common = { path = "../common" }',
     'serde = { version = "1" }',
   ].join('\n');
-  const deps = internalPathDeps(toml, ['common-error', 'common', 'common-db'], (d) => `digua_${d.replace(/-/g, '_')}`, 'common');
+  const deps = internalPathDeps(toml, ['common-error', 'common', 'common-db'], (d) => `idevance_${d.replace(/-/g, '_')}`, 'common');
   assert.deepEqual(deps.sort(), ['common-error']);
 });
 
@@ -240,8 +240,8 @@ test('发布序违反依赖方向时报 CRATE_ORDER_VIOLATION', () => {
     fs.mkdirSync(path.join(base, 'common-event'), { recursive: true });
     fs.mkdirSync(path.join(base, 'common-db'), { recursive: true });
     fs.writeFileSync(path.join(base, 'common-event', 'Cargo.toml'),
-      'name = "digua_common_event"\ndigua_common_db = { path = "../common-db" }\n');
-    fs.writeFileSync(path.join(base, 'common-db', 'Cargo.toml'), 'name = "digua_common_db"\n');
+      'name = "idevance_common_event"\nidevance_common_db = { path = "../common-db" }\n');
+    fs.writeFileSync(path.join(base, 'common-db', 'Cargo.toml'), 'name = "idevance_common_db"\n');
 
     assert.throws(
       () => assertOrderRespectsDeps([
@@ -268,7 +268,7 @@ test('LIBS_ORDER 里 common-db 排在依赖它的 crate 之前', () => {
 // ── 发布清单与仓库实际包结构一致 ─────────────────────────────────────────────
 test('npm 发布清单排除内部包，且每个条目都是可公开发布的真实包', () => {
   const names = NPM_PACKAGES.map((p) => p.name);
-  assert.ok(!names.includes('@digua/cli'), '内部 @digua/cli 不得进入公开发布清单');
+  assert.ok(!names.includes('@idevance/cli'), '内部 @idevance/cli 不得进入公开发布清单');
   for (const p of NPM_PACKAGES) {
     const pkgPath = path.join(REPO_ROOT, p.dir, 'package.json');
     assert.ok(fs.existsSync(pkgPath), `${p.dir}/package.json 必须存在`);
@@ -293,9 +293,9 @@ test('Rust 发布清单条目都有 description/license（crates.io 必填）', 
 });
 
 // ── npm 包名与许可证 ────────────────────────────────────────────────────────
-test('所有公开 npm 包使用 @digua/ scope（未加 scope 的名称在 npmjs 已被占用）', () => {
+test('所有公开 npm 包使用 @idevance/ scope（未加 scope 的名称在 npmjs 已被占用）', () => {
   for (const p of NPM_PACKAGES) {
-    assert.match(p.name, /^@digua\//, `${p.dir} 的包名 ${p.name} 必须使用 @digua/ scope`);
+    assert.match(p.name, /^@idevance\//, `${p.dir} 的包名 ${p.name} 必须使用 @idevance/ scope`);
   }
   const names = NPM_PACKAGES.map((p) => p.name);
   assert.equal(new Set(names).size, names.length, '发布清单不得有重复包名');
@@ -411,18 +411,18 @@ test('release.toml 不再持有 version 与 dialect（版本归 Cargo.toml，镜
 
 test('rewritePathDeps 对自带 version 的 path 依赖不产生重复 version 键（1.8.1 发布实证 bug）', () => {
   const before = [
-    'digua_common_error = { path = "../common-error", version = "1.8.1" }',
-    'digua_common_telemetry = { path = "../common-telemetry", default-features = false, version = "1.8.1" }',
+    'idevance_common_error = { path = "../common-error", version = "1.8.1" }',
+    'idevance_common_telemetry = { path = "../common-telemetry", default-features = false, version = "1.8.1" }',
   ].join('\n');
   const after = rewritePathDeps(before, {
     crateVersions: { 'common-error': '1.8.1', 'common-telemetry': '1.8.1' },
     registry: 'kellnr',
-    pkgNames: { 'common-error': 'digua_common_error', 'common-telemetry': 'digua_common_telemetry' },
+    pkgNames: { 'common-error': 'idevance_common_error', 'common-telemetry': 'idevance_common_telemetry' },
   });
-  for (const line of after.split('\n').filter((l) => l.includes('digua_'))) {
+  for (const line of after.split('\n').filter((l) => l.includes('idevance_'))) {
     assert.equal(line.match(/version =/g)?.length, 1, '重复 version 键: ' + line);
     assert.ok(!line.includes('path ='), '残留 path: ' + line);
   }
-  assert.ok(after.includes('digua_common_error = { version = "1.8.1", registry = "kellnr" }'));
-  assert.ok(after.includes('digua_common_telemetry = { version = "1.8.1", registry = "kellnr", default-features = false }'));
+  assert.ok(after.includes('idevance_common_error = { version = "1.8.1", registry = "kellnr" }'));
+  assert.ok(after.includes('idevance_common_telemetry = { version = "1.8.1", registry = "kellnr", default-features = false }'));
 });

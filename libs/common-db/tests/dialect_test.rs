@@ -1,4 +1,4 @@
-use digua_common_db::dialect::{DialectKind, Paginate};
+use idevance_common_db::dialect::{DialectKind, Paginate};
 
 #[test]
 fn dialect_from_mysql_url() {

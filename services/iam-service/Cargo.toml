@@ -8,25 +8,25 @@ default-run = "iam_service"
 # Dialect features: default bundles mysql + postgres (selected at runtime via DB config).
 # `db_*!` macros evaluate `#[cfg(feature = ...)]` in the calling crate, so matching feature names are forwarded.
 default = ["mysql", "postgres"]
-# digua_common_event 同名转发（S5d）：AnyTx::Postgres / SqlOutboxRepo 的
+# idevance_common_event 同名转发（S5d）：AnyTx::Postgres / SqlOutboxRepo 的
 # PG 分支都挂在它的 postgres feature 后面。
-mysql = ["sqlx/mysql", "digua_common_db/mysql", "digua_common/mysql", "digua_common_event/mysql"]
-postgres = ["sqlx/postgres", "digua_common_db/postgres", "digua_common/postgres", "digua_common_event/postgres"]
-sqlite = ["sqlx/sqlite", "digua_common_db/sqlite", "digua_common/sqlite"]
+mysql = ["sqlx/mysql", "idevance_common_db/mysql", "idevance_common/mysql", "idevance_common_event/mysql"]
+postgres = ["sqlx/postgres", "idevance_common_db/postgres", "idevance_common/postgres", "idevance_common_event/postgres"]
+sqlite = ["sqlx/sqlite", "idevance_common_db/sqlite", "idevance_common/sqlite"]
 
 [dependencies]
-digua_common_consul = { path = "../../libs/common-consul" }
-digua_common = { path = "../../libs/common" }
-digua_common_error = { path = "../../libs/common-error" }
-digua_common_event = { path = "../../libs/common-event" }
-digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
-digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
-digua_common_db = { path = "../../libs/common-db", features = ["mysql", "sqlite", "openapi"] }
-digua_common_cache = { path = "../../libs/common-cache", features = ["redis"] }
-digua_common_crypto = { path = "../../libs/common-crypto" }
-digua_jwt_ctx = { path = "../../libs/jwt-ctx" }
-digua_authz = { path = "../../libs/authz" }
-digua_common_jwt = { path = "../../libs/common-jwt" }
+idevance_common_consul = { path = "../../libs/common-consul" }
+idevance_common = { path = "../../libs/common" }
+idevance_common_error = { path = "../../libs/common-error" }
+idevance_common_event = { path = "../../libs/common-event" }
+idevance_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
+idevance_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
+idevance_common_db = { path = "../../libs/common-db", features = ["mysql", "sqlite", "openapi"] }
+idevance_common_cache = { path = "../../libs/common-cache", features = ["redis"] }
+idevance_common_crypto = { path = "../../libs/common-crypto" }
+idevance_jwt_ctx = { path = "../../libs/jwt-ctx" }
+idevance_authz = { path = "../../libs/authz" }
+idevance_common_jwt = { path = "../../libs/common-jwt" }
 axum.workspace = true
 tokio.workspace = true
 tower.workspace = true
@@ -74,7 +74,7 @@ testcontainers-modules = { version = "0.8", features = ["mysql", "redis"] }
 tempfile = "3"
 reqwest.workspace = true
 mockall = "0.13"
-digua_common_jwt = { path = "../../libs/common-jwt" }
+idevance_common_jwt = { path = "../../libs/common-jwt" }
 jwt-simple.workspace = true
 base64 = "0.22"
 wiremock = "0.6"

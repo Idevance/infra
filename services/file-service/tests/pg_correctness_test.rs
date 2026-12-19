@@ -11,8 +11,8 @@
 
 use bytes::Bytes;
 use chrono::{Duration, Utc};
-use digua_common_jwt::JWKSCache;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_jwt::JWKSCache;
+use idevance_jwt_ctx::TenantScope;
 use file_service::models::file_info::{QueryFiles, UploadFileMeta};
 use file_service::services::FileService;
 use file_service::storage::ObjectStore;
@@ -35,7 +35,7 @@ fn with_db(url: &str, db: &str) -> String {
     format!("{base}/{db}")
 }
 
-async fn fresh_pg_pool() -> Option<digua_common_db::DbPool> {
+async fn fresh_pg_pool() -> Option<idevance_common_db::DbPool> {
     let url = test_pg_url()?;
     let db_name = format!(
         "test_file_fix1_{}_{}",
@@ -56,7 +56,7 @@ async fn fresh_pg_pool() -> Option<digua_common_db::DbPool> {
     Some(pool)
 }
 
-fn make_service(pool: digua_common_db::DbPool) -> FileService {
+fn make_service(pool: idevance_common_db::DbPool) -> FileService {
     let key_pair = RS256KeyPair::generate(2048).unwrap();
     let jwks = Arc::new(JWKSCache::from_pem(&key_pair.public_key().to_pem().unwrap()).unwrap());
     let dir = tempfile::tempdir().expect("tempdir");
@@ -85,7 +85,7 @@ fn sha256_hex(data: &[u8]) -> String {
 
 /// 递增 created_at（n 越大越新）保证排序确定。
 async fn seed(
-    pool: &digua_common_db::DbPool,
+    pool: &idevance_common_db::DbPool,
     n: i64,
     tenant_id: i64,
     user_id: &str,
@@ -93,7 +93,7 @@ async fn seed(
 ) -> String {
     let id = uuid::Uuid::new_v4().to_string();
     let ts = Utc::now() - Duration::minutes(1000 - n);
-    digua_common_db::db_execute!(
+    idevance_common_db::db_execute!(
         pool,
         r#"INSERT INTO file_files
            (id, filename, content_type, size, hash, storage_path, tenant_id, user_id, is_temporary, expires_at, created_at, updated_at)
@@ -110,7 +110,7 @@ async fn seed(
     id
 }
 
-async fn seed_dataset(pool: &digua_common_db::DbPool) {
+async fn seed_dataset(pool: &idevance_common_db::DbPool) {
     for n in 1..=3 {
         seed(pool, n, 1, "u1", "alpha.txt").await;
     }
@@ -182,7 +182,7 @@ async fn pg_upload_persists_sha256_and_rejects_cross_tenant() {
     // service 层类型上不可能出现"缺失 scope"——枚举无该形态。
 }
 
-async fn count_rows(pool: &digua_common_db::DbPool) -> i64 {
+async fn count_rows(pool: &idevance_common_db::DbPool) -> i64 {
     let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM file_files")
         .fetch_one(pool.as_postgres().expect("pg pool"))
         .await

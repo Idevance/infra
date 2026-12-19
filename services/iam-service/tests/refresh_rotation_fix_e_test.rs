@@ -10,11 +10,11 @@
 
 mod common;
 
-use digua_common_cache::MemoryCache;
-use digua_common_db::{db_fetch_one, DbPool};
-use digua_common_event::MySqlOutboxRepo;
-use digua_common_jwt::{JWKSCache, ServiceJwtCache, ServiceJwtConfig};
-use digua_jwt_ctx::TenantScope;
+use idevance_common_cache::MemoryCache;
+use idevance_common_db::{db_fetch_one, DbPool};
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::{JWKSCache, ServiceJwtCache, ServiceJwtConfig};
+use idevance_jwt_ctx::TenantScope;
 use iam_service::{
     config::{AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig},
     dto::{ChangePasswordRequest, CreateUserRequest, LoginRequest},
@@ -284,7 +284,7 @@ async fn postgres_refresh_rotation_and_password_revocation() {
 
     let (base, _) = url.rsplit_once('/').expect("TEST_PG_URL /db");
     let test_url = format!("{base}/{db_name}");
-    let pool = digua_common_db::init_pool_with(&test_url, 5)
+    let pool = idevance_common_db::init_pool_with(&test_url, 5)
         .await
         .expect("connect pg test db");
     iam_service::db::ensure_schema(&pool)

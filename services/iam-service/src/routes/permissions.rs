@@ -12,8 +12,8 @@ use axum::{
     routing::get,
     Router,
 };
-use digua_authz::perms::perms;
-use digua_jwt_ctx::Principal;
+use idevance_authz::perms::perms;
+use idevance_jwt_ctx::Principal;
 
 pub fn routes(state: AppState) -> Router {
     Router::new()

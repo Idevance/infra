@@ -1,7 +1,7 @@
 use axum::extract::FromRequestParts;
 use axum::http::{HeaderValue, Request};
-use digua_common_jwt::{sign_token, JWKSCache};
-use digua_jwt_ctx::{PrincipalStateProvider, TenantScope};
+use idevance_common_jwt::{sign_token, JWKSCache};
+use idevance_jwt_ctx::{PrincipalStateProvider, TenantScope};
 use std::sync::Arc;
 use std::time::Duration;
 

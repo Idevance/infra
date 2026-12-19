@@ -1,7 +1,7 @@
 use std::sync::{Arc, RwLock};
 
-use digua_http_client::client::KudiWebClient;
-use digua_http_client::{transport::HttpResponse, SdkError};
+use idevance_http_client::client::IdevanceWebClient;
+use idevance_http_client::{transport::HttpResponse, SdkError};
 
 use crate::model::{
     ChangePasswordRequest, CreateRoleRequest, CreateUserRequest, ListPermissionsQuery,
@@ -18,7 +18,7 @@ pub struct IamClient {
     /// Optional mutable bearer slot owned by clients constructed via `login`/`login_with_tenant`.
     /// Updated automatically when `refresh()` succeeds so subsequent calls use the rotated JWT.
     managed_bearer: Option<Arc<RwLock<Option<String>>>>,
-    http: KudiWebClient,
+    http: IdevanceWebClient,
 }
 
 impl IamClient {
@@ -37,9 +37,9 @@ impl IamClient {
         tenant_slug: Option<String>,
     ) -> Result<(Self, LoginResponse), SdkError> {
         let base_url = base_url.into().trim_end_matches('/').to_string();
-        let http = KudiWebClient::builder()
+        let http = IdevanceWebClient::builder()
             .build()
-            .expect("kudi-http-client: reqwest build");
+            .expect("idevance-http-client: reqwest build");
         let req = LoginRequest {
             username: username.into(),
             password: password.into(),
@@ -68,9 +68,9 @@ impl IamClient {
         F: Fn() -> Option<String> + Send + Sync + 'static,
     {
         let base_url = base_url.into().trim_end_matches('/').to_string();
-        let http = KudiWebClient::builder()
+        let http = IdevanceWebClient::builder()
             .build()
-            .expect("kudi-http-client: reqwest build");
+            .expect("idevance-http-client: reqwest build");
         Self {
             base_url,
             bearer: Arc::new(bearer_supplier),
@@ -94,7 +94,7 @@ impl IamClient {
         // was never valid)", which is the desired end state — so the call is
         // treated as idempotent success instead of surfacing SdkError::Auth.
         // Only this method short-circuits; every other IAM call goes through
-        // ensure_success → digua_http_client::classify_status_error unchanged.
+        // ensure_success → idevance_http_client::classify_status_error unchanged.
         // Contract test: `logout_treats_401_403_as_idempotent_success`.
         if resp.status == 401 || resp.status == 403 {
             return Ok(());
@@ -304,9 +304,9 @@ fn ensure_success(resp: &HttpResponse, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&resp.status) {
         return Ok(());
     }
-    // Single shared classifier from digua_http_client — the status-to-variant
+    // Single shared classifier from idevance_http_client — the status-to-variant
     // mapping must not be duplicated (or drifted) per service SDK.
-    Err(digua_http_client::classify_status_error(
+    Err(idevance_http_client::classify_status_error(
         resp.status,
         &resp.body,
         op,

@@ -32,7 +32,7 @@
 #[allow(unused_imports)]
 use tracing::{debug, info, warn};
 
-use digua_common_db::DbPool;
+use idevance_common_db::DbPool;
 
 use sqlx::Acquire;
 use std::time::Duration;

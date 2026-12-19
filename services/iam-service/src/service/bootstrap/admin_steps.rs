@@ -18,12 +18,12 @@
 //!   可重试 `Timeout`（不写入 failed 状态）。
 
 use chrono::Utc;
-use digua_common_db::{
+use idevance_common_db::{
     db_fetch_optional, db_tx_execute, db_tx_fetch_all, db_tx_fetch_optional, DbPool, Transaction,
 };
-use digua_common_event::events::IamUserCreated;
-use digua_common_event::AnyTx;
-use digua_common_event::{Envelope, OutboxRepo};
+use idevance_common_event::events::IamUserCreated;
+use idevance_common_event::AnyTx;
+use idevance_common_event::{Envelope, OutboxRepo};
 
 use crate::dto::BootstrapRequest;
 use crate::error::IamError;
@@ -223,7 +223,7 @@ pub async fn run_first_admin_user(
     creds: &AdminCredentials,
 ) -> Result<FirstAdminOutcome, StepFailure> {
     // 哈希在事务外预计算（argon2 慢，不占 DB 事务时长）。
-    let password_hash = digua_common_crypto::password::hash(&creds.password)
+    let password_hash = idevance_common_crypto::password::hash(&creds.password)
         .map_err(|_| StepFailure::Failed("password_hash_error"))?;
     let salt = nanoid::nanoid!(32);
     let nickname = creds
@@ -290,7 +290,7 @@ async fn first_admin_body(
         Err(e) => return AdminTxOutcome::from(map_sql_err(&e, "admin_check_db_error")),
     };
     if let Some((existing_id, existing_hash)) = existing {
-        let ok = match digua_common_crypto::password::verify(&creds.password, &existing_hash) {
+        let ok = match idevance_common_crypto::password::verify(&creds.password, &existing_hash) {
             Ok(v) => v,
             Err(_) => return AdminTxOutcome::Failed("password_verify_error"),
         };
@@ -389,7 +389,7 @@ async fn first_admin_body(
     let Some((stored_hash,)) = stored else {
         return AdminTxOutcome::Failed("admin row missing after insert");
     };
-    let ok = match digua_common_crypto::password::verify(&creds.password, &stored_hash) {
+    let ok = match idevance_common_crypto::password::verify(&creds.password, &stored_hash) {
         Ok(v) => v,
         Err(_) => return AdminTxOutcome::Failed("password_verify_error"),
     };
@@ -426,7 +426,7 @@ async fn claimed_admin_check(
             "admin identity already claimed by a different username".into(),
         );
     }
-    let ok = match digua_common_crypto::password::verify(&creds.password, &hash) {
+    let ok = match idevance_common_crypto::password::verify(&creds.password, &hash) {
         Ok(v) => v,
         Err(_) => return AdminTxOutcome::Failed("password_verify_error"),
     };

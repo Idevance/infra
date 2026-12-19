@@ -2,12 +2,12 @@ use crate::models::OperationLog;
 use crate::store::{AuditEventStore, AuditStoreError, OperationLogStore, RetentionCounts};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::{
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::{
     db_execute, db_fetch_all, db_fetch_optional, db_fetch_scalar, db_qb_fetch_all, db_qb_fetch_one,
     DbPool,
 };
-use digua_common_event::Envelope;
+use idevance_common_event::Envelope;
 
 /// MySQL 幂等写入（依赖 `uk_audit_events_event_id`）。
 /// WP-RELEASE-FIX-2 (TEN-P0-1)：落库 `env.tenant_id`（不再丢弃）。

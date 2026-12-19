@@ -3,10 +3,10 @@
 use axum::{
     extract::Extension, http::StatusCode, response::IntoResponse, routing::get, Json, Router,
 };
-use digua_common_db::migration_state::{
+use idevance_common_db::migration_state::{
     self, MigrationDescriptor, MigrationState, MigrationStateResponse,
 };
-use digua_common_db::DbPool;
+use idevance_common_db::DbPool;
 use serde_json::json;
 use utoipa::path as to_path;
 

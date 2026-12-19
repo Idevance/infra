@@ -82,7 +82,7 @@ async fn mysql_v011_recovers_when_table_exists_but_index_missing() {
     )
     .await;
 
-    iam_service::db::ensure_schema(&digua_common_db::DbPool::from(h.pool.clone()))
+    iam_service::db::ensure_schema(&idevance_common_db::DbPool::from(h.pool.clone()))
         .await
         .expect("ensure_schema must recover V011");
 
@@ -120,7 +120,7 @@ async fn mysql_v012_recovers_when_index_missing_and_when_column_missing() {
     .await;
     mysql_ddl(p, "DROP TABLE IF EXISTS iam_migration_v012_applied").await;
 
-    iam_service::db::ensure_schema(&digua_common_db::DbPool::from(h.pool.clone()))
+    iam_service::db::ensure_schema(&idevance_common_db::DbPool::from(h.pool.clone()))
         .await
         .expect("ensure_schema must recover index-only missing");
     assert!(
@@ -147,7 +147,7 @@ async fn mysql_v012_recovers_when_index_missing_and_when_column_missing() {
     .await;
     mysql_ddl(p, "DROP TABLE IF EXISTS iam_migration_v012_applied").await;
 
-    iam_service::db::ensure_schema(&digua_common_db::DbPool::from(h.pool.clone()))
+    iam_service::db::ensure_schema(&idevance_common_db::DbPool::from(h.pool.clone()))
         .await
         .expect("ensure_schema must recover column + index");
     assert!(
@@ -170,7 +170,7 @@ async fn mysql_v012_recovers_when_index_missing_and_when_column_missing() {
 async fn mysql_ensure_schema_is_idempotent_on_fresh_and_migrated_db() {
     let h = common::spawn_mysql().await;
     let p = &h.pool;
-    let pool = digua_common_db::DbPool::from(h.pool.clone());
+    let pool = idevance_common_db::DbPool::from(h.pool.clone());
 
     // spawn 已跑过一次完整 ensure_schema；连续重跑不报错、对象不重复。
     iam_service::db::ensure_schema(&pool)
@@ -195,7 +195,7 @@ async fn mysql_ensure_schema_is_idempotent_on_fresh_and_migrated_db() {
 
 #[cfg(feature = "postgres")]
 mod pg {
-    use digua_common_db::{db_execute, DbPool};
+    use idevance_common_db::{db_execute, DbPool};
 
     fn test_pg_url() -> Option<String> {
         match std::env::var("TEST_PG_URL") {
@@ -221,7 +221,7 @@ mod pg {
             .expect("create test database");
         admin.close().await;
         let (base, _) = url.rsplit_once('/').expect("TEST_PG_URL must contain /db");
-        let pool = digua_common_db::init_pool_with(&format!("{base}/{db_name}"), 5)
+        let pool = idevance_common_db::init_pool_with(&format!("{base}/{db_name}"), 5)
             .await
             .expect("connect fresh pg db");
         // 直接用生产入口建全部 schema（含 V011/V012）。
@@ -232,7 +232,7 @@ mod pg {
     }
 
     async fn pg_index_exists(pool: &DbPool, index: &str) -> bool {
-        let n: i64 = digua_common_db::db_fetch_scalar!(
+        let n: i64 = idevance_common_db::db_fetch_scalar!(
             pool,
             i64,
             "SELECT COUNT(*) FROM pg_indexes WHERE indexname = ?",
@@ -243,7 +243,7 @@ mod pg {
     }
 
     async fn pg_column_exists(pool: &DbPool, column: &str) -> bool {
-        let n: i64 = digua_common_db::db_fetch_scalar!(
+        let n: i64 = idevance_common_db::db_fetch_scalar!(
             pool,
             i64,
             "SELECT COUNT(*) FROM information_schema.columns \
@@ -278,7 +278,7 @@ mod pg {
             pg_index_exists(&pool, "idx_iam_bootstrap_init_requests_status").await,
             "V011 index must be recreated"
         );
-        let (n,): (i64,) = digua_common_db::db_fetch_one!(
+        let (n,): (i64,) = idevance_common_db::db_fetch_one!(
             pool,
             (i64,),
             "SELECT COUNT(*) FROM iam_bootstrap_init_requests"

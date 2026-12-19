@@ -1,4 +1,4 @@
-use digua_file_sdk::{CreatePresignUrl, FileClient, ListFilesQuery, SdkError, UploadFileMeta};
+use idevance_file_sdk::{CreatePresignUrl, FileClient, ListFilesQuery, SdkError, UploadFileMeta};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use wiremock::matchers::{header, method, path};
@@ -147,7 +147,7 @@ async fn presign_401_maps_to_auth_error() {
         .await
         .expect_err("expected Auth");
     match err {
-        digua_http_client::SdkError::Auth { status, .. } => assert_eq!(status, 401),
+        idevance_http_client::SdkError::Auth { status, .. } => assert_eq!(status, 401),
         other => panic!("expected Auth, got {:?}", other),
     }
 }
@@ -240,7 +240,7 @@ async fn download_file_401_maps_to_auth_error() {
     let err = client.download_file("f-1").await.unwrap_err();
     assert!(matches!(
         err,
-        digua_file_sdk::SdkError::Auth { status: 401, .. }
+        idevance_file_sdk::SdkError::Auth { status: 401, .. }
     ));
 }
 
@@ -249,7 +249,7 @@ async fn upload_file_without_bearer_is_auth_error() {
     let server = MockServer::start().await;
     let token = Arc::new(Mutex::new(None::<String>));
     let client = FileClient::new(server.uri(), move || token.lock().unwrap().clone());
-    let meta = digua_file_sdk::UploadFileMeta {
+    let meta = idevance_file_sdk::UploadFileMeta {
         filename: "x.txt".into(),
         ..Default::default()
     };

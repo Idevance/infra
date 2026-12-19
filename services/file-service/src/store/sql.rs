@@ -1,11 +1,11 @@
 use crate::models::file_info::FileInfo;
 use crate::store::{FileListPage, FileMetadataQuery, FileMetadataStore, FileMetadataStoreError};
 use async_trait::async_trait;
-use digua_common_db::{
+use idevance_common_db::{
     db_execute, db_qb_execute, db_qb_fetch_all, db_qb_fetch_one, db_qb_fetch_optional, DbPool,
     WithTenantScope,
 };
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 
 /// COUNT(*) result row shared by the list query total.
 #[derive(sqlx::FromRow)]
@@ -18,7 +18,7 @@ struct CountRow {
 /// Written as a macro (not a generic fn) because `QueryBuilder::push_bind`
 /// requires per-backend `Encode` bounds that cannot be expressed generically
 /// — same rationale as the triplicated `WithTenantScope` impls in
-/// `digua_common_db::scope`. Both call sites below expand this macro so the
+/// `idevance_common_db::scope`. Both call sites below expand this macro so the
 /// filter set is identical by construction (COUNT == list semantics).
 macro_rules! push_file_filters {
     ($qb:expr, $filter:expr, $scope:expr) => {

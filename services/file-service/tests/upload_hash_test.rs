@@ -14,8 +14,8 @@ use axum::{
     http::{header, Request, StatusCode},
 };
 use bytes::Bytes;
-use digua_common_jwt::JWKSCache;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_jwt::JWKSCache;
+use idevance_jwt_ctx::TenantScope;
 use file_service::routes::{self, create_state, create_state_with_store};
 use file_service::store::in_memory::InMemoryFileMetadataStore;
 use file_service::store::FileMetadataStore;
@@ -50,7 +50,7 @@ async fn setup_with_max_size(max_file_size: u64) -> Ctx {
     let public_pem = key_pair.public_key().to_pem().unwrap();
     let jwks = Arc::new(JWKSCache::from_pem(&public_pem).unwrap());
     let state = create_state(
-        digua_common_db::DbPool::Mysql(pool.clone()),
+        idevance_common_db::DbPool::Mysql(pool.clone()),
         h.storage,
         "http://test/file/".into(),
         max_file_size,

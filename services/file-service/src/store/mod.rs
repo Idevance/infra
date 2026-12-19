@@ -8,7 +8,7 @@ pub mod in_memory;
 use crate::error::AppError;
 use crate::models::file_info::FileInfo;
 use async_trait::async_trait;
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use thiserror::Error;
 
 pub use sql::SqlFileMetadataStore;

@@ -1,4 +1,4 @@
-use digua_common_http::{NoopObserver, ResilienceConfig, ResilientClient};
+use idevance_common_http::{NoopObserver, ResilienceConfig, ResilientClient};
 use prometheus::{Encoder, TextEncoder};
 use std::sync::Arc;
 use token_service::config::{load_config_with_env, DEFAULT_CONFIG_PATH};
@@ -11,14 +11,14 @@ use utoipa_swagger_ui::SwaggerUi;
 
 #[tokio::main]
 async fn main() {
-    digua_common_telemetry::init_tracing("token-service");
+    idevance_common_telemetry::init_tracing("token-service");
 
     let config_path =
         std::env::var("CONFIG_PATH").unwrap_or_else(|_| DEFAULT_CONFIG_PATH.to_string());
 
     // Optional: pull a HashMap from config-service and treat it as a
     // lower-priority env fallback. Process env still wins the final say.
-    // Historical `digua_common_config::Loader` did the same thing via a
+    // Historical `idevance_common_config::Loader` did the same thing via a
     // `set_override` layer; we replicate it here so the config-service
     // dogfood story still works after the Loader retirement.
     let remote_env: std::collections::HashMap<String, String> = fetch_remote_config_env();
@@ -148,8 +148,8 @@ async fn main() {
     // Instead of from_pem (single hard-coded "default" kid), install every
     // JWKS-published key (active + retiring) under its real kid so inbound
     // service-jwt verification is kid-consistent from the first request.
-    let jwks_cache: std::sync::Arc<digua_common_jwt::JWKSCache> = std::sync::Arc::new(
-        digua_common_jwt::JWKSCache::new(Default::default(), reqwest::Client::new()),
+    let jwks_cache: std::sync::Arc<idevance_common_jwt::JWKSCache> = std::sync::Arc::new(
+        idevance_common_jwt::JWKSCache::new(Default::default(), reqwest::Client::new()),
     );
     jwks_cache
         .install_from_pems(&jwks_entries)
@@ -184,8 +184,8 @@ async fn main() {
                             prefix = %redis_prefix,
                             "token-service connected to shared Redis blacklist"
                         );
-                        Some(digua_common_cache::TokenBlacklistService::new(
-                            Arc::new(digua_common_cache::SharedRedisCache::new(conn)),
+                        Some(idevance_common_cache::TokenBlacklistService::new(
+                            Arc::new(idevance_common_cache::SharedRedisCache::new(conn)),
                             redis_prefix,
                         ))
                     }
@@ -272,7 +272,7 @@ async fn main() {
             axum::routing::get(routes::jwks::handle_jwks),
         )
         .route_layer(axum::middleware::from_fn(
-            digua_common_telemetry_axum::trace_request_middleware,
+            idevance_common_telemetry_axum::trace_request_middleware,
         ))
         .with_state(state.clone());
 
@@ -329,7 +329,7 @@ async fn main() {
             ))
             .layer(axum::middleware::from_fn_with_state(
                 state.clone(),
-                digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
+                idevance_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
                     "token-service",
                 ),
             ))
@@ -340,7 +340,7 @@ async fn main() {
         token_service::routes::migration_state::routes(state.clone()).layer(
             axum::middleware::from_fn_with_state(
                 state.clone(),
-                digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
+                idevance_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
                     "token-service",
                 ),
             ),
@@ -358,18 +358,18 @@ async fn main() {
             ))
             .layer(axum::middleware::from_fn_with_state(
                 state.clone(),
-                digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
+                idevance_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
                     "token-service",
                 ),
             )),
     );
 
     // 自注册（libs/common-consul）：SERVICE_NAME 未设时为 no-op。
-    let consul_guard = digua_common_consul::consul_guard();
+    let consul_guard = idevance_common_consul::consul_guard();
     tokio::spawn(async move {
         // SIGINT + SIGTERM（docker stop 走 SIGTERM；旧代码只听 ctrl_c，
         // SIGTERM 无人消费 → 超时 SIGKILL，注销路径从未真正执行）。
-        digua_common_consul::wait_for_shutdown_signal().await;
+        idevance_common_consul::wait_for_shutdown_signal().await;
         tracing::info!("received shutdown signal, deregistering from consul");
         consul_guard.deregister().await;
         std::process::exit(0);
@@ -396,7 +396,7 @@ fn keystore_path_from_config(cfg: &token_service::config::Config) -> std::path::
 /// Failure is soft: any error is logged and treated as "no remote config",
 /// so a config-service outage never blocks token-service startup.
 ///
-/// This is the retirement path for `digua_common_config::Loader::with_config_service`;
+/// This is the retirement path for `idevance_common_config::Loader::with_config_service`;
 /// the returned map is layered UNDER `std::env::var` in `main`, keeping the
 /// process env's precedence unchanged.
 fn fetch_remote_config_env() -> std::collections::HashMap<String, String> {

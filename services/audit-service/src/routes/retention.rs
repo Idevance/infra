@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, State},
     Json, Router,
 };
-use digua_jwt_ctx::Principal;
+use idevance_jwt_ctx::Principal;
 
 /// 2026-11-05 review (P0-4) + WP-RELEASE-FIX-2 (TEN-P0-1): retention write
 /// endpoints physically delete audit data across ALL tenants — they now
@@ -25,7 +25,7 @@ fn require_audit_admin(principal: &Principal) -> AppResult<()> {
 
 /// WP-RELEASE-FIX-2 (TEN-P0-1): retention READ endpoints also require `AUD_LOG_READ`.
 fn require_audit_read(principal: &Principal) -> AppResult<()> {
-    if !principal.has_permission(digua_authz::perms::perms::AUD_LOG_READ) {
+    if !principal.has_permission(idevance_authz::perms::perms::AUD_LOG_READ) {
         return Err(AppError::forbidden(
             "AUD_AUTHZ_4001",
             "AUD_LOG_READ permission required",

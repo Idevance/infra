@@ -4,7 +4,7 @@
 //
 // 三个生态各自独立版本线（用户裁决：不跟平台镜像版本绑定）：
 //   rust  : libs/*（17）→ sdk/rust/*（7）发内部 Kellnr，按依赖拓扑排序
-//   npm   : packages/@digua/* + sdk/*-services 发内部 npm Registry
+//   npm   : packages/@idevance/* + sdk/*-services 发内部 npm Registry
 //           （http://10.1.1.12:14873/，AGENTS.md「npm 包发布规则」）
 //   java  : sdk/java 多模块发 Maven（mvn deploy）
 //
@@ -28,7 +28,7 @@ const { readWorkspaceVersion } = require('./service-versions.js');
 // ⚠️ 依赖方必须排在被依赖方之后。common-db 必须在 common-event / common 之前
 // （它们依赖它）—— 顺序错了 cargo publish 会报 "failed to select a version"。
 const LIBS_ORDER = [
-  // common-consul 无内部 digua 依赖，放最前（v1.8.1 发现漏发：ai-pm 消费它）
+  // common-consul 无内部 idevance 依赖，放最前（v1.8.1 发现漏发：ai-pm 消费它）
   'common-consul',
   'common-error',
   'common-health',
@@ -50,7 +50,7 @@ const LIBS_ORDER = [
 ];
 
 const SDKS_ORDER = [
-  'digua-http-client',
+  'idevance-http-client',
   'audit-service-sdk',
   'file-service-sdk',
   'iam-service-sdk',
@@ -60,10 +60,10 @@ const SDKS_ORDER = [
 
 function dirToPackage(dir) {
   switch (dir) {
-    case 'authz': return 'digua_authz';
-    case 'jwt-ctx': return 'digua_jwt_ctx';
-    case 'common': return 'digua_common';
-    default: return 'digua_' + dir.replaceAll('-', '_');
+    case 'authz': return 'idevance_authz';
+    case 'jwt-ctx': return 'idevance_jwt_ctx';
+    case 'common': return 'idevance_common';
+    default: return 'idevance_' + dir.replaceAll('-', '_');
   }
 }
 
@@ -292,14 +292,14 @@ function publishRust({
 // ── npm 发布 ────────────────────────────────────────────────────────────────
 // 顺序：contracts → http → 各 svc SDK（SDK 的构建产物内联依赖，包间无 deps 约束）
 const NPM_PACKAGES = [
-  { dir: 'packages/contracts', name: '@digua/contracts', needsBuild: true },
-  { dir: 'packages/http', name: '@digua/http', needsBuild: true },
-  // 全部使用 @digua/ scope：未加 scope 的 file-services / notification-services
+  { dir: 'packages/contracts', name: '@idevance/contracts', needsBuild: true },
+  { dir: 'packages/http', name: '@idevance/http', needsBuild: true },
+  // 全部使用 @idevance/ scope：未加 scope 的 file-services / notification-services
   // 在 npmjs.org 已被他人占用，无法发布；统一 scope 也便于 org 权限管理。
-  { dir: 'sdk/iam-services', name: '@digua/iam-services', needsBuild: true },
-  { dir: 'sdk/audit-services', name: '@digua/audit-services', needsBuild: true },
-  { dir: 'sdk/file-services', name: '@digua/file-services', needsBuild: true },
-  { dir: 'sdk/notification-services', name: '@digua/notification-services', needsBuild: true },
+  { dir: 'sdk/iam-services', name: '@idevance/iam-services', needsBuild: true },
+  { dir: 'sdk/audit-services', name: '@idevance/audit-services', needsBuild: true },
+  { dir: 'sdk/file-services', name: '@idevance/file-services', needsBuild: true },
+  { dir: 'sdk/notification-services', name: '@idevance/notification-services', needsBuild: true },
 ];
 
 // Windows 上 pnpm 是 .cmd shim，spawnSync 不带 shell 解析不到
@@ -398,7 +398,7 @@ function publishMaven({
     const reason = [...interesting(r.stderr), ...interesting(r.stdout)].filter(Boolean).join('\n');
     throw new ExternalError(`mvn deploy failed:\n${reason || '(no error detail captured)'}`);
   }
-  return { published: [{ name: 'digua-sdk', version }], skipped: [], plan };
+  return { published: [{ name: 'idevance-sdk', version }], skipped: [], plan };
 }
 
 module.exports = {

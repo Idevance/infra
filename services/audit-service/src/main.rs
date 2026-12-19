@@ -4,8 +4,8 @@ use audit_service::{
     db::{ensure_schema, init_pool},
     routes,
 };
-use digua_common_jwt::{JWKSCache, JwksConfig};
-use digua_common_telemetry::init_tracing;
+use idevance_common_jwt::{JWKSCache, JwksConfig};
+use idevance_common_telemetry::init_tracing;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -119,11 +119,11 @@ async fn main() -> anyhow::Result<()> {
     };
 
     // 自注册（libs/common-consul）：SERVICE_NAME 未设时为 no-op。
-    let consul_guard = digua_common_consul::consul_guard();
+    let consul_guard = idevance_common_consul::consul_guard();
     tokio::spawn(async move {
         // SIGINT + SIGTERM（docker stop 走 SIGTERM；旧代码只听 ctrl_c，
         // SIGTERM 无人消费 → 超时 SIGKILL，注销路径从未真正执行）。
-        digua_common_consul::wait_for_shutdown_signal().await;
+        idevance_common_consul::wait_for_shutdown_signal().await;
         info!("received shutdown signal, deregistering from consul");
         let _ = jwks_shutdown.send(true);
         consul_guard.deregister().await;

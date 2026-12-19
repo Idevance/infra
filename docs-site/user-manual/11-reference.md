@@ -51,8 +51,8 @@ coder-micro-services/
 │       ├── migrations/
 │       └── src/
 ├── libs/                           ← 共享 Rust crate
-│   └── digua_common-telemetry/           ← OTel 脚手架
-├── packages/                       ← 前端 TS 集成包（@digua/contracts + @digua/http）
+│   └── idevance_common-telemetry/           ← OTel 脚手架
+├── packages/                       ← 前端 TS 集成包（@idevance/contracts + @idevance/http）
 ├── tests/e2e/                      ← Vitest（数据驱动 API 测试）
 ├── contracts/                      ← 单一真相源（YAML）
 ├── docs/                           ← 本手册 + 指南 + 复盘

@@ -16,4 +16,4 @@ jobs:
       - name: Cache Rust dependencies and build artifacts
         uses: Swatinem/rust-cache@v2
       - name: Test shared error response contract
-        run: cargo test --package digua_common_error --lib
+        run: cargo test --package idevance_common_error --lib

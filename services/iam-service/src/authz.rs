@@ -4,8 +4,8 @@
 //! permission isolation, and trusted `cross_tenant` claim derivation.
 
 use axum::http::StatusCode;
-use digua_common_error::AppError;
-use digua_jwt_ctx::Principal;
+use idevance_common_error::AppError;
+use idevance_jwt_ctx::Principal;
 
 /// The single trusted platform tenant id where `platform_admin` is allowed to exist.
 pub const PLATFORM_TENANT_ID: i64 = 1;

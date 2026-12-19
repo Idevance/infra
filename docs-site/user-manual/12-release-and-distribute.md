@@ -80,7 +80,7 @@ node release/dist-template/scripts/release.js v1.0.0
    - `tests/e2e`（清理 node_modules / artifacts）
    - `.agents/skills/`（**仅白名单 6 个 scaffold**：new-service / add-route / migrate-db × Java+Rust；仓库其余 repo-local skill 不外发。保留点开头，详见 §12.8）
    - `.agents/rules/`（全量；缺时回退 `.trae/rules/`）
-   - `packages/`（前端 TS 集成包 `@digua/contracts` + `@digua/http`，剔除 node_modules / dist）; `services/` 空骨架 + `agents-template.md`
+   - `packages/`（前端 TS 集成包 `@idevance/contracts` + `@idevance/http`，剔除 node_modules / dist）; `services/` 空骨架 + `agents-template.md`
    - `Cargo.toml`（剥掉 `libs/*` / `sdk/*` / `services/*` members）；`pnpm-workspace.yaml` / `package.json` / `AGENTS.md`
    - ⚠ **`libs/` 与 `sdk/` 不打包**：17 个 libs crate 与 Rust/Java SDK 由 CI 发到私有 kellnr / Maven（§12.2）
 4. `tar -czf coder-micro-services-${VERSION}-airgap.tar.gz` 打总包
@@ -265,7 +265,7 @@ dist 包内 `scripts/` 同步了 4 个 CI 门禁脚本。业务服务创建后�
 node scripts/check-service-standard.js   # 8-item 服务规范（Dockerfile/AGENTS/README/tests/health/metrics/migrations/Swagger）
 node scripts/check-db-naming.js          # 表名必须带服务前缀（iam_/audit_/token_/...）
 node scripts/check-spec.js               # OpenAPI / 错误码 / 权限码 完整性
-node scripts/contracts-gen.js --check    # 契约生成代码（libs/digua_common-error/src/codes.rs）与 YAML 一致
+node scripts/contracts-gen.js --check    # 契约生成代码（libs/idevance_common-error/src/codes.rs）与 YAML 一致
 ```
 
 8-item 服务规范定义见 [`docs-site/decisions/ADR-002-service-standard-baseline`](../decisions/ADR-002-service-standard-baseline.md)。
@@ -275,7 +275,7 @@ node scripts/contracts-gen.js --check    # 契约生成代码（libs/digua_commo
 ## 12.10 升级流程（包升级，cms-sync 已停用）
 
 > ⚠️ **2026-10-30 起下游升级全部走包**：镜像改 tag、Rust/Java/npm 包升版本。原
-> `cms-sync`（`@digua/dist-tools`）源码同步机制已停用——上游不再随 tag 发布该工具，
+> `cms-sync`（`@idevance/dist-tools`）源码同步机制已停用——上游不再随 tag 发布该工具，
 > `.upstream-sync.yaml` / `.upstream.lock` 可从下游仓库删除。完整说明见
 > [`docs-site/guides/upstream-sync`](../guides/upstream-sync.md)。
 
@@ -285,8 +285,8 @@ node scripts/contracts-gen.js --check    # 契约生成代码（libs/digua_commo
 |----------|------|------|----------|
 | **Docker 镜像** | 改 `.env` 的 `IMAGE_TAG=<ver>` → `docker compose pull && up -d`（或 `make upgrade TAG=v1.x.y`） | 每版必做 | 服务未运行新版本 |
 | **Rust 包**（libs/* + sdk/rust/*，kellnr） | `cargo update -p <crate>` | 用到时做 | 业务服务编译不过 |
-| **Java 包**（io.digua.*，Maven） | pom.xml 升 `<dependency>` 版本 | 用到时做 | 业务服务编译不过 |
-| **npm 包**（@digua/contracts + @digua/http） | `pnpm up @digua/contracts @digua/http` | 用到时做 | 前端契约漂移 |
+| **Java 包**（io.idevance.*，Maven） | pom.xml 升 `<dependency>` 版本 | 用到时做 | 业务服务编译不过 |
+| **npm 包**（@idevance/contracts + @idevance/http） | `pnpm up @idevance/contracts @idevance/http` | 用到时做 | 前端契约漂移 |
 | **数据 schema** | 容器启动自动跑 migration | 主版本升级时必检 | 数据不一致 |
 
 同一个 release tag 下所有制品版本号一致（镜像 no-v `1.4.0` = crates `1.4.0` = Maven `1.4.0` = npm `1.4.0`）。
@@ -309,13 +309,13 @@ make upgrade TAG=v1.1.0
 
 ```bash
 # Rust（kellnr）：.cargo/config.toml 已指向 kellnr（新项目骨架自带）
-cargo update -p digua-http-client && cargo update -p common-error
+cargo update -p idevance-http-client && cargo update -p common-error
 
-# Java（Maven）：pom.xml 升 io.digua.* 版本后
+# Java（Maven）：pom.xml 升 io.idevance.* 版本后
 mvn -U clean verify
 
 # npm（内网 registry）
-pnpm up @digua/contracts@1.1.0 @digua/http@1.1.0
+pnpm up @idevance/contracts@1.1.0 @idevance/http@1.1.0
 ```
 
 ### 12.10.3 ⚠️ 跨版本 schema 兼容性
@@ -336,7 +336,7 @@ make upgrade TAG=v1.1.0
 # 2. 升级用到的语言包（按需）
 cargo update -p <crate>          # Rust
 # pom.xml 升版本                  # Java
-pnpm up @digua/contracts @digua/http   # npm
+pnpm up @idevance/contracts @idevance/http   # npm
 
 # 3. 跑全量 CI 门禁
 pnpm check && pnpm test

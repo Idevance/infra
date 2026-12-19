@@ -14,7 +14,7 @@
 mod common;
 
 use bytes::Bytes;
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use file_service::models::file_info::UploadFileMeta;
 use file_service::models::presign_url::{CreatePresignUrl, PresignOperation};
 use file_service::services::file::{

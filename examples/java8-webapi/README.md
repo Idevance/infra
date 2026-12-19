@@ -39,7 +39,7 @@ Set credentials through environment variables. Do not commit credentials to appl
 Linux / macOS / Git Bash:
 
 ```bash
-export KUDI_GATEWAY_URL=http://localhost:3000
+export IDEVANCE_GATEWAY_URL=http://localhost:3000
 export DEMO_USER=your-user
 export DEMO_PASS=your-password
 export DEMO_API_KEY=your-api-key
@@ -52,7 +52,7 @@ mvn -f examples/java8-webapi/pom.xml -Pjava8 -pl demo-webapp spring-boot:run
 PowerShell:
 
 ```powershell
-$env:KUDI_GATEWAY_URL = "http://localhost:3000"
+$env:IDEVANCE_GATEWAY_URL = "http://localhost:3000"
 $env:DEMO_USER = "your-user"
 $env:DEMO_PASS = "your-password"
 $env:DEMO_API_KEY = "your-api-key"
@@ -96,6 +96,6 @@ The repository workflow `.github/workflows/java8-example-integration.yml` builds
 ## Notes
 
 - Maven coordinates are `io.github.luqizheng:<artifactId>:1.1.2`.
-- Java source packages intentionally remain `io.digua.*`; Maven groupId migration does not rename Java packages.
+- Java source packages intentionally remain `io.idevance.*`; Maven groupId migration does not rename Java packages.
 - The example does not claim live Gateway compatibility from MockMvc tests. Live endpoint behavior must be checked against a running LMMS service stack using the smoke script.
 - NotificationServiceClient accepts a bearer-token supplier. This sample supplies no bearer token by default; configure a real token supplier in `SdkConfig` if the target deployment requires authenticated notification calls.

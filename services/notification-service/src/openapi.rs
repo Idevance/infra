@@ -30,8 +30,8 @@ use crate::{migration_state_route, models, rest};
             models::Status,
             models::ScopeType,
             rest::ListQuery,
-            digua_common_db::migration_state::MigrationStateResponse,
-            digua_common_db::migration_state::MigrationInfo,
+            idevance_common_db::migration_state::MigrationStateResponse,
+            idevance_common_db::migration_state::MigrationInfo,
         )
     ),
     tags(

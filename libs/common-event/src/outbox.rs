@@ -5,7 +5,7 @@
 //! 1. **三条 SQL 的构造是纯函数**（[`enqueue_sql`] / [`claim_batch_sql`] /
 //!    [`mark_published_sql`]），不依赖数据库即可单测（见 `tests/outbox_sql_test.rs`）。
 //!    它们产出 **MySQL 风格（`?`）** 的 SQL，执行前统一经
-//!    [`digua_common_db::sql::render`] 改写为目标方言（PG 得到 `$1..$N`）。
+//!    [`idevance_common_db::sql::render`] 改写为目标方言（PG 得到 `$1..$N`）。
 //! 2. **执行层按方言分派**，只有两处差异：
 //!    - `enqueue`：MySQL `ON DUPLICATE KEY UPDATE id = id` ↔ PG `ON CONFLICT (event_id) DO NOTHING`
 //!    - 占位符形态：由 `render` 统一处理
@@ -26,9 +26,9 @@
 //! ```
 
 use async_trait::async_trait;
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::sql::render;
-use digua_common_db::DbPool;
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::sql::render;
+use idevance_common_db::DbPool;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -240,7 +240,7 @@ impl OutboxRepo for SqlOutboxRepo {
         tx: &mut AnyTx<'_, '_>,
         env: &mut Envelope<P>,
     ) -> Result<(), OutboxError> {
-        fill_trace_id(env, digua_common_telemetry::current_trace_id);
+        fill_trace_id(env, idevance_common_telemetry::current_trace_id);
         let json = serde_json::to_value(&*env)?;
         let event_type = P::event_type();
 

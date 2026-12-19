@@ -9,10 +9,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 // 生成的 perms.rs 是 module_inception 结构（`perms.rs` 内再套 `pub mod perms`），
 // 与 token-service bootstrap_token_web.rs 同款引用方式。
-use digua_authz::perms::perms;
-use digua_common_jwt::JWKSCache;
-use digua_common_ratelimit::{rate_limit_middleware, Limit, RateLimiter};
-use digua_jwt_ctx::{PrincipalStateProvider, TenantScope};
+use idevance_authz::perms::perms;
+use idevance_common_jwt::JWKSCache;
+use idevance_common_ratelimit::{rate_limit_middleware, Limit, RateLimiter};
+use idevance_jwt_ctx::{PrincipalStateProvider, TenantScope};
 use serde::Deserialize;
 use std::sync::Arc;
 

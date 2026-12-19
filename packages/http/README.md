@@ -1,4 +1,4 @@
-# @digua/http
+# @idevance/http
 
 框架无关的 HTTP 客户端。
 
@@ -8,7 +8,7 @@
 - **统一错误**：后端业务错误转成 `HttpError`，带 `code` / `status` / `data`。
 
 ```ts
-import { createHttp } from "@digua/http";
+import { createHttp } from "@idevance/http";
 
 export const http = createHttp({
   baseURL: "/api",

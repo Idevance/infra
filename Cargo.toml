@@ -25,7 +25,7 @@ members = [
     "services/iam-outbox-publisher",
     "services/audit-service",
     "services/file-service",
-    "sdk/rust/digua-http-client",
+    "sdk/rust/idevance-http-client",
     "sdk/rust/audit-service-sdk",
     "sdk/rust/iam-service-sdk",
     "sdk/rust/token-service-sdk",

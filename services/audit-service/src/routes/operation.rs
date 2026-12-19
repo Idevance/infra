@@ -2,8 +2,8 @@ use crate::error::{AppError, AppResult};
 use crate::models::operation::{PagedOperationLogs, QueryOperationLogs};
 use crate::routes::AppState;
 use axum::{extract::Query, extract::State, Json, Router};
-use digua_authz::perms::perms;
-use digua_jwt_ctx::{Principal, TenantScope};
+use idevance_authz::perms::perms;
+use idevance_jwt_ctx::{Principal, TenantScope};
 
 pub fn routes(state: AppState) -> Router {
     Router::new()

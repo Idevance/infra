@@ -20,7 +20,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use digua_common_jwt::ServiceJwtCache;
+use idevance_common_jwt::ServiceJwtCache;
 use serde::Deserialize;
 
 use super::admin_steps::StepFailure;
@@ -342,7 +342,7 @@ mod tests {
 #[cfg(test)]
 mod sja03_tests {
     use super::*;
-    use digua_common_jwt::ServiceJwtConfig;
+    use idevance_common_jwt::ServiceJwtConfig;
     use wiremock::matchers::{body_json, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 

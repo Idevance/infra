@@ -1,7 +1,7 @@
 //! iam-service 的方言无关 DB 层（MySQL / PostgreSQL）。
 //!
 //! 迁移脚本按方言选择（`migrations/mysql/` vs `migrations/postgres/`），
-//! marker 探测统一走 `digua_common_db::migration_state::probe_marker`
+//! marker 探测统一走 `idevance_common_db::migration_state::probe_marker`
 //! （内部对 PG 用 `current_schema()`、MySQL 用 `DATABASE()`）。
 //!
 //! 与 `notification-service/src/db.rs` / `config-service/src/db.rs` 保持同一套结构：
@@ -11,8 +11,8 @@
 //! 因此**迁移文件的注释里不能出现 ASCII 分号**。
 
 use crate::config::DatabaseConfig;
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::{db_execute, migration_state, DbPool};
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::{db_execute, migration_state, DbPool};
 use tracing::{info, warn};
 
 const V001_SQL_MYSQL: &str = include_str!("../migrations/mysql/V001__init.sql");
@@ -81,7 +81,7 @@ const V013_MARKER_TABLE: &str = "iam_migration_v013_applied";
 
 pub async fn connect(config: &DatabaseConfig) -> anyhow::Result<DbPool> {
     // 按URL判方言建池（PG 分支由 `init_pool_with` 锁定会话时区为 UTC）。
-    let pool = digua_common_db::init_pool_with(&config.url, config.max_connections).await?;
+    let pool = idevance_common_db::init_pool_with(&config.url, config.max_connections).await?;
     ensure_schema(&pool).await?;
     Ok(pool)
 }

@@ -15,7 +15,7 @@
 //! 写入侧（iam-service logout）与读取侧（api-gateway middleware）共用。
 
 use crate::Cache;
-use digua_common_error::{AppError, AppResult};
+use idevance_common_error::{AppError, AppResult};
 use std::sync::Arc;
 use std::time::Duration;
 

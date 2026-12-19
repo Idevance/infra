@@ -7,16 +7,16 @@ edition = "2021"
 # Dialect features: default bundles mysql + postgres (selected at runtime via DB config).
 # `db_*!` macros evaluate `#[cfg(feature = ...)]` in the calling crate, so matching feature names are forwarded.
 default = ["mysql", "postgres"]
-mysql = ["sqlx/mysql", "digua_common_db/mysql"]
-postgres = ["sqlx/postgres", "digua_common_db/postgres"]
-sqlite = ["sqlx/sqlite", "digua_common_db/sqlite"]
+mysql = ["sqlx/mysql", "idevance_common_db/mysql"]
+postgres = ["sqlx/postgres", "idevance_common_db/postgres"]
+sqlite = ["sqlx/sqlite", "idevance_common_db/sqlite"]
 # Kept for the cross-service convention only: `InMemoryFileMetadataStore` is
 # compiled unconditionally now (HTTP-layer tests inject it in the default build
 # that CI runs), so this feature no longer gates anything.
 test-kit = []
 
 [dependencies]
-digua_common_consul = { path = "../../libs/common-consul" }
+idevance_common_consul = { path = "../../libs/common-consul" }
 axum.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -43,14 +43,14 @@ async-trait = "0.1"
 rust-s3 = { version = "0.37", default-features = false, features = ["tokio-rustls-tls", "with-tokio"] }
 hmac = "0.12"
 sha2.workspace = true
-digua_common_error = { path = "../../libs/common-error" }
-digua_common_db = { path = "../../libs/common-db", features = ["mysql", "openapi"] }
-digua_authz = { path = "../../libs/authz" }
-digua_jwt_ctx = { path = "../../libs/jwt-ctx" }
-digua_common_jwt = { path = "../../libs/common-jwt" }
+idevance_common_error = { path = "../../libs/common-error" }
+idevance_common_db = { path = "../../libs/common-db", features = ["mysql", "openapi"] }
+idevance_authz = { path = "../../libs/authz" }
+idevance_jwt_ctx = { path = "../../libs/jwt-ctx" }
+idevance_common_jwt = { path = "../../libs/common-jwt" }
 reqwest.workspace = true
-digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
-digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
+idevance_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
+idevance_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
 anyhow = "1"
 thiserror.workspace = true
 

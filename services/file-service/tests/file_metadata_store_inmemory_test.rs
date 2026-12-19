@@ -2,8 +2,8 @@
 //! backed by `InMemoryFileMetadataStore` (zero database, zero HTTP, zero sleep).
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
-use digua_common_error::ErrorKind;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_error::ErrorKind;
+use idevance_jwt_ctx::TenantScope;
 use file_service::models::file_info::{FileInfo, QueryFiles};
 use file_service::services::file::{get_file_info_with_store, query_files_with_store};
 use file_service::store::in_memory::InMemoryFileMetadataStore;

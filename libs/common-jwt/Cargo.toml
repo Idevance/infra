@@ -1,12 +1,12 @@
 [package]
-name = "digua_common_jwt"
+name = "idevance_common_jwt"
 version = "1.9.0"
 license = "Apache-2.0"
-description = "JWT signing and verification utilities for KudiCoder services"
+description = "JWT signing and verification utilities for IdevanceCoder services"
 edition.workspace = true
 
 [features]
-# TLS 后端轴（见 sdk/rust/digua-http-client/Cargo.toml 的同款说明）：默认
+# TLS 后端轴（见 sdk/rust/idevance-http-client/Cargo.toml 的同款说明）：默认
 # rustls；下游 native-tls 消费方用 default-features = false + ["tls-native"]。
 default = ["tls-rustls"]
 tls-rustls = ["reqwest/rustls-tls-webpki-roots"]

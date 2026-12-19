@@ -18,7 +18,7 @@
 
 #![cfg(feature = "postgres")]
 
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use notification_service::db::{Db, ReadOutcome};
 use notification_service::models::{CreateAnnouncement, ScopeInput, ScopeType, Status};
 use std::collections::HashSet;
@@ -667,7 +667,7 @@ async fn pg_mark_read_three_states_respect_expiry_and_visibility() {
         db.mark_delivered_read(then_expired, "a1", T).await.unwrap(),
         ReadOutcome::NewlyRead
     );
-    digua_common_db::db_execute!(
+    idevance_common_db::db_execute!(
         &db.pool,
         "UPDATE ntf_announcements SET expire_at = ? WHERE id = ?",
         past,

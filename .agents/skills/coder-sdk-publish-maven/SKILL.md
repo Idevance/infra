@@ -67,7 +67,7 @@ mvn -f sdk/java/pom.xml -Preposilite-publishing deploy -DskipTests
 5. **验证**：
 
 ```bash
-curl -fsSL http://10.1.1.12:18181/releases/io/digua/digua-sdk-parent/1.8.6/digua-sdk-parent-1.8.6.pom | head -20
+curl -fsSL http://10.1.1.12:18181/releases/io/idevance/idevance-sdk-parent/1.8.6/idevance-sdk-parent-1.8.6.pom | head -20
 ```
 
 ### 预检脚本（可选）
@@ -88,7 +88,7 @@ pom profile 方案（本文件现状），回归由 `packages/cli/test/release.t
 
 ## Maven Central — 公网发布（独立流程）
 
-- 坐标 `io.github.luqizheng`；Java 源码包名仍是 `io.digua.*`。
+- 坐标 `io.github.luqizheng`；Java 源码包名仍是 `io.idevance.*`。
 - 只由严格 `vMAJOR.MINOR.PATCH` tag 触发（`.github/workflows/java-sdk-maven-central.yml`）；
   PR / 分支 push 仅验证。
 - 需要 secrets：`MVN_USERNAME`、`MVN_PASSWORD`、`GPG_PRIVATE_KEY`、
@@ -127,7 +127,7 @@ pom profile 方案（本文件现状），回归由 `packages/cli/test/release.t
 ## 交叉引用
 
 - **Rust crates**：`coder-sdk-publish-rust` 技能 / `coder release sdk rust`
-- **npm TS 包**：`coder release sdk npm`（`@digua/*`，发内部 npm Registry）
+- **npm TS 包**：`coder release sdk npm`（`@idevance/*`，发内部 npm Registry）
 - **服务镜像**：`coder release images`（版本真相源根 `Cargo.toml`）
 - **版本体检**：`coder release status --strict`
 - **Central 指南**：`docs-site/guides/java-sdk-publishing.md`

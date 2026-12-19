@@ -1,8 +1,8 @@
 [package]
-name = "digua_common_telemetry"
+name = "idevance_common_telemetry"
 version = "1.9.0"
 license = "Apache-2.0"
-description = "OpenTelemetry tracing setup for KudiCoder services"
+description = "OpenTelemetry tracing setup for IdevanceCoder services"
 edition = "2021"
 
 [dependencies]
@@ -10,9 +10,9 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 # OpenTelemetry — opt-in, only enabled when otlp feature is on.
-# The axum HTTP middleware lives in the separate `digua_common-telemetry-axum`
+# The axum HTTP middleware lives in the separate `idevance_common-telemetry-axum`
 # crate so that CLI binaries (outbox-publisher etc.) can depend on
-# `digua_common-telemetry` alone without pulling in axum/hyper/tower.
+# `idevance_common-telemetry` alone without pulling in axum/hyper/tower.
 opentelemetry = { version = "0.24", optional = true }
 opentelemetry-otlp = { version = "0.17", optional = true, default-features = false, features = ["grpc-tonic", "trace"] }
 opentelemetry_sdk = { version = "0.24", optional = true, features = ["rt-tokio"] }

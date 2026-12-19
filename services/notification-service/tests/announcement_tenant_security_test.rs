@@ -19,7 +19,7 @@
 
 mod common;
 
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use notification_service::db::{Db, ReadOutcome};
 use notification_service::models::{CreateAnnouncement, ScopeInput, ScopeType};
 
@@ -368,7 +368,7 @@ async fn mark_read_three_states_respect_expiry_and_visibility() {
         ReadOutcome::NewlyRead
     );
     // 把 expire_at 改到过去（方言无关：经 db_execute! 宏按后端改写占位符）
-    digua_common_db::db_execute!(
+    idevance_common_db::db_execute!(
         &db.pool,
         "UPDATE ntf_announcements SET expire_at = ? WHERE id = ?",
         past,

@@ -1,7 +1,7 @@
 //! Tenant-scoped query helper.
 //!
 //! Append `AND tenant_id = ?` to a sqlx `QueryBuilder` so handlers that take
-//! `digua_jwt_ctx::TenantScope` can append a tenant filter without hand-binding.
+//! `idevance_jwt_ctx::TenantScope` can append a tenant filter without hand-binding.
 //! `TenantScope::CrossTenant` is a no-op (cross-tenant queries skip the filter).
 //!
 //! # 为什么是三份「同构重复」
@@ -12,7 +12,7 @@
 //! 因此这里用关联类型 `Db` 把后端类型参数化，**逻辑只写一份**，
 //! 三份 impl 的函数体逐字相同——这是 Rust trait 系统的硬约束导致的唯一重复。
 
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use sqlx::{Encode, QueryBuilder, Type};
 
 /// 为 `QueryBuilder` 追加租户过滤 / 主键过滤。

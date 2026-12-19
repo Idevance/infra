@@ -137,7 +137,7 @@ services/{name}/
         <mybatis-plus.version>3.5.7</mybatis-plus.version>
         <jjwt.version>0.12.6</jjwt.version>
         <springdoc.version>2.6.0</springdoc.version>
-        <digua-sdk.version>0.3.0</digua-sdk.version>
+        <idevance-sdk.version>0.3.0</idevance-sdk.version>
     </properties>
 
     <dependencyManagement>
@@ -189,7 +189,7 @@ services/{name}/
             </dependency>
             <dependency>
                 <groupId>org.springdoc</groupId>
-                <artifactId>springdoc-openapi-starter-digua_common</artifactId>
+                <artifactId>springdoc-openapi-starter-idevance_common</artifactId>
                 <version>${springdoc.version}</version>
             </dependency>
         </dependencies>
@@ -197,7 +197,7 @@ services/{name}/
 
     <repositories>
         <repository>
-            <id>digua-maven</id>
+            <id>idevance-maven</id>
             <name>Internal Maven Repository (Reposilite)</name>
             <url>http://10.1.1.12:18181/releases</url>
         </repository>
@@ -821,7 +821,7 @@ public class ConflictException extends RuntimeException {
         </dependency>
         <dependency>
             <groupId>org.springdoc</groupId>
-            <artifactId>springdoc-openapi-starter-digua_common</artifactId>
+            <artifactId>springdoc-openapi-starter-idevance_common</artifactId>
         </dependency>
     </dependencies>
 </project>
@@ -884,44 +884,44 @@ public class ConflictException extends RuntimeException {
         <!-- Optional SDK deps - uncomment the ones this service actually calls -->
         <!--
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.idevance</groupId>
             <artifactId>token-server-client-sdk</artifactId>
-            <version>${digua-sdk.version}</version>
+            <version>${idevance-sdk.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.idevance</groupId>
             <artifactId>token-server-user-sdk</artifactId>
-            <version>${digua-sdk.version}</version>
+            <version>${idevance-sdk.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.idevance</groupId>
             <artifactId>user-service-user-sdk</artifactId>
-            <version>${digua-sdk.version}</version>
+            <version>${idevance-sdk.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.idevance</groupId>
             <artifactId>user-service-client-sdk</artifactId>
-            <version>${digua-sdk.version}</version>
+            <version>${idevance-sdk.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.idevance</groupId>
             <artifactId>audit-service-sdk</artifactId>
-            <version>${digua-sdk.version}</version>
+            <version>${idevance-sdk.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.idevance</groupId>
             <artifactId>file-service-sdk</artifactId>
-            <version>${digua-sdk.version}</version>
+            <version>${idevance-sdk.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.idevance</groupId>
             <artifactId>notification-service-sdk</artifactId>
-            <version>${digua-sdk.version}</version>
+            <version>${idevance-sdk.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.digua</groupId>
+            <groupId>io.idevance</groupId>
             <artifactId>config-service-sdk</artifactId>
-            <version>${digua-sdk.version}</version>
+            <version>${idevance-sdk.version}</version>
         </dependency>
         -->
 
@@ -1031,7 +1031,7 @@ logging:
 
 ## Dockerfile
 
-3-stage build: (1) build Kudi Java SDK into local m2, (2) build the service,
+3-stage build: (1) build Idevance Java SDK into local m2, (2) build the service,
 (3) slim JRE runtime. Mirrors `Dockerfile` structure.
 
 ```dockerfile
@@ -1039,14 +1039,14 @@ logging:
 # Multi-stage build for {name} (Spring Boot 3.x, JDK 21).
 
 # ---------------------------------------------------------------------------
-# Stage 1: build local Kudi Java SDK into local m2
+# Stage 1: build local Idevance Java SDK into local m2
 # ---------------------------------------------------------------------------
 FROM maven:3.9.9-eclipse-temurin-21 AS sdk-builder
 WORKDIR /build
 
 COPY sdk/java/pom.xml sdk/java/pom.xml
-COPY sdk/java/digua_common/pom.xml                 sdk/java/digua_common/pom.xml
-COPY sdk/java/digua-http-client/pom.xml      sdk/java/digua-http-client/pom.xml
+COPY sdk/java/idevance_common/pom.xml                 sdk/java/idevance_common/pom.xml
+COPY sdk/java/idevance-http-client/pom.xml      sdk/java/idevance-http-client/pom.xml
 COPY sdk/java/user-service-user-sdk/pom.xml sdk/java/user-service-user-sdk/pom.xml
 COPY sdk/java/user-service-client-sdk/pom.xml sdk/java/user-service-client-sdk/pom.xml
 COPY sdk/java/token-server-user-sdk/pom.xml sdk/java/token-server-user-sdk/pom.xml
@@ -1055,8 +1055,8 @@ COPY sdk/java/file-service-sdk/pom.xml      sdk/java/file-service-sdk/pom.xml
 COPY sdk/java/notification-service-sdk/pom.xml sdk/java/notification-service-sdk/pom.xml
 COPY sdk/java/config-service-sdk/pom.xml    sdk/java/config-service-sdk/pom.xml
 
-COPY sdk/java/digua_common                 sdk/java/digua_common
-COPY sdk/java/digua-http-client      sdk/java/digua-http-client
+COPY sdk/java/idevance_common                 sdk/java/idevance_common
+COPY sdk/java/idevance-http-client      sdk/java/idevance-http-client
 COPY sdk/java/user-service-user-sdk sdk/java/user-service-user-sdk
 COPY sdk/java/user-service-client-sdk sdk/java/user-service-client-sdk
 COPY sdk/java/token-server-user-sdk sdk/java/token-server-user-sdk

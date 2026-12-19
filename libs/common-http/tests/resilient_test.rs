@@ -1,6 +1,6 @@
 use bytes::Bytes;
-use digua_common_http::CircuitState;
-use digua_common_http::{
+use idevance_common_http::CircuitState;
+use idevance_common_http::{
     NoopObserver, Outcome, ResilienceConfig, ResilienceObserver, ResilientClient, ResilientError,
 };
 use reqwest::{header::HeaderMap, Client, Method, StatusCode};

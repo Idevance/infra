@@ -5,8 +5,8 @@ use axum::{
     http::header,
     Router,
 };
-use digua_authz::perms::perms;
-use digua_jwt_ctx::{Principal, TenantScope};
+use idevance_authz::perms::perms;
+use idevance_jwt_ctx::{Principal, TenantScope};
 
 fn require_export_perm(principal: &Principal) -> AppResult<()> {
     if !principal.has_permission(perms::AUD_LOG_EXPORT) {

@@ -53,7 +53,7 @@ function generateTsPerms(data) {
 }
 
 function main() {
-  // 输出目标：@digua/contracts 包
+  // 输出目标：@idevance/contracts 包
   const contractsDir = path.resolve(__dirname, '../../packages/contracts/src');
   if (!fs.existsSync(contractsDir)) {
     console.log('packages/contracts directory not found, skipping TypeScript generation');

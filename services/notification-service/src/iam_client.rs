@@ -20,9 +20,9 @@
 //! `ServiceJwtCache` on each request.
 
 use bytes::Bytes;
-use digua_common_http::{ResilientClient, ResilientError, UpstreamResponse};
-use digua_common_jwt::ServiceJwtCache;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_http::{ResilientClient, ResilientError, UpstreamResponse};
+use idevance_common_jwt::ServiceJwtCache;
+use idevance_jwt_ctx::TenantScope;
 use reqwest::{
     header::{HeaderMap, HeaderValue, AUTHORIZATION},
     Method,

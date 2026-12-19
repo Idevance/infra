@@ -1,13 +1,13 @@
 //! GET /ntf/internal/migrations/state — notification-service schema 状态查询。
 //!
-//! Phase 10 G3 接入。复用 digua_common-db::MigrationState trait。
+//! Phase 10 G3 接入。复用 idevance_common-db::MigrationState trait。
 //! 鉴权：service-jwt `aud=notification-service`（与 Phase 5-B 一致）。
 
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::get, Json, Router};
-use digua_common_db::migration_state::{
+use idevance_common_db::migration_state::{
     self, MigrationDescriptor, MigrationState, MigrationStateResponse,
 };
-use digua_common_db::DbPool;
+use idevance_common_db::DbPool;
 use serde_json::json;
 use utoipa::path as to_path;
 

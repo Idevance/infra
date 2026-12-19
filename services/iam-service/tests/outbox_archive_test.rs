@@ -15,7 +15,7 @@ mod common;
 static SERIALIZE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 use chrono::{Duration as ChronoDuration, Utc};
-use digua_common_db::DbPool;
+use idevance_common_db::DbPool;
 use iam_service::outbox_archive;
 use sqlx::{QueryBuilder, Row};
 use std::sync::Arc;

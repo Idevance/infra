@@ -2,8 +2,8 @@
 name: coder-sdk-publish-rust
 description: |
   Publish Rust crates to the private kellnr registry:
-  - libs/* (17 shared library crates, e.g. digua_common_error, digua_jwt_ctx)
-  - sdk/rust/* (1 base + 6 service SDK crates, e.g. digua_audit_sdk)
+  - libs/* (17 shared library crates, e.g. idevance_common_error, idevance_jwt_ctx)
+  - sdk/rust/* (1 base + 6 service SDK crates, e.g. idevance_audit_sdk)
   Use when the user says "publish rust crates", "publish rust libs",
   "publish rust sdk", "sdk:publish:libs", "sdk:publish:rust",
   "发布 rust crate / rust libs / rust sdk", "cargo publish kellnr",
@@ -34,11 +34,11 @@ Both pipelines:
 
 | User intent | Pipeline |
 | --- | --- |
-| "Bump libs to 0.3.0" / "publish digua_common_error 0.4.0" | `sdk:publish:libs` |
+| "Bump libs to 0.3.0" / "publish idevance_common_error 0.4.0" | `sdk:publish:libs` |
 | "Publish iam-service-sdk 0.5.0" / "publish all Rust SDKs" | `sdk:publish:rust` |
-| "Publish both" | run **both** in sequence, libs **first** (SDK depends on libs through consumer code, not registry itself, but the SDK base crate `digua-http-client` is independent) |
+| "Publish both" | run **both** in sequence, libs **first** (SDK depends on libs through consumer code, not registry itself, but the SDK base crate `idevance-http-client` is independent) |
 
-> The two pipelines are **independent**. `digua-http-client` (SDK base)
+> The two pipelines are **independent**. `idevance-http-client` (SDK base)
 > does not depend on `libs/*`. The ordering between `sdk:publish:libs`
 > and `sdk:publish:rust` does not matter; pick by user intent.
 
@@ -159,8 +159,8 @@ Same shape, but:
 - Crate set is **7** (1 base + 6 service SDKs)
 - The script **auto-bumps** all 7 crates' `version` (unless `--dry-run`,
   in which case it only prints the planned bump)
-- Publish order is `digua-http-client` first, then the 6 service SDKs
-- Internal `path = "../digua-http-client"` deps are temporarily rewritten
+- Publish order is `idevance-http-client` first, then the 6 service SDKs
+- Internal `path = "../idevance-http-client"` deps are temporarily rewritten
   on every service SDK crate, restored after publish
 
 ```bash
@@ -181,11 +181,11 @@ git push origin main --follow-tags
 
 ```bash
 # From any consumer that has CARGO_REGISTRIES_KELLNR_TOKEN set
-cargo search digua_common_error --registry kellnr
-cargo search digua_audit_sdk --registry kellnr
+cargo search idevance_common_error --registry kellnr
+cargo search idevance_audit_sdk --registry kellnr
 
 # Or via curl (kellnr exposes an HTML index)
-curl -fsSL http://crates.kudi.inter:16444/api/v1/crates/digua_common_error | head
+curl -fsSL http://crates.kudi.inter:16444/api/v1/crates/idevance_common_error | head
 ```
 
 ## Troubleshooting
@@ -213,7 +213,7 @@ crates.io and kellnr both **forbid** deletion of a published version
 
 ## Cross-references
 
-- **npm TS packages** (`@digua/contracts` + `@digua/http`): `pnpm run packages:publish` / CI `publish_packages`
+- **npm TS packages** (`@idevance/contracts` + `@idevance/http`): `pnpm run packages:publish` / CI `publish_packages`
 - **Service Docker images**: see `coder-service-release` skill
 - **Maven SDK** (`sdk/java/**`): see `coder-sdk-publish-maven` skill
 - **Cargo workspace config**: `.cargo/config.toml` (kellnr + rsproxy mirror)

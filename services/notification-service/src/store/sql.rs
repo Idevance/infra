@@ -1,8 +1,8 @@
 use crate::models::Announcement;
 use crate::store::{AnnouncementReadStore, AnnouncementReadStoreError, ReadOutcome};
 use async_trait::async_trait;
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_scalar, DbPool};
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_scalar, DbPool};
 use sqlx::QueryBuilder;
 use std::collections::HashSet;
 

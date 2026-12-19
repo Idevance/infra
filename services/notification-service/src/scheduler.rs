@@ -1,7 +1,7 @@
 use crate::db::Db;
 use chrono::Utc;
-use digua_common_db::db_fetch_scalar;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_db::db_fetch_scalar;
+use idevance_jwt_ctx::TenantScope;
 use std::time::Duration;
 use tokio::time;
 

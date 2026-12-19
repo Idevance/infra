@@ -3,9 +3,9 @@ server:
 spring:
   application:
     name: demo-webapp
-digua:
+idevance:
   gateway:
-    base-url: ${KUDI_GATEWAY_URL:http://localhost:3000}
+    base-url: ${IDEVANCE_GATEWAY_URL:http://localhost:3000}
   iam:
     username: ${DEMO_USER:demo-user}
     password: ${DEMO_PASS:demo-pass}
@@ -15,5 +15,5 @@ digua:
     code: ${DEMO_API_CODE:demo-code}
 logging:
   level:
-    io.digua: INFO
+    io.idevance: INFO
     org.springframework.web: INFO

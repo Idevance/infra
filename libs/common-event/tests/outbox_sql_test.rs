@@ -9,9 +9,9 @@
 //! - `mark_published` 的 `CURRENT_TIMESTAMP(3)` **不得**被改写成 `now()`；
 //! - 动态 `IN (?, ?, ?)` 在 PG 下变成 `IN ($1, $2, $3)`，且编号顺序 = ids 顺序。
 
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::sql::render;
-use digua_common_event::outbox::{claim_batch_sql, enqueue_sql, mark_published_sql};
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::sql::render;
+use idevance_common_event::outbox::{claim_batch_sql, enqueue_sql, mark_published_sql};
 
 const TABLE: &str = "iam_outbox_events";
 

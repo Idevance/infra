@@ -15,7 +15,7 @@
 
 mod common;
 
-use digua_common_db::{
+use idevance_common_db::{
     db_execute, db_fetch_all, db_fetch_optional, db_tx_execute, db_tx_fetch_optional,
 };
 use token_service::db::{run_rust_step, RustMigrationStep};
@@ -64,7 +64,7 @@ async fn fresh_pool() -> Option<token_service::db::DbPool> {
         .expect("create test database");
     admin.close().await;
 
-    let pool = digua_common_db::init_pool_with(&with_db(&url, &db_name), 4)
+    let pool = idevance_common_db::init_pool_with(&with_db(&url, &db_name), 4)
         .await
         .expect("init_pool on fresh pg db");
     token_service::db::ensure_schema(&pool)

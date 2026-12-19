@@ -1,8 +1,8 @@
 [package]
-name = "digua_common_cache"
+name = "idevance_common_cache"
 version = "1.9.0"
 license = "Apache-2.0"
-description = "Cache abstraction with Memory (Moka) and Redis backends for KudiCoder services"
+description = "Cache abstraction with Memory (Moka) and Redis backends for IdevanceCoder services"
 edition = "2021"
 
 [features]
@@ -13,7 +13,7 @@ redis = ["dep:redis"]
 [dependencies]
 async-trait.workspace = true
 moka = { workspace = true }
-digua_common_error = { path = "../common-error", version = "1.9.0" }
+idevance_common_error = { path = "../common-error", version = "1.9.0" }
 redis = { workspace = true, optional = true }
 
 [dev-dependencies]

@@ -1,4 +1,4 @@
-use digua_common_error::{AppError, AppResult};
+use idevance_common_error::{AppError, AppResult};
 use reqwest::Client;
 use std::time::Duration;
 

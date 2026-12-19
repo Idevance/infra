@@ -34,7 +34,7 @@ export function setup() {
   const h = BEARER(token);
 
   // 2. 预创建 announcement（draft 状态），给 VU publish 用
-  // ⚠️ notification 服务 internal 限流 60 req/min per identity（digua_common_ratelimit 默认）
+  // ⚠️ notification 服务 internal 限流 60 req/min per identity（idevance_common_ratelimit 默认）
   //    setup 阶段只创建 ≤ 15 个 + 每 1.5s sleep，避开限流（限流窗口 60s 内最多 60 个 create）
   const ids = [];
   const preCreateCount = 15;

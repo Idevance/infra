@@ -19,7 +19,7 @@
   Maven Central. Adding <mirror>central → http://10.1.1.12:18181/releases
   would redirect all third-party downloads (jackson, junit, …) to Reposilite,
   which would 404 them. Third-party dependencies resolve from Maven Central
-  directly. Internal io.digua:* artifacts resolve from the custom
+  directly. Internal io.idevance:* artifacts resolve from the custom
   <repositories> declared below (which point to the same Reposilite host).
 
   If a future operator configures Reposilite as a Maven Central proxy, add a

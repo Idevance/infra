@@ -1,4 +1,4 @@
-//! digua_common-telemetry: tracing initialization with optional OTel export.
+//! idevance_common-telemetry: tracing initialization with optional OTel export.
 //!
 //! Two modes:
 //! - Default (no `otlp` feature): plain tracing-subscriber (JSON logs to stdout).
@@ -6,7 +6,7 @@
 //!   exporter on top of tracing-subscriber. Spans appear in Jaeger / Tempo / OTel collector.
 //!
 //! The axum HTTP request-tracing middleware lives in the sibling crate
-//! `digua_common-telemetry-axum` so that CLI binaries (outbox-publisher etc.) that
+//! `idevance_common-telemetry-axum` so that CLI binaries (outbox-publisher etc.) that
 //! only want `init_tracing` don't pull in the full axum / hyper / tower
 //! dependency tree.
 
@@ -22,7 +22,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilte
 /// # Example
 ///
 /// ```no_run
-/// digua_common_telemetry::init_tracing("audit-service");
+/// idevance_common_telemetry::init_tracing("audit-service");
 /// ```
 pub fn init_tracing(service_name: &'static str) {
     let env_filter = EnvFilter::try_from_default_env()
@@ -110,7 +110,7 @@ mod otlp_exporter_registration_tests {
     ///
     /// 背景（2026-08 iam-service P0）：workspace 用 resolver="2"，iam-service
     /// 的 Dockerfile 单独 `cargo build -p iam_service`，依赖闭包内只有它自己
-    /// 声明 digua_common_telemetry（曾漏掉 `features = ["otlp"]`），导致
+    /// 声明 idevance_common_telemetry（曾漏掉 `features = ["otlp"]`），导致
     /// `#[cfg(feature = "otlp")]` 分支被整体编译掉，span 永远到不了 Jaeger。
     /// 若未来再有服务摘掉 otlp feature 声明，此测试会被 cfg 静默排除——
     /// 因此配合 scripts/check-service-standard.js 的静态守门双保险。

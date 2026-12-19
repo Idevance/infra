@@ -63,7 +63,7 @@ async fn access_log_contains_trace_id() {
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
         .layer(axum::middleware::from_fn(
-            digua_common_telemetry_axum::trace_request_middleware,
+            idevance_common_telemetry_axum::trace_request_middleware,
         ));
 
     let response = app

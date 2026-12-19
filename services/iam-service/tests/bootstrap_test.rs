@@ -13,9 +13,9 @@
 mod common;
 
 use axum::{body::Body, http::Request};
-use digua_common_cache::MemoryCache;
-use digua_common_db::{db_execute, db_fetch_one, DbPool};
-use digua_common_event::MySqlOutboxRepo;
+use idevance_common_cache::MemoryCache;
+use idevance_common_db::{db_execute, db_fetch_one, DbPool};
+use idevance_common_event::MySqlOutboxRepo;
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -77,14 +77,14 @@ async fn setup() -> Ctx {
     let cache = MemoryCache::new(10000);
     let outbox_repo = Arc::new(MySqlOutboxRepo::new(pool.clone()));
     let jwks = Arc::new(
-        digua_common_jwt::JWKSCache::from_pem(include_str!(
+        idevance_common_jwt::JWKSCache::from_pem(include_str!(
             "../../token-service/tests/fixtures/test_token_public.pem"
         ))
         .expect("test public key must parse"),
     );
     // service_jwt 指向 token-service stub（由各用例按需启动并回填 URL）。
-    let service_jwt = Arc::new(digua_common_jwt::ServiceJwtCache::new(
-        digua_common_jwt::ServiceJwtConfig {
+    let service_jwt = Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+        idevance_common_jwt::ServiceJwtConfig {
             token_service_url: "http://localhost:0".into(),
             bootstrap_token: "test-bt".into(),
             caller_service_name: "iam-service".into(),
@@ -149,7 +149,7 @@ async fn stub_token_service(identity_ready: bool) -> MockServer {
         "iss": "token-service", "sub": "iam-service", "aud": "token-service",
         "tid": 1, "iat": now, "exp": now + 3600, "roles": ["service"],
     });
-    let service_jwt = digua_common_jwt::sign_token(
+    let service_jwt = idevance_common_jwt::sign_token(
         include_str!("../../token-service/tests/fixtures/test_token_private.pem"),
         &svc_claims,
         Duration::from_secs(3600),
@@ -213,8 +213,8 @@ async fn stub_token_service(identity_ready: bool) -> MockServer {
 /// 把 state 的 token-service 指向 stub。
 fn point_state_to(state: &AppState, uri: &str) -> AppState {
     let mut s = state.clone();
-    let service_jwt = Arc::new(digua_common_jwt::ServiceJwtCache::new(
-        digua_common_jwt::ServiceJwtConfig {
+    let service_jwt = Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+        idevance_common_jwt::ServiceJwtConfig {
             token_service_url: uri.to_string(),
             bootstrap_token: "test-bt".into(),
             caller_service_name: "iam-service".into(),
@@ -757,7 +757,7 @@ use iam_service::service::bootstrap::{
 async fn failed_state_persist_failure_is_surfaced_as_internal() {
     let mysql_h = common::spawn_mysql().await;
     let p = &mysql_h.pool;
-    let pool = digua_common_db::DbPool::from(mysql_h.pool.clone());
+    let pool = idevance_common_db::DbPool::from(mysql_h.pool.clone());
 
     let rid = executor::create_request(&pool)
         .await
@@ -842,7 +842,7 @@ async fn failed_state_persist_failure_is_surfaced_as_internal() {
 async fn persist_rowcount_anomalies_are_surfaced_as_internal() {
     let mysql_h = common::spawn_mysql().await;
     let p = &mysql_h.pool;
-    let pool = digua_common_db::DbPool::from(mysql_h.pool.clone());
+    let pool = idevance_common_db::DbPool::from(mysql_h.pool.clone());
 
     let rid = executor::create_request(&pool)
         .await

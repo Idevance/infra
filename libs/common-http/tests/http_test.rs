@@ -1,4 +1,4 @@
-use digua_common_http::HttpClient;
+use idevance_common_http::HttpClient;
 use std::time::Duration;
 
 #[test]

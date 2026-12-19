@@ -1,4 +1,4 @@
-use digua_common_jwt::{ServiceJwtCache, ServiceJwtError};
+use idevance_common_jwt::{ServiceJwtCache, ServiceJwtError};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
@@ -130,7 +130,7 @@ impl TokenForwardClient {
 #[cfg(test)]
 mod sja03_tests {
     use super::*;
-    use digua_common_jwt::ServiceJwtConfig;
+    use idevance_common_jwt::ServiceJwtConfig;
     use wiremock::matchers::{body_json, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 

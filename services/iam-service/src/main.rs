@@ -1,6 +1,6 @@
-use digua_common_cache::MemoryCache;
-use digua_common_event::MySqlOutboxRepo;
-use digua_common_jwt::{JWKSCache, JwksConfig, ServiceJwtCache, ServiceJwtConfig};
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::{JWKSCache, JwksConfig, ServiceJwtCache, ServiceJwtConfig};
 use iam_service::{
     config::load_config, db, openapi::ApiDoc, routes, service::TokenForwardClient, state::AppState,
 };
@@ -13,7 +13,7 @@ use utoipa_swagger_ui::SwaggerUi;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    digua_common_telemetry::init_tracing("iam-service");
+    idevance_common_telemetry::init_tracing("iam-service");
 
     let config = load_config()?;
     info!("Loaded config: {:?}", config.app.name);
@@ -122,9 +122,9 @@ async fn main() -> anyhow::Result<()> {
     // Register before serving. On shutdown the signal future stops background
     // refresh (JWKS + service-JWT renewal loop) at signal receipt, axum then
     // drains in-flight handlers, and consul deregistration runs last.
-    let consul_guard = digua_common_consul::consul_guard();
+    let consul_guard = idevance_common_consul::consul_guard();
     let shutdown = async move {
-        digua_common_consul::wait_for_shutdown_signal().await;
+        idevance_common_consul::wait_for_shutdown_signal().await;
         info!("received shutdown signal; beginning graceful shutdown");
         let _ = jwks_shutdown.send(true);
     };

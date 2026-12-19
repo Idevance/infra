@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use digua_http_client::client::KudiWebClient;
-use digua_http_client::SdkError;
+use idevance_http_client::client::IdevanceWebClient;
+use idevance_http_client::SdkError;
 
 use crate::model::{
     LoginLogQuery, OperationLogQuery, PagedLoginLogs, PagedOperationLogs, RetentionPolicy,
@@ -12,7 +12,7 @@ type BearerSupplier = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct AuditClient {
     base_url: String,
     bearer: BearerSupplier,
-    http: KudiWebClient,
+    http: IdevanceWebClient,
 }
 
 impl AuditClient {
@@ -22,9 +22,9 @@ impl AuditClient {
     {
         let url = base_url.into();
         let base_url = url.trim_end_matches('/').to_string();
-        let http = KudiWebClient::builder()
+        let http = IdevanceWebClient::builder()
             .build()
-            .expect("kudi-http-client: reqwest build");
+            .expect("idevance-http-client: reqwest build");
         Self {
             base_url,
             bearer: Arc::new(bearer_supplier),
@@ -101,15 +101,15 @@ impl AuditClient {
 }
 
 fn ensure_success(
-    resp: &digua_http_client::transport::HttpResponse,
+    resp: &idevance_http_client::transport::HttpResponse,
     op: &str,
 ) -> Result<(), SdkError> {
     if (200..300).contains(&resp.status) {
         return Ok(());
     }
-    // Single shared classifier from digua_http_client — the status-to-variant
+    // Single shared classifier from idevance_http_client — the status-to-variant
     // mapping must not be duplicated (or drifted) per service SDK.
-    Err(digua_http_client::classify_status_error(
+    Err(idevance_http_client::classify_status_error(
         resp.status,
         &resp.body,
         op,

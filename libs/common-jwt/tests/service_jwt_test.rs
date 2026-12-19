@@ -1,4 +1,4 @@
-use digua_common_jwt::{
+use idevance_common_jwt::{
     verify_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig, ServiceJwtError,
 };
 use std::sync::Arc;
@@ -37,7 +37,7 @@ async fn sign_local_roundtrip_works_for_service_jwt() {
     let jwt = c
         .sign_local("iam-service", Duration::from_secs(120))
         .unwrap();
-    // Verify using digua_common_jwt (with the matching public key).
+    // Verify using idevance_common_jwt (with the matching public key).
     let jwks = jwks();
     let verified = verify_token(&jwt, &jwks, Some("iam-service"))
         .await

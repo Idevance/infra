@@ -300,7 +300,7 @@ node scripts/run-tests-docker.js <svc>
 测试时用 `Principal::from_jwt_payload()` 绕过签名验证（仅 decode，Phase 5-A 路径）。
 
 ```rust
-use digua_jwt_ctx::Principal;
+use idevance_jwt_ctx::Principal;
 
 #[test]
 fn principal_decodes_claims() {

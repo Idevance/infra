@@ -1,5 +1,5 @@
 {
-  "name": "@digua/cli",
+  "name": "@idevance/cli",
   "version": "0.0.0",
   "description": "coder — low-memory-micro-services 工程化外壳 CLI",
   "bin": { "coder": "./bin/coder.js" },

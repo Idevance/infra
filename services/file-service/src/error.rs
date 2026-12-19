@@ -1,4 +1,4 @@
-pub use digua_common_error::{AppError, AppResult, ErrorKind};
+pub use idevance_common_error::{AppError, AppResult, ErrorKind};
 
 pub trait AppErrorExt {
     fn file_not_found(msg: impl Into<String>) -> Self;

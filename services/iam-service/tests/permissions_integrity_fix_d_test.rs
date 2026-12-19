@@ -13,11 +13,11 @@
 
 mod common;
 
-use digua_common_cache::MemoryCache;
-use digua_common_db::{db_fetch_all, db_fetch_one, DbPool};
-use digua_common_event::MySqlOutboxRepo;
-use digua_common_jwt::{JWKSCache, ServiceJwtCache, ServiceJwtConfig};
-use digua_jwt_ctx::TenantScope;
+use idevance_common_cache::MemoryCache;
+use idevance_common_db::{db_fetch_all, db_fetch_one, DbPool};
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::{JWKSCache, ServiceJwtCache, ServiceJwtConfig};
+use idevance_jwt_ctx::TenantScope;
 use iam_service::{
     config::{AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig},
     dto::{
@@ -109,7 +109,7 @@ async fn make_state(db: DbPool, url: String, sub: &str) -> AppState {
 }
 
 async fn run_fix_d_suite(db: DbPool, url: String) {
-    // 1. Verify all 57 platform contract permissions exist in iam_permissions and match digua_authz::perms
+    // 1. Verify all 57 platform contract permissions exist in iam_permissions and match idevance_authz::perms
     let contract_codes = contract_permission_codes();
     assert_eq!(
         contract_codes.len(),
@@ -126,7 +126,7 @@ async fn run_fix_d_suite(db: DbPool, url: String) {
     let db_set: HashSet<String> = db_rows.into_iter().map(|(c,)| c).collect();
     for code in &contract_codes {
         assert!(
-            digua_authz::perms::is_valid(code),
+            idevance_authz::perms::is_valid(code),
             "Rust generated perms must include {code}"
         );
         assert!(
@@ -515,7 +515,7 @@ async fn postgres_fix_d_permissions_seed_and_revoked_authz_filtered() {
 
     let (base, _) = url.rsplit_once('/').expect("TEST_PG_URL /db");
     let test_url = format!("{base}/{db_name}");
-    let pool = digua_common_db::init_pool_with(&test_url, 5)
+    let pool = idevance_common_db::init_pool_with(&test_url, 5)
         .await
         .expect("connect pg test db");
     iam_service::db::ensure_schema(&pool)

@@ -1,8 +1,8 @@
-use digua_common_event::consumer::{Consumer, RabbitMqConsumer};
-use digua_common_event::events::IamUserCreated;
-use digua_common_event::outbox::{AnyTx, MySqlOutboxRepo, OutboxRepo};
-use digua_common_event::publisher_loop::{OutboxPublisher, OutboxPublisherOptions};
-use digua_common_event::{Envelope, Publisher, RabbitMqPublisher};
+use idevance_common_event::consumer::{Consumer, RabbitMqConsumer};
+use idevance_common_event::events::IamUserCreated;
+use idevance_common_event::outbox::{AnyTx, MySqlOutboxRepo, OutboxRepo};
+use idevance_common_event::publisher_loop::{OutboxPublisher, OutboxPublisherOptions};
+use idevance_common_event::{Envelope, Publisher, RabbitMqPublisher};
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

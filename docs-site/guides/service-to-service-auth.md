@@ -128,9 +128,9 @@ curl -X POST http://api-gateway:3000/v1/admin/bootstrap-tokens/iam-service/rotat
 
 | Component | Location | Role |
 |---|---|---|
-| `libs/digua_common-jwt` | JWKSCache, verify_token, sign_token, ServiceJwtCache | Crypto primitives |
+| `libs/idevance_common-jwt` | JWKSCache, verify_token, sign_token, ServiceJwtCache | Crypto primitives |
 | `libs/jwt-ctx` | Principal::from_token (async, verify) | Extractor for Axum |
-| `libs/digua_authz` | verify_aud_principal_middleware | Route-level aud gate |
+| `libs/idevance_authz` | verify_aud_principal_middleware | Route-level aud gate |
 | `token-service` | POST /tokens/service-jwt | Minting endpoint |
 | Each service main.rs | JWKS + ServiceJwtCache at startup | Cold-start init |
 

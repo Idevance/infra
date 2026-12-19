@@ -214,19 +214,19 @@ dependencies = [
  "bytes",
  "clap",
  "config",
- "digua_common",
- "digua_common_cache",
- "digua_common_consul",
- "digua_common_event",
- "digua_common_http",
- "digua_common_jwt",
- "digua_common_ratelimit",
- "digua_common_telemetry",
- "digua_common_telemetry_axum",
  "dotenvy",
  "futures",
  "glob",
  "hyper",
+ "idevance_common",
+ "idevance_common_cache",
+ "idevance_common_consul",
+ "idevance_common_event",
+ "idevance_common_http",
+ "idevance_common_jwt",
+ "idevance_common_ratelimit",
+ "idevance_common_telemetry",
+ "idevance_common_telemetry_axum",
  "jwt-simple",
  "mockall",
  "opentelemetry",
@@ -637,16 +637,16 @@ dependencies = [
  "axum 0.8.9",
  "chrono",
  "csv",
- "digua_authz",
- "digua_common",
- "digua_common_consul",
- "digua_common_db",
- "digua_common_error",
- "digua_common_event",
- "digua_common_jwt",
- "digua_common_telemetry",
- "digua_common_telemetry_axum",
- "digua_jwt_ctx",
+ "idevance_authz",
+ "idevance_common",
+ "idevance_common_consul",
+ "idevance_common_db",
+ "idevance_common_error",
+ "idevance_common_event",
+ "idevance_common_jwt",
+ "idevance_common_telemetry",
+ "idevance_common_telemetry_axum",
+ "idevance_jwt_ctx",
  "opentelemetry",
  "prometheus",
  "redis",
@@ -1698,366 +1698,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "digua_audit_sdk"
-version = "1.9.0"
-dependencies = [
- "chrono",
- "digua_http_client",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "digua_authz"
-version = "1.9.0"
-dependencies = [
- "axum 0.8.9",
- "base64 0.22.1",
- "digua_common_jwt",
- "digua_jwt_ctx",
- "futures",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tower 0.5.3",
-]
-
-[[package]]
-name = "digua_common"
-version = "1.9.0"
-dependencies = [
- "anyhow",
- "argon2",
- "digua_common_crypto",
- "digua_common_db",
- "digua_common_error",
- "redis",
- "reqwest",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "digua_common_cache"
-version = "1.9.0"
-dependencies = [
- "async-trait",
- "digua_common_error",
- "moka",
- "redis",
- "tokio",
-]
-
-[[package]]
-name = "digua_common_config"
-version = "1.9.0"
-dependencies = [
- "base64 0.22.1",
- "config",
- "digua_common_error",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "wiremock",
-]
-
-[[package]]
-name = "digua_common_consul"
-version = "1.9.0"
-dependencies = [
- "once_cell",
- "prometheus",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "uuid",
- "wiremock",
-]
-
-[[package]]
-name = "digua_common_crypto"
-version = "1.9.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "async-trait",
- "blake3",
- "digua_common_error",
- "hex",
- "hmac",
- "rand 0.8.6",
- "rsa",
- "sha2",
- "tokio",
-]
-
-[[package]]
-name = "digua_common_db"
-version = "1.9.0"
-dependencies = [
- "async-trait",
- "chrono",
- "digua_common_error",
- "digua_jwt_ctx",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
- "utoipa",
-]
-
-[[package]]
-name = "digua_common_error"
-version = "1.9.0"
-dependencies = [
- "axum 0.8.9",
- "reqwest",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
-]
-
-[[package]]
-name = "digua_common_event"
-version = "1.9.0"
-dependencies = [
- "async-trait",
- "chrono",
- "digua_common_db",
- "digua_common_telemetry",
- "futures-util",
- "lapin",
- "opentelemetry",
- "redis",
- "serde",
- "serde_json",
- "sqlx",
- "testcontainers",
- "testcontainers-modules",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "uuid",
-]
-
-[[package]]
-name = "digua_common_health"
-version = "1.9.0"
-dependencies = [
- "axum 0.8.9",
- "http-body-util",
- "once_cell",
- "prometheus",
- "redis",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tower 0.5.3",
- "tracing",
-]
-
-[[package]]
-name = "digua_common_http"
-version = "1.9.0"
-dependencies = [
- "axum 0.8.9",
- "bytes",
- "dashmap",
- "digua_common_error",
- "futures",
- "rand 0.8.6",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "digua_common_jwt"
-version = "1.9.0"
-dependencies = [
- "chrono",
- "jsonwebtoken",
- "jwt-simple",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "wiremock",
-]
-
-[[package]]
-name = "digua_common_log"
-version = "1.9.0"
-dependencies = [
- "axum 0.8.9",
- "digua_common_error",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tower 0.5.3",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
-name = "digua_common_ratelimit"
-version = "1.9.0"
-dependencies = [
- "axum 0.8.9",
- "chrono",
- "prometheus",
- "redis",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "digua_common_telemetry"
-version = "1.9.0"
-dependencies = [
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "digua_common_telemetry_axum"
-version = "1.9.0"
-dependencies = [
- "axum 0.8.9",
- "hex",
- "opentelemetry",
- "opentelemetry_sdk",
- "rand 0.8.6",
- "regex",
- "tokio",
- "tower 0.5.3",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "digua_common_validator"
-version = "1.9.0"
-
-[[package]]
-name = "digua_file_sdk"
-version = "1.9.0"
-dependencies = [
- "chrono",
- "digua_http_client",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "digua_http_client"
-version = "1.10.0"
-dependencies = [
- "async-trait",
- "bytes",
- "futures-core",
- "hex",
- "http",
- "reqwest",
- "rustls 0.23.40",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "wiremock",
-]
-
-[[package]]
-name = "digua_iam_sdk"
-version = "1.9.0"
-dependencies = [
- "chrono",
- "digua_http_client",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "digua_jwt_ctx"
-version = "1.9.0"
-dependencies = [
- "axum 0.8.9",
- "base64 0.22.1",
- "chrono",
- "digua_common_jwt",
- "jsonwebtoken",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tower 0.5.3",
- "tracing",
-]
-
-[[package]]
-name = "digua_notification_sdk"
-version = "1.9.0"
-dependencies = [
- "chrono",
- "digua_http_client",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "digua_token_sdk"
-version = "1.9.0"
-dependencies = [
- "digua_http_client",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "wiremock",
-]
-
-[[package]]
 name = "dirs"
 version = "5.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2327,17 +1967,17 @@ dependencies = [
  "axum 0.8.9",
  "bytes",
  "chrono",
- "digua_authz",
- "digua_common_consul",
- "digua_common_db",
- "digua_common_error",
- "digua_common_jwt",
- "digua_common_telemetry",
- "digua_common_telemetry_axum",
- "digua_jwt_ctx",
  "futures",
  "hmac",
  "http-body-util",
+ "idevance_authz",
+ "idevance_common_consul",
+ "idevance_common_db",
+ "idevance_common_error",
+ "idevance_common_jwt",
+ "idevance_common_telemetry",
+ "idevance_common_telemetry_axum",
+ "idevance_jwt_ctx",
  "jwt-simple",
  "percent-encoding",
  "prometheus",
@@ -3067,9 +2707,9 @@ name = "iam_outbox_publisher"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "digua_common_db",
- "digua_common_event",
- "digua_common_telemetry",
+ "idevance_common_db",
+ "idevance_common_event",
+ "idevance_common_telemetry",
  "prometheus",
  "serde",
  "serde_json",
@@ -3089,22 +2729,22 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
- "digua_authz",
- "digua_common",
- "digua_common_cache",
- "digua_common_consul",
- "digua_common_crypto",
- "digua_common_db",
- "digua_common_error",
- "digua_common_event",
- "digua_common_jwt",
- "digua_common_telemetry",
- "digua_common_telemetry_axum",
- "digua_jwt_ctx",
  "hex",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "idevance_authz",
+ "idevance_common",
+ "idevance_common_cache",
+ "idevance_common_consul",
+ "idevance_common_crypto",
+ "idevance_common_db",
+ "idevance_common_error",
+ "idevance_common_event",
+ "idevance_common_jwt",
+ "idevance_common_telemetry",
+ "idevance_common_telemetry_axum",
+ "idevance_jwt_ctx",
  "jwt-simple",
  "lettre",
  "mockall",
@@ -3251,6 +2891,366 @@ name = "ident_case"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
+
+[[package]]
+name = "idevance_audit_sdk"
+version = "1.9.0"
+dependencies = [
+ "chrono",
+ "idevance_http_client",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "idevance_authz"
+version = "1.9.0"
+dependencies = [
+ "axum 0.8.9",
+ "base64 0.22.1",
+ "futures",
+ "idevance_common_jwt",
+ "idevance_jwt_ctx",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tower 0.5.3",
+]
+
+[[package]]
+name = "idevance_common"
+version = "1.9.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "idevance_common_crypto",
+ "idevance_common_db",
+ "idevance_common_error",
+ "redis",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "idevance_common_cache"
+version = "1.9.0"
+dependencies = [
+ "async-trait",
+ "idevance_common_error",
+ "moka",
+ "redis",
+ "tokio",
+]
+
+[[package]]
+name = "idevance_common_config"
+version = "1.9.0"
+dependencies = [
+ "base64 0.22.1",
+ "config",
+ "idevance_common_error",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
+name = "idevance_common_consul"
+version = "1.9.0"
+dependencies = [
+ "once_cell",
+ "prometheus",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "idevance_common_crypto"
+version = "1.9.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "async-trait",
+ "blake3",
+ "hex",
+ "hmac",
+ "idevance_common_error",
+ "rand 0.8.6",
+ "rsa",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "idevance_common_db"
+version = "1.9.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "idevance_common_error",
+ "idevance_jwt_ctx",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "utoipa",
+]
+
+[[package]]
+name = "idevance_common_error"
+version = "1.9.0"
+dependencies = [
+ "axum 0.8.9",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+]
+
+[[package]]
+name = "idevance_common_event"
+version = "1.9.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures-util",
+ "idevance_common_db",
+ "idevance_common_telemetry",
+ "lapin",
+ "opentelemetry",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "testcontainers",
+ "testcontainers-modules",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "uuid",
+]
+
+[[package]]
+name = "idevance_common_health"
+version = "1.9.0"
+dependencies = [
+ "axum 0.8.9",
+ "http-body-util",
+ "once_cell",
+ "prometheus",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower 0.5.3",
+ "tracing",
+]
+
+[[package]]
+name = "idevance_common_http"
+version = "1.9.0"
+dependencies = [
+ "axum 0.8.9",
+ "bytes",
+ "dashmap",
+ "futures",
+ "idevance_common_error",
+ "rand 0.8.6",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "idevance_common_jwt"
+version = "1.9.0"
+dependencies = [
+ "chrono",
+ "jsonwebtoken",
+ "jwt-simple",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
+name = "idevance_common_log"
+version = "1.9.0"
+dependencies = [
+ "axum 0.8.9",
+ "idevance_common_error",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower 0.5.3",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "idevance_common_ratelimit"
+version = "1.9.0"
+dependencies = [
+ "axum 0.8.9",
+ "chrono",
+ "prometheus",
+ "redis",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "idevance_common_telemetry"
+version = "1.9.0"
+dependencies = [
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "idevance_common_telemetry_axum"
+version = "1.9.0"
+dependencies = [
+ "axum 0.8.9",
+ "hex",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "rand 0.8.6",
+ "regex",
+ "tokio",
+ "tower 0.5.3",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "idevance_common_validator"
+version = "1.9.0"
+
+[[package]]
+name = "idevance_file_sdk"
+version = "1.9.0"
+dependencies = [
+ "chrono",
+ "idevance_http_client",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "idevance_http_client"
+version = "1.10.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-core",
+ "hex",
+ "http",
+ "reqwest",
+ "rustls 0.23.40",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
+name = "idevance_iam_sdk"
+version = "1.9.0"
+dependencies = [
+ "chrono",
+ "idevance_http_client",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "idevance_jwt_ctx"
+version = "1.9.0"
+dependencies = [
+ "axum 0.8.9",
+ "base64 0.22.1",
+ "chrono",
+ "idevance_common_jwt",
+ "jsonwebtoken",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tower 0.5.3",
+ "tracing",
+]
+
+[[package]]
+name = "idevance_notification_sdk"
+version = "1.9.0"
+dependencies = [
+ "chrono",
+ "idevance_http_client",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "idevance_token_sdk"
+version = "1.9.0"
+dependencies = [
+ "idevance_http_client",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "wiremock",
+]
 
 [[package]]
 name = "idna"
@@ -3874,17 +3874,17 @@ dependencies = [
  "axum 0.8.9",
  "bytes",
  "chrono",
- "digua_authz",
- "digua_common_consul",
- "digua_common_db",
- "digua_common_event",
- "digua_common_http",
- "digua_common_jwt",
- "digua_common_ratelimit",
- "digua_common_telemetry",
- "digua_common_telemetry_axum",
- "digua_jwt_ctx",
  "futures",
+ "idevance_authz",
+ "idevance_common_consul",
+ "idevance_common_db",
+ "idevance_common_event",
+ "idevance_common_http",
+ "idevance_common_jwt",
+ "idevance_common_ratelimit",
+ "idevance_common_telemetry",
+ "idevance_common_telemetry_axum",
+ "idevance_jwt_ctx",
  "opentelemetry",
  "prometheus",
  "rand 0.8.6",
@@ -6309,20 +6309,20 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
- "digua_authz",
- "digua_common",
- "digua_common_cache",
- "digua_common_consul",
- "digua_common_db",
- "digua_common_http",
- "digua_common_jwt",
- "digua_common_telemetry",
- "digua_common_telemetry_axum",
- "digua_jwt_ctx",
  "hex",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "idevance_authz",
+ "idevance_common",
+ "idevance_common_cache",
+ "idevance_common_consul",
+ "idevance_common_db",
+ "idevance_common_http",
+ "idevance_common_jwt",
+ "idevance_common_telemetry",
+ "idevance_common_telemetry_axum",
+ "idevance_jwt_ctx",
  "jwt-simple",
  "mockall",
  "opentelemetry",

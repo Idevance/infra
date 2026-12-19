@@ -4,8 +4,8 @@
 //! - 01~04 / 17~18：占位符编号与 bind 计数契约；
 //! - 05~16：字面量 / 注释 / dollar-quote 的状态机迁移（`?` 落在字面量内必须报错）。
 
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::sql::{count_placeholders, render, LiteralKind, SqlRenderError};
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::sql::{count_placeholders, render, LiteralKind, SqlRenderError};
 
 fn pg(sql: &str) -> Result<String, SqlRenderError> {
     let rq = render(sql, DialectKind::Postgres)?;
