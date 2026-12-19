@@ -204,9 +204,9 @@ fn format_error_body(body: &[u8]) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// Status gate for every request path in this SDK: JSON calls via
-/// KudiWebClient (through [`ensure_success`]), multipart upload and binary
-/// download via the dedicated bytes client. Transport errors never reach
+/// Status gate for every request path in this SDK: JSON calls, multipart
+/// upload, and binary download all use the shared KudiWebClient transport.
+/// Transport errors never reach
 /// this function — they already surface as `SdkError::Network` from the
 /// transport layer — so a status-derived error is always distinguishable
 /// from a network failure. Classification itself is delegated to the single
