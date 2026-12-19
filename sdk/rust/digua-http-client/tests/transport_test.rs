@@ -512,9 +512,10 @@ async fn post_form_does_not_follow_redirects() {
     let response = transport
         .post_form(
             &source.uri(),
-            &std::collections::HashMap::from([
-                ("client_secret".to_string(), "DO_NOT_FORWARD_SENTINEL".to_string()),
-            ]),
+            &std::collections::HashMap::from([(
+                "client_secret".to_string(),
+                "DO_NOT_FORWARD_SENTINEL".to_string(),
+            )]),
         )
         .await
         .expect("redirect response should be surfaced, not followed");
@@ -555,7 +556,6 @@ async fn text_response_at_one_mib_is_accepted() {
         .expect("response at exact limit should succeed");
     assert_eq!(response.body.len(), 1024 * 1024);
 }
-
 
 #[tokio::test]
 async fn chunked_text_response_over_one_mib_is_rejected_without_content_length() {
