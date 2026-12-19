@@ -555,3 +555,23 @@ async fn text_response_at_one_mib_is_accepted() {
         .expect("response at exact limit should succeed");
     assert_eq!(response.body.len(), 1024 * 1024);
 }
+
+
+#[tokio::test]
+async fn chunked_text_response_over_one_mib_is_rejected_without_content_length() {
+    let payload = "x".repeat(1024 * 1024 + 1);
+    let chunk_size = format!("{:X}", payload.len());
+    let wire = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{}\r\n{}\r\n0\r\n\r\n",
+        chunk_size, payload
+    );
+    let server = FakeServer::new(vec![wire.into_bytes()]);
+    let err = transport(0, false)
+        .get(&server.url, None)
+        .await
+        .expect_err("chunked response over the limit must fail");
+    let rendered = format!("{err:?} {err}");
+    assert!(rendered.contains("limit") || rendered.contains("exceeds"));
+    let total = server.shutdown();
+    assert_eq!(total, 1);
+}
