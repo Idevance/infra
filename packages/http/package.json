@@ -36,6 +36,6 @@
   "license": "Apache-2.0",
   "private": false,
   "publishConfig": {
-    "registry": "http://192.168.2.12:14873/"
+    "registry": "http://10.1.1.12:14873/"
   }
 }

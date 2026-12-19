@@ -16,6 +16,10 @@
   走 `CARGO_PKG_VERSION`）同步再生成。
 - **SDK / libs 包版本不动**（release.toml 既定解耦原则，下游按包升级）：
   `digua_http_client` / `digua_file_sdk` 维持 1.10.0，其余 libs/* 与 npm / java 包维持 1.9.0。
+- **发布目标随 2026-12-19 Idevance 内网迁移调整**（192.168.2.* → 10.1.1.*，末位不变）：
+  服务镜像 → `harbor.kudi.inter:8000/idevance`（Harbor）；Rust crates →
+  `crates.kudi.inter:16444`（Kellnr，原 192.168.2.12:16444）；npm → `http://10.1.1.12:14873/`；
+  Java Reposilite → `10.1.1.12:18181`。base/builder 镜像仍从 zhcoder 拉取（未迁移）。
 - **旧 tag `v1.0.0` 已处置（Owner 方案 A，2026-12-19）**：历史 tag（2026-07-13，指向
   60c2e8b7）已从远程与本地删除；该提交仍是 main 历史的祖先（零数据损失），本地保留备份
   ref `refs/backup/old-v1.0.0-20260713`（指向原 tag 对象 9756027f）。正式发布直接打

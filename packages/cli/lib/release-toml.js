@@ -15,13 +15,14 @@ const path = require('node:path');
 
 const RELEASE_FILE = 'release.toml';
 
-const DEFAULT_REGISTRY_HOST = 'zhcoder-docker-registry.com:8000';
-const DEFAULT_REGISTRY_REPO = 'micro-server';
+const DEFAULT_REGISTRY_HOST = 'harbor.kudi.inter:8000';
+const DEFAULT_REGISTRY_REPO = 'idevance';
 // 缺省 SDK 目标同样指向内部 Registry（kellnr / 内部 npm）——任何路径都
 // 不允许隐式回退到 crates.io / npmjs.org 等公开 registry。
+// 2026-12-19 内网迁移：kellnr → crates.kudi.inter（10.1.1.12），npm → 10.1.1.12。
 const DEFAULT_SDK = {
   rustRegistry: 'kellnr',
-  npmRegistry: 'http://192.168.2.12:14873/',
+  npmRegistry: 'http://10.1.1.12:14873/',
   // java 无 CLI 级配置：仓库 URL 与快照路由由 sdk/java/pom.xml 的
   // reposilite-publishing profile（distributionManagement）决定，认证靠
   // ~/.m2/settings.xml 的 reposilite-repository-{releases,snapshots} server id。

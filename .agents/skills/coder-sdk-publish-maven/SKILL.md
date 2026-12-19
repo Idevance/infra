@@ -14,7 +14,7 @@ Java SDK（`sdk/java/`，多模块，groupId `io.github.luqizheng`）发布走�
 
 | 流水线 | 目标 | 入口 | 版本格式 |
 | --- | --- | --- | --- |
-| **内网 Reposilite** | `http://192.168.2.12:18181/releases|snapshots` | `node packages/cli/bin/coder.js release sdk java [--dry-run]` | pom `<version>` 原样（release / `-SNAPSHOT` 皆可） |
+| **内网 Reposilite** | `http://10.1.1.12:18181/releases|snapshots` | `node packages/cli/bin/coder.js release sdk java [--dry-run]` | pom `<version>` 原样（release / `-SNAPSHOT` 皆可） |
 | **公网 Maven Central** | Sonatype Central | `.github/workflows/java-sdk-maven-central.yml`（`vMAJOR.MINOR.PATCH` tag 触发） | 严格三段，不带 `-SNAPSHOT` |
 
 ## 内网发布（coder CLI）
@@ -67,7 +67,7 @@ mvn -f sdk/java/pom.xml -Preposilite-publishing deploy -DskipTests
 5. **验证**：
 
 ```bash
-curl -fsSL http://192.168.2.12:18181/releases/io/digua/digua-sdk-parent/1.8.6/digua-sdk-parent-1.8.6.pom | head -20
+curl -fsSL http://10.1.1.12:18181/releases/io/digua/digua-sdk-parent/1.8.6/digua-sdk-parent-1.8.6.pom | head -20
 ```
 
 ### 预检脚本（可选）
@@ -102,7 +102,7 @@ pom profile 方案（本文件现状），回归由 `packages/cli/test/release.t
 ## URL 权威源
 
 唯一权威：`sdk/java/pom.xml` `<distributionManagement>`
-（`http://192.168.2.12:18181/releases|snapshots`）。
+（`http://10.1.1.12:18181/releases|snapshots`）。
 `sdk/java/README.md` 已按 Maven Central 流程重写（坐标 `io.github.luqizheng`），
 与 pom 无漂移。
 

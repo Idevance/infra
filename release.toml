@@ -22,15 +22,19 @@
 
 [registry]
 # 平台镜像仓库（服务镜像统一在 <host>/<repo>/<service> 下）
-host = "zhcoder-docker-registry.com:8000"
-repo = "micro-server"
+# 2026-12-19 Owner 指示：内网镜像目标迁移至 harbor（Harbor，10.1.1.182:8000），
+# 项目路径 idevance；旧 zhcoder-docker-registry.com:8000/micro-server 不再使用。
+# 注意：base/builder 镜像（official/*、builder/*）仍从 zhcoder 拉取，未迁移。
+host = "harbor.kudi.inter:8000"
+repo = "idevance"
 
 [sdk]
 # SDK 发布目标（release sdk 使用；值必须显式写明，禁止留空回退到公开 registry）
 # Rust crates → 内部 Kellnr（.cargo/config.toml 的 [source.kellnr] 提供地址）
 rust_registry = "kellnr"
 # npm 包 → 内部 npm Registry（AGENTS.md「npm 包发布规则」的唯一发布目标）
-npm_registry = "http://192.168.2.12:14873/"
+# 2026-12-19 内网迁移：192.168.2.* → 10.1.1.*（末位不变），Verdaccio 随主机迁移。
+npm_registry = "http://10.1.1.12:14873/"
 # Java SDK 无 CLI 级配置：`coder release sdk java` 激活 sdk/java/pom.xml 的
 # reposilite-publishing profile，仓库 URL 与快照路由由其 <distributionManagement>
 # 决定；认证在 ~/.m2/settings.xml 配 <server id="reposilite-repository-releases">

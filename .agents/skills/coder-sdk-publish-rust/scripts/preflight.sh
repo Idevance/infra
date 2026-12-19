@@ -25,7 +25,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILL_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 REPO_ROOT="$(cd "${SKILL_DIR}/../.." && pwd)"
 
-KELLNR_REGISTRY="http://192.168.2.12:16444"
+KELLNR_REGISTRY="http://crates.kudi.inter:16444"
 
 # Layer 0..2 拓扑顺序（与 coder release publish rust 的 LIBS_ORDER 一致）
 LIBS_CRATES=(

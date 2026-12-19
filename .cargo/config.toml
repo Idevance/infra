@@ -1,13 +1,18 @@
 # crates.io is the default source for public Rust dependencies.
 # Private crates are published to kellnr and can be selected explicitly with
 # cargo publish --registry kellnr or cargo add/update --registry kellnr.
+# 2026-12-19 内网迁移：kellnr 192.168.2.12 → 10.1.1.12，DNS 名 crates.kudi.inter。
+# ⚠️ 该 kellnr 实例 config.json 仍自报 dl/api = http://crates.kudi.repos:16444，
+# 而 crates.kudi.repos 的 DNS 仍指向旧地址 192.168.2.12（已失联）——cargo 走 sparse
+# 索引解析正常，但 .crate 下载会挂死，需服务端把对外 URL 改为 crates.kudi.inter
+# （或 DNS 将 crates.kudi.repos 指到 10.1.1.12）。cargo publish 不走 dl，不受影响。
 
 [registries.kellnr]
-index = "sparse+http://192.168.2.12:16444/api/v1/crates/"
+index = "sparse+http://crates.kudi.inter:16444/api/v1/crates/"
 protocol = "sparse"
 
 [source.kellnr]
-registry = "sparse+http://192.168.2.12:16444/api/v1/crates/"
+registry = "sparse+http://crates.kudi.inter:16444/api/v1/crates/"
 
 [net]
 git-fetch-with-cli = true

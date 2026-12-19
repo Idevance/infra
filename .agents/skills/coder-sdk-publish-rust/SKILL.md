@@ -14,7 +14,7 @@ description: |
 # coder-sdk-publish-rust Skill
 
 Publish Rust crates to the private **kellnr** registry
-(`http://192.168.2.12:16444`). Two independent pipelines:
+(`http://crates.kudi.inter:16444`). Two independent pipelines:
 
 | Pipeline | Crates | Command | Script |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@ What the preflight checks:
 1. `cargo` and `node` are on PATH
 2. `CARGO_REGISTRIES_KELLNR_TOKEN` env var is set (the script prints the
    `cargo login` instructions if it isn't)
-3. `http://192.168.2.12:16444/` is reachable
+3. `http://crates.kudi.inter:16444/` is reachable
 4. For `libs`: all 17 expected crate directories exist under `libs/`
    and every `Cargo.toml` has `description` and `license` fields
 5. For `sdk`: all 7 expected crate directories exist under `sdk/rust/`
@@ -185,7 +185,7 @@ cargo search digua_common_error --registry kellnr
 cargo search digua_audit_sdk --registry kellnr
 
 # Or via curl (kellnr exposes an HTML index)
-curl -fsSL http://192.168.2.12:16444/api/v1/crates/digua_common_error | head
+curl -fsSL http://crates.kudi.inter:16444/api/v1/crates/digua_common_error | head
 ```
 
 ## Troubleshooting
@@ -194,7 +194,7 @@ curl -fsSL http://192.168.2.12:16444/api/v1/crates/digua_common_error | head
 | --- | --- | --- |
 | `cargo: command not found` | Rust toolchain missing | `rustup install stable && rustup default stable` |
 | `error: failed to authenticate` | Token missing/expired | `cargo login --registry kellnr` (paste token) |
-| `error: failed to get ... as a dependency of package ...` | Network/DNS issue with kellnr | `curl -v http://192.168.2.12:16444/` |
+| `error: failed to get ... as a dependency of package ...` | Network/DNS issue with kellnr | `curl -v http://crates.kudi.inter:16444/` |
 | `error: API error (Forbidden): crate ... already exists at version ...` | Idempotent re-run — safe | Re-running skips it; no action needed |
 | `error: failed to verify package ...` of ... `Cargo.lock` is missing | Workspace Cargo.lock not committed | `git checkout -- Cargo.lock && git commit -am "ci: refresh lockfile"` |
 | Script reports `version mismatch` but proceeds anyway | Mixed versions across 17 libs | Resolve all to target version, then re-run |

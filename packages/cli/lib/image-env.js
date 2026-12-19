@@ -64,8 +64,8 @@ const DEPLOY_UNITS = [
   { dir: path.join('examples', 'docker-deploy-full'), base: true },
 ];
 
-const DEFAULT_REGISTRY = 'zhcoder-docker-registry.com:8000';
-const DEFAULT_REPO = 'micro-server';
+const DEFAULT_REGISTRY = 'harbor.kudi.inter:8000';
+const DEFAULT_REPO = 'idevance';
 
 // ── 版本号归一 ───────────────────────────────────────────────────────────────
 // CI 推送时用 ${CI_COMMIT_TAG#v} 剥掉 v，registry 里没有 v 前缀的 tag。
