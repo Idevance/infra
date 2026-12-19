@@ -1,8 +1,12 @@
 use crate::cache::ServiceTokenCache;
 use crate::error::KudiHttpError;
 use crate::fetcher::ClientCredentialsFetcher;
+use crate::headers::HttpRequestOptions;
+use crate::multipart::MultipartForm;
 use crate::options::KudiHttpOptions;
-use crate::transport::{HttpResponse, HttpTransport, ReqwestTransport};
+use crate::stream::HttpStreamResponse;
+use crate::transport::{HttpBytesResponse, HttpResponse, HttpTransport, ReqwestTransport};
+use bytes::Bytes;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -220,5 +224,68 @@ impl KudiWebClient {
     ) -> Result<HttpResponse, KudiHttpError> {
         let bearer = self.resolve_bearer(bearer).await?;
         self.transport.delete(url, bearer.as_deref()).await
+    }
+
+    // ==== HTTP-01 v0.3 §5.2/§5.3 facade ====
+    //
+    // 每个方法恰好调用一次 `resolve_bearer(...)`，随后把解析结果作为
+    // `Option<&str>` 传给匹配的 transport 操作；显式 bearer 实参优先于
+    // 配置的 Client Credentials 缓存（与既有方法一致）。不在新方法中
+    // 复制任何 token-cache 逻辑。
+
+    /// GET 任意字节响应（缓冲完整 body；大文件请用 [`KudiWebClient::get_stream`]）。
+    pub async fn get_bytes(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+        options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        let bearer = self.resolve_bearer(bearer).await?;
+        self.transport
+            .get_bytes(url, bearer.as_deref(), options)
+            .await
+    }
+
+    /// POST 任意字节 body（缓冲完整响应 body）。
+    pub async fn post_bytes(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+        body: Bytes,
+        options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        let bearer = self.resolve_bearer(bearer).await?;
+        self.transport
+            .post_bytes(url, bearer.as_deref(), body, options)
+            .await
+    }
+
+    /// multipart 表单上传（缓冲完整响应 body；boundary 由 transport
+    /// encoder 生成）。
+    pub async fn post_multipart(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+        form: MultipartForm,
+        options: &HttpRequestOptions,
+    ) -> Result<HttpBytesResponse, KudiHttpError> {
+        let bearer = self.resolve_bearer(bearer).await?;
+        self.transport
+            .post_multipart(url, bearer.as_deref(), form, options)
+            .await
+    }
+
+    /// 流式 GET：status/header 立即返回，body 所有权转移给调用方；
+    /// 绝对 deadline 覆盖整个流生命周期。
+    pub async fn get_stream(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+        options: &HttpRequestOptions,
+    ) -> Result<HttpStreamResponse, KudiHttpError> {
+        let bearer = self.resolve_bearer(bearer).await?;
+        self.transport
+            .get_stream(url, bearer.as_deref(), options)
+            .await
     }
 }
