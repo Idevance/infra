@@ -56,7 +56,6 @@ impl ClientCredentialsFetcher {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,9 +116,21 @@ mod tests {
         assert!(matches!(err, KudiHttpError::Auth { details: None, .. }));
         let debug = format!("{err:?}");
         let display = err.to_string();
-        assert!(!debug.contains(refresh_token), "Debug leaked refresh token: {debug}");
-        assert!(!display.contains(refresh_token), "Display leaked refresh token: {display}");
-        assert!(!debug.contains(client_secret), "Debug leaked client secret: {debug}");
-        assert!(!display.contains(client_secret), "Display leaked client secret: {display}");
+        assert!(
+            !debug.contains(refresh_token),
+            "Debug leaked refresh token: {debug}"
+        );
+        assert!(
+            !display.contains(refresh_token),
+            "Display leaked refresh token: {display}"
+        );
+        assert!(
+            !debug.contains(client_secret),
+            "Debug leaked client secret: {debug}"
+        );
+        assert!(
+            !display.contains(client_secret),
+            "Display leaked client secret: {display}"
+        );
     }
 }
