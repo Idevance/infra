@@ -70,7 +70,9 @@ classifier:
 | other non-2xx (304, 405, ...) | `HttpStatus` |
 | connect / send / body-read failure | `Network` (transport only) |
 
-The error response body is preserved in the variant's `details` field.
-For binary downloads returning a non-UTF-8 error payload, `details`
-records `<non-utf8 body: N bytes, hex=...>` (preview capped at 256 bytes)
-instead of dropping the body.
+Server-controlled response bodies are untrusted and deliberately
+discarded: `details` is always `None` for errors produced by the shared
+classifier, and neither `Debug` nor `Display` output ever contains
+response-body content. This prevents tokens, refresh tokens or
+`client_secret` echoed by a misbehaving server from leaking through
+public error values.

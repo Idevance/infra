@@ -141,8 +141,7 @@ impl FileClient {
             .await
             .map_err(|e| SdkError::Network(format!("file download: {}", e)))?;
         if !(200..300).contains(&resp.status) {
-            let body_text = format_error_body(&resp.body);
-            ensure_status(resp.status, &body_text, "file download")?;
+            ensure_status(resp.status, "", "file download")?;
         }
         let content_type = resp
             .headers
@@ -170,42 +169,6 @@ impl FileClient {
     }
 }
 
-/// Maximum number of raw bytes rendered as hex in `SdkError::details` when
-/// an HTTP error response body is not valid UTF-8.
-const NON_UTF8_ERROR_BODY_PREVIEW_BYTES: usize = 256;
-
-/// Format an HTTP error response body for `SdkError::details`.
-///
-/// Valid UTF-8 is returned verbatim. Non-UTF-8 payloads are rendered as an
-/// explicit diagnostic marker with total byte length and lowercase hex preview
-/// (capped at [`NON_UTF8_ERROR_BODY_PREVIEW_BYTES`]) so binary error bodies
-/// are never silently dropped to an empty string.
-fn format_error_body(body: &[u8]) -> std::borrow::Cow<'_, str> {
-    if let Ok(text) = std::str::from_utf8(body) {
-        return std::borrow::Cow::Borrowed(text);
-    }
-    let shown = body.len().min(NON_UTF8_ERROR_BODY_PREVIEW_BYTES);
-    let mut hex = String::with_capacity(shown * 2);
-    for b in &body[..shown] {
-        use std::fmt::Write as _;
-        let _ = write!(&mut hex, "{:02x}", b);
-    }
-    if body.len() > shown {
-        std::borrow::Cow::Owned(format!(
-            "<non-utf8 body: {} bytes, hex[..{}]={}>",
-            body.len(),
-            shown,
-            hex
-        ))
-    } else {
-        std::borrow::Cow::Owned(format!(
-            "<non-utf8 body: {} bytes, hex={}>",
-            body.len(),
-            hex
-        ))
-    }
-}
-
 /// Status gate for every request path in this SDK: JSON calls, multipart
 /// upload, and binary download all use the shared KudiWebClient transport.
 /// Transport errors never reach
@@ -214,7 +177,7 @@ fn format_error_body(body: &[u8]) -> std::borrow::Cow<'_, str> {
 /// from a network failure. Classification itself is delegated to the single
 /// shared `digua_http_client::classify_status_error` (FIX1 kept the exact
 /// same mapping: 404→NotFound, 409→Conflict, unknown→HttpStatus), with the
-/// response body preserved in `details` for diagnostics.
+/// response body deliberately excluded from public errors to prevent credential or sensitive-data leakage.
 fn ensure_status(status: u16, body: &str, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&status) {
         return Ok(());

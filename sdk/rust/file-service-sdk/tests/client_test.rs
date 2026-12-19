@@ -307,8 +307,8 @@ fn assert_matches_status(status: u16, err: &SdkError) {
     );
 }
 
-/// The error response body must survive into `details` for diagnostics.
-fn assert_details_preserved(err: &SdkError, marker: &str) {
+/// Server-controlled response bodies must not be retained in public errors.
+fn assert_details_redacted(err: &SdkError, marker: &str) {
     let details = match err {
         SdkError::Auth { details, .. }
         | SdkError::Validation { details, .. }
@@ -319,7 +319,9 @@ fn assert_details_preserved(err: &SdkError, marker: &str) {
         | SdkError::HttpStatus { details, .. } => details,
         other => panic!("unexpected variant {:?}", other),
     };
-    assert_eq!(details.as_deref(), Some(marker));
+    assert_eq!(details, &None);
+    assert!(!format!("{err:?}").contains(marker));
+    assert!(!format!("{err}").contains(marker));
 }
 
 async fn mock_for_status(method_str: &str, path_str: &str, status: u16) -> (MockServer, Mock) {
@@ -346,7 +348,7 @@ async fn json_path_classifies_http_statuses() {
         let err = client.get_file_info("f-1").await.unwrap_err();
         assert_matches_status(status, &err);
         if status != 304 {
-            assert_details_preserved(&err, &format!("boom-{}", status));
+            assert_details_redacted(&err, &format!("boom-{}", status));
         }
     }
 }
@@ -391,7 +393,7 @@ async fn multipart_upload_classifies_http_statuses() {
             .unwrap_err();
         assert_matches_status(status, &err);
         if status != 304 {
-            assert_details_preserved(&err, &format!("boom-{}", status));
+            assert_details_redacted(&err, &format!("boom-{}", status));
         }
     }
 }
@@ -405,7 +407,7 @@ async fn binary_download_classifies_http_statuses() {
         let err = client.download_file("f-1").await.unwrap_err();
         assert_matches_status(status, &err);
         if status != 304 {
-            assert_details_preserved(&err, &format!("boom-{}", status));
+            assert_details_redacted(&err, &format!("boom-{}", status));
         }
     }
 }
@@ -419,8 +421,9 @@ async fn download_error_response_is_error_not_file_content() {
     let client = bearer_client(&server, "test.jwt");
     let err = client.download_file("f-1").await.unwrap_err();
     assert!(matches!(err, SdkError::NotFound { .. }));
-    // The success-shape struct would have surfaced "boom-404" as bytes.
-    assert!(format!("{:?}", err).contains("boom-404"));
+    // Server-controlled body text must not be retained in Debug or details.
+    assert!(!format!("{:?}", err).contains("boom-404"));
+    assert!(!format!("{}", err).contains("boom-404"));
 }
 
 /// Connect failures on all three paths stay `Network` — they are transport
@@ -608,7 +611,7 @@ fn assert_matches_status_rejects_misclassified_variants() {
 /// details instead of being silently replaced with an empty string, while
 /// keeping exact HTTP status classification unchanged.
 #[tokio::test]
-async fn binary_download_non_utf8_error_body_preserves_diagnostics() {
+async fn binary_download_non_utf8_error_body_is_redacted() {
     let raw_bytes: Vec<u8> = vec![0xff, 0xfe, 0x00, 0x80];
     let expected_details = "<non-utf8 body: 4 bytes, hex=fffe0080>";
 
@@ -626,7 +629,7 @@ async fn binary_download_non_utf8_error_body_preserves_diagnostics() {
         let client = bearer_client(&server, "test.jwt");
         let err = client.download_file("f-bin-err").await.unwrap_err();
         assert_matches_status(status, &err);
-        assert_details_preserved(&err, expected_details);
+        assert_details_redacted(&err, expected_details);
     }
 
     // Mixed ASCII + invalid UTF-8 bytes must also preserve exact hex bytes.
@@ -640,7 +643,7 @@ async fn binary_download_non_utf8_error_body_preserves_diagnostics() {
     let client = bearer_client(&server, "test.jwt");
     let err = client.download_file("f-mixed-err").await.unwrap_err();
     assert_matches_status(503, &err);
-    assert_details_preserved(
+    assert_details_redacted(
         &err,
         "<non-utf8 body: 12 bytes, hex=757073747265616dff657272>",
     );
@@ -661,7 +664,7 @@ async fn binary_download_non_utf8_error_body_preserves_diagnostics() {
         "<non-utf8 body: 300 bytes, hex[..256]=ff{}>",
         "ab".repeat(255)
     );
-    assert_details_preserved(&err, &expected_big);
+    assert_details_redacted(&err, &expected_big);
 }
 
 /// Normal 200 binary downloads containing arbitrary non-UTF-8 bytes must return

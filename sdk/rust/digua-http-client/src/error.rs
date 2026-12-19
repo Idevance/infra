@@ -97,13 +97,18 @@ pub type RateLimitError = KudiHttpError;
 ///
 /// A status-derived error is *never* classified as `Network`: `Network` is
 /// reserved for transport failures (connect/send/read), where the server
-/// never produced a response. The response body is preserved verbatim in
-/// `details` and `op` names the failed SDK operation.
+/// never produced a response. Server-controlled response bodies are deliberately
+/// discarded: `details` remains in the public variants for source compatibility
+/// but is always `None` for errors created by this classifier. `op` names the
+/// failed SDK operation.
 ///
 /// The only deliberate deviation lives in `IamClient::logout`, which treats
 /// 401/403 as idempotent success *before* reaching this classifier.
 pub fn classify_status_error(status: u16, body: &str, op: &str) -> KudiHttpError {
-    let details = Some(body.to_string());
+    // Response bodies are untrusted and may contain credentials or tokens.
+    // Never retain them in a public error value (including Debug output).
+    let _ = body;
+    let details = None;
     let message = format!("{}: HTTP {}", op, status);
     match status {
         400 | 422 => KudiHttpError::Validation {

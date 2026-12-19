@@ -393,8 +393,10 @@ async fn non_empty_success_body_is_preserved() {
 
 #[tokio::test]
 async fn error_status_body_is_preserved_for_upstream_classification() {
-    // 4xx/5xx bodies must survive so ensure_success/classify_status_error can
-    // put them into SdkError::details.
+    // 4xx/5xx bodies must survive at the transport layer (raw `HttpResponse`)
+    // so upstream callers can inspect or log them if they choose. The shared
+    // classifier `classify_status_error` never retains them in public error
+    // `details` — see `classify_status_test.rs` for the redaction contract.
     for status in [400u16, 404, 409, 429, 500] {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
