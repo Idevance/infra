@@ -98,7 +98,9 @@ impl FileClient {
                 MultipartPart {
                     name: "metadata".into(),
                     filename: None,
-                    content_type: None,
+                    // Match reqwest::multipart::Part::text from the previous
+                    // implementation, including its UTF-8 text media type.
+                    content_type: Some("text/plain; charset=utf-8".into()),
                     body: meta_json.into(),
                 },
                 MultipartPart {
