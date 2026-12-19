@@ -153,3 +153,12 @@ If you need per-call default headers (e.g. `X-Tenant-Id`, `X-Trace-Id`), build
 them into the path or merge them into a `reqwest::header::HeaderMap` and pass
 it via `client.get_with_bearer(...)` style usage — `HttpTransport` is trait-
 sealed to avoid leaking reqwest-specific concepts into this crate.
+
+
+## HTTP-04 security hardening
+
+- **Error bodies are not retained**: status-classified errors and token-response validation errors do not store server-controlled response bodies in `details`. The public field remains for source compatibility and is `None` for these paths. Do not add raw response bodies to error variants or logs.
+- **Redirects are disabled**: the shared reqwest client surfaces 3xx responses instead of following them. This prevents credential-bearing token form POSTs from being replayed to a redirect destination. Callers must handle redirects explicitly.
+- **Text response cap**: buffered text responses are collected incrementally and limited to 1 MiB. Oversized responses fail with a safe network error. Binary and caller-owned streaming response APIs are unchanged.
+- **Diagnostic URL redaction**: username, password, query and fragment are removed. Invalid URLs are represented by a fixed placeholder rather than echoed.
+- **Token endpoint trust boundary**: the default token endpoint uses HTTP. Deployments MUST provide an authenticated, integrity-protected and confidential service-to-service channel (for example, a verified service mesh with mutual authentication and encryption) for the hop carrying client credentials. The repository alone does not establish that production deployments meet this requirement. Do not treat network location or cluster membership alone as transport security; deployment owners must verify and document the actual protection.
