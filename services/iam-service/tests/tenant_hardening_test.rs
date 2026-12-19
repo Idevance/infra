@@ -5,9 +5,6 @@ mod common;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use idevance_common_cache::MemoryCache;
-use idevance_common_event::MySqlOutboxRepo;
-use idevance_jwt_ctx::{Principal, TenantScope};
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -16,6 +13,9 @@ use iam_service::error::IamError;
 use iam_service::service::token_forward::TokenForwardClient;
 use iam_service::service::{AuthService, TenantService, UserService};
 use iam_service::state::AppState;
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_jwt_ctx::{Principal, TenantScope};
 use std::sync::Arc;
 
 const PREFIX: &str = "superpowers:";

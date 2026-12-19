@@ -1,6 +1,6 @@
 use bytes::Bytes;
-use idevance_common_error::AppResult;
 use futures::Stream;
+use idevance_common_error::AppResult;
 use std::pin::Pin;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, std::io::Error>> + Send>>;

@@ -9,8 +9,6 @@
 
 mod common;
 
-use idevance_common_cache::MemoryCache;
-use idevance_common_event::MySqlOutboxRepo;
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -19,6 +17,8 @@ use iam_service::error::IamError;
 use iam_service::service::token_forward::TokenForwardClient;
 use iam_service::service::TenantService;
 use iam_service::state::AppState;
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::MySqlOutboxRepo;
 use std::sync::Arc;
 
 const PREFIX: &str = "superpowers:";

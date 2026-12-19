@@ -17,8 +17,6 @@
 
 mod common;
 
-use idevance_common_cache::MemoryCache;
-use idevance_common_event::MySqlOutboxRepo;
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -26,6 +24,8 @@ use iam_service::dto::permission::CreatePermissionRequest;
 use iam_service::service::permission_svc::PermissionService;
 use iam_service::service::token_forward::TokenForwardClient;
 use iam_service::state::AppState;
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::MySqlOutboxRepo;
 use std::sync::Arc;
 
 struct Ctx {

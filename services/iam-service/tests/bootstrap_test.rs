@@ -13,9 +13,6 @@
 mod common;
 
 use axum::{body::Body, http::Request};
-use idevance_common_cache::MemoryCache;
-use idevance_common_db::{db_execute, db_fetch_one, DbPool};
-use idevance_common_event::MySqlOutboxRepo;
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -23,6 +20,9 @@ use iam_service::routes::build_router;
 use iam_service::service::bootstrap::BootstrapService;
 use iam_service::service::token_forward::TokenForwardClient;
 use iam_service::state::AppState;
+use idevance_common_cache::MemoryCache;
+use idevance_common_db::{db_execute, db_fetch_one, DbPool};
+use idevance_common_event::MySqlOutboxRepo;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;

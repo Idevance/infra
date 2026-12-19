@@ -2,9 +2,9 @@ use crate::ws_hub::WsHub;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::response::IntoResponse;
+use futures::{SinkExt, StreamExt};
 use idevance_common_jwt::JWKSCache;
 use idevance_jwt_ctx::{Principal, PrincipalStateProvider};
-use futures::{SinkExt, StreamExt};
 use std::sync::Arc;
 
 #[derive(Clone)]

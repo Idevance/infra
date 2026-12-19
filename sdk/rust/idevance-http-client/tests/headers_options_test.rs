@@ -256,8 +256,9 @@ async fn post_form_sets_urlencoded_content_type() {
         .mount(&server)
         .await;
 
-    let transport = idevance_http_client::transport::ReqwestTransport::new(IdevanceHttpOptions::default())
-        .expect("build transport");
+    let transport =
+        idevance_http_client::transport::ReqwestTransport::new(IdevanceHttpOptions::default())
+            .expect("build transport");
     let mut form = HashMap::new();
     form.insert("grant_type".to_string(), "client_credentials".to_string());
     form.insert("client_id".to_string(), "cid".to_string());

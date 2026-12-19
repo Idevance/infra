@@ -87,9 +87,10 @@ async fn pg_marker_probe_detects_existing_table() {
         .expect("probe_marker");
     assert!(found, "刚建的 marker table 必须被探测到");
 
-    let missing = idevance_common_db::migration_state::probe_marker(&pool, "pg_no_such_marker_table")
-        .await
-        .expect("probe_marker");
+    let missing =
+        idevance_common_db::migration_state::probe_marker(&pool, "pg_no_such_marker_table")
+            .await
+            .expect("probe_marker");
     assert!(!missing, "不存在的 marker table 必须返回 false");
 }
 

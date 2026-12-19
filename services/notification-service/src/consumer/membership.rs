@@ -21,7 +21,9 @@
 
 use std::time::Duration;
 
-use idevance_common_event::events::{IamUserDeptChanged, IamUserRoleAssigned, IamUserRoleUnassigned};
+use idevance_common_event::events::{
+    IamUserDeptChanged, IamUserRoleAssigned, IamUserRoleUnassigned,
+};
 use idevance_common_event::{
     span_from_envelope_trace_id, Consumer, Envelope, HandlerError, RabbitMqConsumer,
 };

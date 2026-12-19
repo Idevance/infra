@@ -45,7 +45,11 @@ impl HttpTransport for CountingTransport {
         })
     }
 
-    async fn get(&self, _url: &str, _bearer: Option<&str>) -> Result<HttpResponse, IdevanceHttpError> {
+    async fn get(
+        &self,
+        _url: &str,
+        _bearer: Option<&str>,
+    ) -> Result<HttpResponse, IdevanceHttpError> {
         Ok(HttpResponse {
             status: 200,
             body: "{}".into(),
@@ -87,8 +91,9 @@ async fn force_refresh_is_noop_without_credential() {
 fn base_url_round_trip() {
     let transport: Arc<dyn HttpTransport> = Arc::new(CountingTransport::default());
 
-    let via_with_base = IdevanceWebClient::with_transport(transport, IdevanceHttpOptions::default())
-        .with_base_url("https://gw.kudi.repos");
+    let via_with_base =
+        IdevanceWebClient::with_transport(transport, IdevanceHttpOptions::default())
+            .with_base_url("https://gw.kudi.repos");
     assert_eq!(via_with_base.base_url(), Some("https://gw.kudi.repos"));
 
     let via_builder = IdevanceWebClient::builder()

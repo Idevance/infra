@@ -6,12 +6,12 @@
 //! 与生产「env 优先」路径保持同一套合并逻辑，也不受并发测试的 env 竞争影响。
 #[cfg(test)]
 mod tests {
-    use idevance_common_cache::MemoryCache;
-    use idevance_common_event::MySqlOutboxRepo;
     use iam_service::config::DEFAULT_CONFIG_PATH;
     use iam_service::service::token_forward::TokenForwardClient;
     use iam_service::state::AppState;
     use iam_service::{load_config_with_env, Config};
+    use idevance_common_cache::MemoryCache;
+    use idevance_common_event::MySqlOutboxRepo;
     use std::sync::Arc;
 
     fn load_test_config() -> Config {

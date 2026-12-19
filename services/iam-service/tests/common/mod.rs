@@ -5,8 +5,8 @@
 //!    建独立 `test_<svc>_<pid>_<uuid>` database，跑 `iam_service::db::ensure_schema`。
 //!    用于 `scripts/run-tests-docker.js` 的共享模式（一个 mysql 容器供所有 service）。
 //! 2. 否则回退到本地 testcontainers 自己起一个 mysql 容器（保留 `cargo test` 单跑体验）。
-use idevance_common_jwt::sign_token;
 use iam_service::db;
+use idevance_common_jwt::sign_token;
 use sqlx::mysql::MySqlPool;
 use std::time::Duration;
 use testcontainers::runners::AsyncRunner;

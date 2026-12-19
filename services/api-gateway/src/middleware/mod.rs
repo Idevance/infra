@@ -262,13 +262,14 @@ pub async fn auth_middleware(
         }
     };
 
-    let claims_value = match idevance_common_jwt::verify_token(&token, &state.jwks_cache, None).await {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!(error = %e, "jwt verification failed");
-            return (StatusCode::UNAUTHORIZED, "Invalid or expired token").into_response();
-        }
-    };
+    let claims_value =
+        match idevance_common_jwt::verify_token(&token, &state.jwks_cache, None).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(error = %e, "jwt verification failed");
+                return (StatusCode::UNAUTHORIZED, "Invalid or expired token").into_response();
+            }
+        };
     let claims = extract_claims_from_value(&claims_value);
 
     // WP-IAM-SECURITY-01 FIX-C (IAM-P0-5): reject non-access tokens at the gateway.
