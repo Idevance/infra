@@ -120,6 +120,8 @@ mod tests {
             "https://svc:8443/v1"
         );
         assert_eq!(redact_url("https://alice@svc/v1"), "https://svc/v1");
+        assert_eq!(redact_url("https://:password@svc/v1"), "https://svc/v1");
+        assert_eq!(redact_url("https://alice:password@[::1]:8443/v1?q=x"), "https://[::1]:8443/v1");
     }
 
     #[test]
