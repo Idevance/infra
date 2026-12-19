@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use digua_http_client::client::KudiWebClient;
-use digua_http_client::{transport::HttpResponse, SdkError};
+use digua_http_client::{transport::HttpResponse, HeaderName, HttpRequestOptions, MultipartForm, MultipartPart, SdkError};
 
 use crate::model::{
     CreatePresignUrl, DownloadedFile, FileInfo, ListFilesQuery, PagedFiles, PresignUrlResponse,
@@ -14,9 +14,6 @@ pub struct FileClient {
     base_url: String,
     bearer: BearerSupplier,
     http: KudiWebClient,
-    /// Dedicated reqwest client for multipart/binary paths — the shared
-    /// KudiWebClient transport is String-body only.
-    bytes_http: reqwest::Client,
 }
 
 impl FileClient {
@@ -25,24 +22,18 @@ impl FileClient {
         F: Fn() -> Option<String> + Send + Sync + 'static,
     {
         let base_url = base_url.into().trim_end_matches('/').to_string();
+        // Preserve the previous bytes client's 5s connect and 60s total timeout.
+        // ReqwestTransport owns the no-proxy policy for mesh-internal requests.
         let http = KudiWebClient::builder()
+            .connect_timeout_ms(5_000)
+            .read_timeout_ms(60_000)
             .build()
-            .expect("kudi-http-client: reqwest build");
-        // Mesh-internal client: never route through a system proxy (a
-        // leaked http_proxy env on dev machines would hijack loopback/intranet
-        // calls — same rationale as the JWKS clients in iam/gateway).
-        let bytes_http = reqwest::Client::builder()
-            .no_proxy()
-            .connect_timeout(std::time::Duration::from_secs(5))
-            .timeout(std::time::Duration::from_secs(60))
-            .build()
-            .expect("file-sdk: reqwest build");
-        Self {
+            .expect("file-sdk: shared HTTP client build");
+Self {
             base_url,
             bearer: Arc::new(bearer_supplier),
             http,
-            bytes_http,
-        }
+}
     }
 
     pub fn base_url(&self) -> &str {
@@ -100,56 +91,33 @@ impl FileClient {
         let url = format!("{}/file/upload", self.base_url);
         let meta_json = serde_json::to_string(meta)
             .map_err(|e| SdkError::Network(format!("serialize UploadFileMeta: {}", e)))?;
-        let part = reqwest::multipart::Part::bytes(data).file_name(filename.to_string());
-        let form = reqwest::multipart::Form::new()
-            .text("metadata", meta_json)
-            .part("file", part);
-        let resp = self
-            .bytes_http
-            .post(&url)
-            .bearer_auth(self.require_bearer()?)
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|e| SdkError::Network(format!("file upload: {}", e)))?;
-        let (status, body) = split_text_response(resp, "file upload").await?;
-        ensure_status(status, &body, "file upload")?;
-        serde_json::from_str(&body)
-            .map_err(|e| SdkError::Network(format!("decode FileInfo: {}", e)))
+        let form = MultipartForm { parts: vec![
+            MultipartPart { name: "metadata".into(), filename: None, content_type: None, body: meta_json.into() },
+            MultipartPart { name: "file".into(), filename: Some(filename.to_string()), content_type: None, body: data.into() },
+        ]};
+        let resp = self.http.post_multipart(&url, Some(&self.require_bearer()?), form, &HttpRequestOptions::default())
+            .await.map_err(|e| SdkError::Network(format!("file upload: {}", e)))?;
+        let body = String::from_utf8_lossy(&resp.body);
+        ensure_status(resp.status, &body, "file upload")?;
+        serde_json::from_str(&body).map_err(|e| SdkError::Network(format!("decode FileInfo: {}", e)))
     }
 
     /// Binary download: `GET /file/{id}` (raw bytes, Content-Disposition
     /// filename parsed when present).
     pub async fn download_file(&self, id: &str) -> Result<DownloadedFile, SdkError> {
         let url = format!("{}/file/{}", self.base_url, url_encode_path(id));
-        let resp = self
-            .bytes_http
-            .get(&url)
-            .bearer_auth(self.require_bearer()?)
-            .send()
-            .await
-            .map_err(|e| SdkError::Network(format!("file download: {}", e)))?;
-        let status = resp.status().as_u16();
-        let headers = resp.headers().clone();
-        let body = resp
-            .bytes()
-            .await
-            .map_err(|e| SdkError::Network(format!("file download: read body: {}", e)))?
-            .to_vec();
-        if !(200..300).contains(&status) {
-            let body_text = format_error_body(&body);
-            ensure_status(status, &body_text, "file download")?;
+        let resp = self.http.get_bytes(&url, Some(&self.require_bearer()?), &HttpRequestOptions::default())
+            .await.map_err(|e| SdkError::Network(format!("file download: {}", e)))?;
+        if !(200..300).contains(&resp.status) {
+            let body_text = format_error_body(&resp.body);
+            ensure_status(resp.status, &body_text, "file download")?;
         }
-        let content_type = headers
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.to_string());
-        let filename = headers
-            .get(reqwest::header::CONTENT_DISPOSITION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_disposition_filename);
+        let content_type = resp.headers.get(HeaderName::from_static("content-type"))
+            .and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+        let filename = resp.headers.get(HeaderName::from_static("content-disposition"))
+            .and_then(|v| v.to_str().ok()).and_then(parse_disposition_filename);
         Ok(DownloadedFile {
-            bytes: body,
+            bytes: resp.body.to_vec(),
             content_type,
             filename,
         })
@@ -162,15 +130,6 @@ impl FileClient {
             details: None,
         })
     }
-}
-
-async fn split_text_response(resp: reqwest::Response, op: &str) -> Result<(u16, String), SdkError> {
-    let status = resp.status().as_u16();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| SdkError::Network(format!("{}: read body: {}", op, e)))?;
-    Ok((status, body))
 }
 
 /// Maximum number of raw bytes rendered as hex in `SdkError::details` when
