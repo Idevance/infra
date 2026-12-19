@@ -467,19 +467,17 @@ impl ReqwestTransport {
         let mut collected = Vec::new();
         let read_result = tokio::time::timeout_at(deadline, async {
             let mut response = response;
-            while let Some(chunk) = response.chunk().await? {
+            while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
                 if collected.len().saturating_add(chunk.len()) > MAX_TEXT_RESPONSE_BYTES {
-                    return Err(reqwest::Error::from(
-                        std::io::Error::new(std::io::ErrorKind::InvalidData, "response body limit exceeded")
-                    ));
+                    return Err(());
                 }
                 collected.extend_from_slice(&chunk);
             }
-            Ok::<(), reqwest::Error>(())
+            Ok::<(), ()>(())
         }).await;
         match read_result {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => {
+            Ok(Err(_)) => {
                 if tokio::time::Instant::now() >= deadline {
                     return Err(KudiHttpError::Network(REQUEST_TIMED_OUT.into()));
                 }
