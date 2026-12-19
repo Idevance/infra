@@ -55,3 +55,71 @@ impl ClientCredentialsFetcher {
         Ok(info)
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transport::{HttpResponse, HttpTransport};
+    use async_trait::async_trait;
+
+    struct TokenResponseTransport {
+        body: String,
+    }
+
+    #[async_trait]
+    impl HttpTransport for TokenResponseTransport {
+        async fn post_form(
+            &self,
+            _url: &str,
+            _form: &HashMap<String, String>,
+        ) -> Result<HttpResponse, KudiHttpError> {
+            Ok(HttpResponse {
+                status: 200,
+                body: self.body.clone(),
+            })
+        }
+
+        async fn post_json(
+            &self,
+            _url: &str,
+            _bearer: Option<&str>,
+            _json_body: &str,
+        ) -> Result<HttpResponse, KudiHttpError> {
+            unreachable!("test transport only serves token form requests")
+        }
+
+        async fn get(
+            &self,
+            _url: &str,
+            _bearer: Option<&str>,
+        ) -> Result<HttpResponse, KudiHttpError> {
+            unreachable!("test transport only serves token form requests")
+        }
+    }
+
+    #[tokio::test]
+    async fn empty_access_token_does_not_leak_refresh_token_in_error() {
+        let refresh_token = "REFRESH_TOKEN_SENTINEL_7d1b";
+        let client_secret = "CLIENT_SECRET_SENTINEL_9a2c";
+        let transport = Arc::new(TokenResponseTransport {
+            body: format!(
+                r#"{{"access_token":"","refresh_token":"{}","token_type":"Bearer","expires_in":3600}}"#,
+                refresh_token
+            ),
+        });
+        let fetcher = ClientCredentialsFetcher::new(transport, "http://token-service/tokens");
+
+        let err = fetcher
+            .fetch("client-id", client_secret)
+            .await
+            .expect_err("empty access_token must be rejected");
+        assert!(matches!(err, KudiHttpError::Auth { details: None, .. }));
+        let debug = format!("{err:?}");
+        let display = err.to_string();
+        assert!(!debug.contains(refresh_token), "Debug leaked refresh token: {debug}");
+        assert!(!display.contains(refresh_token), "Display leaked refresh token: {display}");
+        assert!(!debug.contains(client_secret), "Debug leaked client secret: {debug}");
+        assert!(!display.contains(client_secret), "Display leaked client secret: {display}");
+    }
+}
