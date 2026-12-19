@@ -474,7 +474,8 @@ impl ReqwestTransport {
                 collected.extend_from_slice(&chunk);
             }
             Ok::<(), ()>(())
-        }).await;
+        })
+        .await;
         match read_result {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
