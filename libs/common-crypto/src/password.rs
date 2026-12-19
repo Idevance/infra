@@ -2,7 +2,7 @@ use argon2::{
     password_hash::{rand_core::OsRng, PasswordHash, SaltString},
     Algorithm, Argon2, Version,
 };
-use digua_common_error::{AppError, AppResult};
+use idevance_common_error::{AppError, AppResult};
 
 pub use argon2::password_hash::PasswordHasher;
 

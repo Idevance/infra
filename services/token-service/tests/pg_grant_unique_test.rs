@@ -25,8 +25,8 @@
 
 #![cfg(feature = "postgres")]
 
-use digua_common_db::db_execute;
-use digua_common_db::dialect::DialectKind;
+use idevance_common_db::db_execute;
+use idevance_common_db::dialect::DialectKind;
 use token_service::db::{self, is_duplicate_key, DbPool, RustMigrationStep};
 use token_service::models::service_jwt_grant::{self, SYSTEM_GRANTS};
 
@@ -65,7 +65,7 @@ async fn fresh_pg_pool() -> Option<DbPool> {
     admin.close().await;
 
     Some(
-        digua_common_db::init_pool(&with_db(&url, &db_name))
+        idevance_common_db::init_pool(&with_db(&url, &db_name))
             .await
             .expect("init_pool on fresh pg db"),
     )

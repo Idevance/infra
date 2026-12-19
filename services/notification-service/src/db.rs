@@ -1,7 +1,7 @@
 //! notification-service 的方言无关 DB 层（MySQL / PostgreSQL）。
 //!
 //! 迁移脚本按方言选择（`migrations/mysql/` vs `migrations/postgres/`），
-//! marker 探测统一走 `digua_common_db::migration_state::probe_marker`
+//! marker 探测统一走 `idevance_common_db::migration_state::probe_marker`
 //! （内部对 PG 用 `current_schema()`、MySQL 用 `DATABASE()`）。
 //!
 //! 与 `config-service/src/db.rs` / `token-service/src/db.rs` 保持同一套结构：
@@ -20,12 +20,12 @@ use crate::error::{AppError, AppResult};
 use crate::models::*;
 use crate::store::{AnnouncementReadStore, SqlAnnouncementReadStore};
 use chrono::{DateTime, Utc};
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::WithTenantScope;
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_optional, migration_state, DbPool};
-use digua_common_event::events::NotificationAnnouncementPublished;
-use digua_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
-use digua_jwt_ctx::TenantScope;
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::WithTenantScope;
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_optional, migration_state, DbPool};
+use idevance_common_event::events::NotificationAnnouncementPublished;
+use idevance_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
+use idevance_jwt_ctx::TenantScope;
 use sqlx::QueryBuilder;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -127,7 +127,7 @@ pub struct Db {
 impl Db {
     /// 按 URL 判定方言并建池（PG 分支由 `init_pool_with` 锁定会话时区为 UTC）。
     pub async fn connect(url: &str, max: u32) -> anyhow::Result<Self> {
-        let pool = digua_common_db::init_pool_with(url, max)
+        let pool = idevance_common_db::init_pool_with(url, max)
             .await
             .map_err(|e| anyhow::anyhow!("DB_CONNECT: {e}"))?;
         let outbox_repo = Arc::new(MySqlOutboxRepo::with_table(

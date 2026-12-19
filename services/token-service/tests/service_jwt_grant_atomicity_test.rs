@@ -24,7 +24,7 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, DbPool};
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, DbPool};
 use serde_json::{json, Value};
 use tokio::task::JoinSet;
 use tower::ServiceExt;
@@ -670,7 +670,7 @@ async fn spawn_pg() -> Option<DbPool> {
         .expect("create pg test database");
     admin.close().await;
 
-    let pool = digua_common_db::init_pool(&format!("{base}/{db_name}"))
+    let pool = idevance_common_db::init_pool(&format!("{base}/{db_name}"))
         .await
         .expect("init pg pool");
     token_service::db::ensure_schema(&pool)

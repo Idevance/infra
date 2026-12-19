@@ -17,7 +17,7 @@
     "test:scripts": "node --test scripts/check-db-naming.test.js scripts/check-pg-migrations.test.js scripts/update-image-env.test.js",
     "deploy:image-env": "node scripts/update-image-env.js",
     "deploy:image-env:check": "node scripts/update-image-env.js --check",
-    "test:cli": "pnpm --filter @digua/cli test",
+    "test:cli": "pnpm --filter @idevance/cli test",
     "release:status": "node packages/cli/bin/coder.js release status --strict",
     "release:images": "node packages/cli/bin/coder.js release images",
     "release:images:push": "node packages/cli/bin/coder.js release images --push",
@@ -52,7 +52,7 @@
     "docs:dev": "vitepress dev docs-site",
     "docs:build": "vitepress build docs-site",
     "docs:preview": "vitepress preview docs-site",
-    "packages:build": "pnpm --filter @digua/contracts --filter @digua/http --filter @digua/iam-services --filter @digua/audit-services --filter @digua/file-services --filter @digua/notification-services run build"
+    "packages:build": "pnpm --filter @idevance/contracts --filter @idevance/http --filter @idevance/iam-services --filter @idevance/audit-services --filter @idevance/file-services --filter @idevance/notification-services run build"
   },
   "dependencies": {
     "argon2": "^0.44.0"

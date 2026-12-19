@@ -329,7 +329,7 @@ impl BootstrapService {
         let user_id = executor::claimed_admin_user_id(&self.state.db, request_id)
             .await
             .ok()??;
-        let row: Option<(String,)> = digua_common_db::db_fetch_optional!(
+        let row: Option<(String,)> = idevance_common_db::db_fetch_optional!(
             self.state.db,
             (String,),
             "SELECT username FROM iam_users WHERE id = ? AND deleted_at IS NULL",
@@ -354,7 +354,7 @@ fn unknown_step(key: &str) -> &'static str {
 
 /// 回查初始化记录的实际状态，给 0 行更新一个可定位的原因（P2-02）。
 /// 回查自身失败时不掩盖原始问题，报告"原因未知"。
-async fn describe_record(pool: &digua_common_db::DbPool, request_id: i64) -> String {
+async fn describe_record(pool: &idevance_common_db::DbPool, request_id: i64) -> String {
     match executor::fetch_request(pool, request_id).await {
         Ok(None) => "request record does not exist".to_string(),
         Ok(Some(r)) => format!("request record status = {}", r.status),
@@ -368,7 +368,7 @@ async fn describe_record(pool: &digua_common_db::DbPool, request_id: i64) -> Str
 /// 持久化都伴随 steps 状态推进与 updated_at 变化（MySQL 的受影响行数在
 /// "值未变"时为 0）。0 行一律异常——回查只为给出可定位的原因，不改变判定。
 async fn require_one_row(
-    pool: &digua_common_db::DbPool,
+    pool: &idevance_common_db::DbPool,
     stage: &'static str,
     request_id: i64,
     rows: u64,
@@ -391,7 +391,7 @@ async fn require_one_row(
 
 /// 持久化步骤状态，必须恰命中 1 行（P2-02：0 行绝不视为持久化成功）。
 pub async fn persist_step_state(
-    pool: &digua_common_db::DbPool,
+    pool: &idevance_common_db::DbPool,
     request_id: i64,
     steps_value: &serde_json::Value,
     now: chrono::DateTime<Utc>,
@@ -404,7 +404,7 @@ pub async fn persist_step_state(
 
 /// 完成标记，必须恰命中 1 行（P2-02：0 行绝不视为完成成功）。
 pub async fn finalize_completion(
-    pool: &digua_common_db::DbPool,
+    pool: &idevance_common_db::DbPool,
     request_id: i64,
     steps_value: &serde_json::Value,
     now: chrono::DateTime<Utc>,
@@ -424,7 +424,7 @@ pub async fn finalize_completion(
 ///
 /// 独立成函数以便故障注入测试直接驱动（RENAME 表 → 断言内部错误）。
 pub async fn persist_step_failure(
-    pool: &digua_common_db::DbPool,
+    pool: &idevance_common_db::DbPool,
     request_id: i64,
     step_key: &str,
     steps_value: &serde_json::Value,
@@ -512,7 +512,7 @@ fn map_failure(key: &str, failure: &StepFailure) -> (&'static str, IamError) {
     }
 }
 
-fn db_err(e: digua_common_db::sqlx::Error) -> IamError {
+fn db_err(e: idevance_common_db::sqlx::Error) -> IamError {
     if executor::is_lock_or_statement_timeout(&e) {
         IamError::BootstrapConflict("bootstrap database lock wait timeout; retry recovery".into())
     } else {
@@ -522,7 +522,7 @@ fn db_err(e: digua_common_db::sqlx::Error) -> IamError {
 
 /// Bootstrap 数据库错误统一映射（SIMPLIFY）：数据库原生锁等待/语句超时
 /// → 可重试 409；其余 → 500。
-pub(crate) fn map_db_err(context: &'static str, e: digua_common_db::sqlx::Error) -> IamError {
+pub(crate) fn map_db_err(context: &'static str, e: idevance_common_db::sqlx::Error) -> IamError {
     if executor::is_lock_or_statement_timeout(&e) {
         tracing::warn!(
             stage = context,

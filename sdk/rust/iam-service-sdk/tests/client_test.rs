@@ -1,5 +1,5 @@
-use digua_http_client::SdkError;
-use digua_iam_sdk::{
+use idevance_http_client::SdkError;
+use idevance_iam_sdk::{
     CreateRoleRequest, CreateUserRequest, IamClient, ListPermissionsQuery, ListRolesQuery,
     ListUsersQuery, UpdateRoleRequest, UpdateUserRequest,
 };

@@ -1,5 +1,5 @@
-pub use digua_common_db::dialect::DialectKind;
-pub use digua_common_db::DbPool;
+pub use idevance_common_db::dialect::DialectKind;
+pub use idevance_common_db::DbPool;
 
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 use std::time::Duration;
@@ -19,5 +19,5 @@ pub async fn connect(url: &str, max: u32) -> anyhow::Result<MySqlPool> {
 ///
 /// PostgreSQL 分支会锁定会话时区为 UTC（与基座层 `now_expr()` 的 UTC 语义对齐）。
 pub async fn connect_pool(url: &str, max: u32) -> anyhow::Result<DbPool> {
-    Ok(digua_common_db::init_pool_with(url, max).await?)
+    Ok(idevance_common_db::init_pool_with(url, max).await?)
 }

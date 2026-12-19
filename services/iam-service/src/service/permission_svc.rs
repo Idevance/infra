@@ -7,8 +7,8 @@ use crate::{
     state::AppState,
 };
 use chrono::Utc;
-use digua_common_db::{db_fetch_all, db_fetch_one, db_fetch_optional};
-use digua_common_event::AnyTx;
+use idevance_common_db::{db_fetch_all, db_fetch_one, db_fetch_optional};
+use idevance_common_event::AnyTx;
 use nanoid::nanoid;
 use sqlx::FromRow;
 
@@ -54,7 +54,7 @@ impl PermissionService {
         // INSERT + 同事务回读 → 双臂（prue 样板；NOW() 两侧通用）。
         let permission: PermissionRow = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "INSERT INTO iam_permissions (id, code, name, description, category, resource, action, sort_order, status, created_at, updated_at) \
@@ -83,7 +83,7 @@ impl PermissionService {
             }
             // PG 臂：$N 占位符。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "INSERT INTO iam_permissions (id, code, name, description, category, resource, action, sort_order, status, created_at, updated_at) \
@@ -254,7 +254,7 @@ impl PermissionService {
         // UPDATE + 同事务回读 + same-tx outbox → 双臂（PG 臂 $N 占位符）。
         let result: PermissionRow = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "UPDATE iam_permissions SET name = ?, description = ?, sort_order = ?, status = ?, updated_at = NOW() WHERE id = ?",
@@ -288,7 +288,7 @@ impl PermissionService {
             }
             // PG 臂：$1..$5 占位符。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "UPDATE iam_permissions SET name = $1, description = $2, sort_order = $3, status = $4, updated_at = NOW() WHERE id = $5",
@@ -355,7 +355,7 @@ impl PermissionService {
         // 软删 + 级联解绑 + same-tx outbox → 双臂（PG 臂 $1 占位符）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 let result = sqlx::query(
                     "UPDATE iam_permissions SET deleted_at = NOW(), updated_at = NOW() WHERE id = ? AND deleted_at IS NULL",
@@ -385,7 +385,7 @@ impl PermissionService {
             }
             // PG 臂：$1 占位符。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let result = sqlx::query(
                     "UPDATE iam_permissions SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL",

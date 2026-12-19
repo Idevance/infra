@@ -23,7 +23,7 @@ fn app() -> Router {
     Router::new()
         .route("/test", get(ok))
         .layer(axum_mw::from_fn(
-            digua_common_telemetry_axum::trace_request_middleware,
+            idevance_common_telemetry_axum::trace_request_middleware,
         ))
 }
 

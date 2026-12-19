@@ -10,7 +10,7 @@
 //! PG 往返由 `pg_roundtrip_test.rs` 覆盖。
 mod common;
 
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use notification_service::db::Db;
 
 async fn setup_db() -> (Db, Option<common::MysqlContainer>) {

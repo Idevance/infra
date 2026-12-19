@@ -3,8 +3,8 @@
 //! for `CrossTenant` reads until local `ntf_user_projection` covers them.
 #![allow(deprecated)]
 
-use digua_common_http::{ResilienceConfig, ResilientClient};
-use digua_common_jwt::{ServiceJwtCache, ServiceJwtConfig};
+use idevance_common_http::{ResilienceConfig, ResilientClient};
+use idevance_common_jwt::{ServiceJwtCache, ServiceJwtConfig};
 use notification_service::iam_client::IamMemberClient;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +17,7 @@ async fn client(base_url: String) -> IamMemberClient {
     let http = Arc::new(ResilientClient::new(
         reqwest::Client::new(),
         ResilienceConfig::default(),
-        Arc::new(digua_common_http::NoopObserver),
+        Arc::new(idevance_common_http::NoopObserver),
     ));
     let service_jwt = Arc::new(ServiceJwtCache::new(
         ServiceJwtConfig {
@@ -107,7 +107,7 @@ async fn recovery_client(base_url: String, token_uri: String) -> (IamMemberClien
     let http = Arc::new(ResilientClient::new(
         reqwest::Client::new(),
         ResilienceConfig::default(),
-        Arc::new(digua_common_http::NoopObserver),
+        Arc::new(idevance_common_http::NoopObserver),
     ));
     let service_jwt = Arc::new(ServiceJwtCache::new(
         ServiceJwtConfig {

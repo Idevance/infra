@@ -1,7 +1,7 @@
 use crate::error::AppResult;
 use crate::models::{RetentionPolicy, RetentionStats};
 use crate::store::OperationLogStore;
-use digua_common_db::{db_execute, DbPool};
+use idevance_common_db::{db_execute, DbPool};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tokio::time::{interval, Duration};
@@ -9,7 +9,7 @@ use tracing::info;
 
 /// 数据保留 / 清理服务。
 ///
-/// 池类型是方言无关的 [`DbPool`]；所有 SQL 走 `digua_common_db` 宏，
+/// 池类型是方言无关的 [`DbPool`]；所有 SQL 走 `idevance_common_db` 宏，
 /// 因此 `?` → `$N` 的改写与 `u32` 编码问题都由基座层统一处理。
 pub struct CleanupService {
     pool: DbPool,

@@ -7,7 +7,7 @@
 //! responsibility to dedup; a duplicate would violate the `(user_id, role_id)`
 //! primary key and abort the transaction.
 
-use digua_common_event::AnyTx;
+use idevance_common_event::AnyTx;
 
 use crate::error::IamError;
 

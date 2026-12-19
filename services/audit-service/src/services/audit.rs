@@ -4,14 +4,14 @@ use crate::models::{
 };
 use crate::store::OperationLogStore;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
-use digua_common_db::{
+use idevance_common_db::{
     db_fetch_all, db_fetch_optional, db_qb_fetch_all, db_qb_fetch_one, DbPool, WithTenantScope,
 };
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 
 /// 审计日志查询服务。
 ///
-/// 所有 SQL 只经 `digua_common_db` 的方言感知宏进出，本文件**不得**直接调用
+/// 所有 SQL 只经 `idevance_common_db` 的方言感知宏进出，本文件**不得**直接调用
 /// `sqlx::query*`——否则 PG 的 `$N` 占位符与 `u32` 编码问题会分裂成两套代码。
 ///
 /// 两条硬约束（都踩过）：

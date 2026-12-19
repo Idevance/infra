@@ -7,11 +7,11 @@ use crate::{
     state::AppState,
 };
 use chrono::Utc;
-use digua_common_crypto::password::hash;
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, WithTenantScope};
-use digua_common_event::events::{IamUserCreated, IamUserDeleted};
-use digua_common_event::{AnyTx, Envelope, OutboxRepo};
-use digua_jwt_ctx::TenantScope;
+use idevance_common_crypto::password::hash;
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, WithTenantScope};
+use idevance_common_event::events::{IamUserCreated, IamUserDeleted};
+use idevance_common_event::{AnyTx, Envelope, OutboxRepo};
+use idevance_jwt_ctx::TenantScope;
 use nanoid::nanoid;
 use sqlx::{FromRow, QueryBuilder};
 
@@ -113,7 +113,7 @@ impl UserService {
             // and disallow non-platform callers from assigning `platform_admin`.
             let found_roles: Vec<(String, String)> = match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     let mut qb = QueryBuilder::<sqlx::MySql>::new(
                         "SELECT id, code FROM iam_roles WHERE id IN (",
                     );
@@ -129,7 +129,7 @@ impl UserService {
                     qb.build_query_as::<(String, String)>().fetch_all(p).await?
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     let mut qb = QueryBuilder::<sqlx::Postgres>::new(
                         "SELECT id, code FROM iam_roles WHERE id IN (",
                     );
@@ -196,7 +196,7 @@ impl UserService {
             // 权限绑定幂等补齐：仅授予租户级权限，排除平台级权限。
             match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     let sql = format!(
                         "INSERT INTO iam_role_permissions (role_id, permission_id, created_at) \
                          SELECT ?, id, NOW() FROM iam_permissions \
@@ -211,7 +211,7 @@ impl UserService {
                         .await?;
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     let sql = format!(
                         "INSERT INTO iam_role_permissions (role_id, permission_id, created_at) \
                          SELECT $1, id, NOW() FROM iam_permissions \
@@ -240,7 +240,7 @@ impl UserService {
         // 用户 INSERT + IamUserCreated outbox + 首角色绑定同事务 → 双臂（prue 样板）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', false, false, NOW(), NOW())"
@@ -297,7 +297,7 @@ impl UserService {
             }
             // PG 臂：$N 编号占位符；NOW()/false 两侧通用（PG 大小写不敏感）。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "INSERT INTO iam_users (id, tenant_id, username, password_hash, salt, nickname, email, phone, avatar, status, email_verified, phone_verified, created_at, updated_at) \
@@ -364,11 +364,11 @@ impl UserService {
         // 提交后回读（QueryBuilder 方言泛型 → 双臂子函数；新建行未删，免 deleted_at 过滤）。
         let user = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 fetch_user_mysql(p, &user_id, scope, false).await?
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 fetch_user_pg(p, &user_id, scope, false).await?
             }
             #[allow(unreachable_patterns)]
@@ -389,9 +389,9 @@ impl UserService {
         // QueryBuilder 方言泛型（push_bind 产出方言占位符）→ 双臂子函数（prue 样板）。
         let user = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(
@@ -463,9 +463,9 @@ impl UserService {
     ) -> Result<UserResponse, IamError> {
         let existing = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(
@@ -493,7 +493,7 @@ impl UserService {
         if newly_inactive {
             match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     let mut tx = p.begin().await?;
                     let mut qb =
                         QueryBuilder::<sqlx::MySql>::new("UPDATE iam_users SET nickname = ");
@@ -531,7 +531,7 @@ impl UserService {
                     tx.commit().await?;
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     let mut tx = p.begin().await?;
                     let mut qb =
                         QueryBuilder::<sqlx::Postgres>::new("UPDATE iam_users SET nickname = ");
@@ -581,14 +581,14 @@ impl UserService {
             // 池级 QueryBuilder UPDATE → 双臂子函数（push_bind 自动产出方言占位符）。
             match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     update_profile_mysql(
                         p, user_id, &nickname, &email, &phone, &avatar, &status, scope,
                     )
                     .await?
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     update_profile_pg(
                         p, user_id, &nickname, &email, &phone, &avatar, &status, scope,
                     )
@@ -605,9 +605,9 @@ impl UserService {
 
         let user = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(
@@ -627,7 +627,7 @@ impl UserService {
         // 软删 + IamUserDeleted outbox 同事务 → 双臂（prue 样板）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::MySql>::new(
                     "UPDATE iam_users SET deleted_at = NOW(), updated_at = NOW()",
@@ -675,7 +675,7 @@ impl UserService {
             }
             // PG 臂：与 mysql 臂同构（QueryBuilder 泛型差异只在类型标注）。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::Postgres>::new(
                     "UPDATE iam_users SET deleted_at = NOW(), updated_at = NOW()",
@@ -812,11 +812,11 @@ impl UserService {
         // 动态 IN 列表的 QueryBuilder → 双臂子函数（separated/push_bind 由方言泛型展开）。
         let users: Vec<UserRow> = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 fetch_users_by_ids_mysql(p, user_ids, scope).await?
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 fetch_users_by_ids_pg(p, user_ids, scope).await?
             }
             #[allow(unreachable_patterns)]
@@ -992,9 +992,9 @@ impl UserService {
     ) -> Result<UserClaimsResponse, IamError> {
         let user = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => fetch_claims_mysql(p, user_id, scope).await?,
+            idevance_common_db::DbPool::Mysql(p) => fetch_claims_mysql(p, user_id, scope).await?,
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => fetch_claims_pg(p, user_id, scope).await?,
+            idevance_common_db::DbPool::Postgres(p) => fetch_claims_pg(p, user_id, scope).await?,
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(

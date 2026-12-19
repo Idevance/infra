@@ -15,7 +15,7 @@
 
 mod common;
 
-use digua_common_db::{
+use idevance_common_db::{
     db_execute, db_fetch_all, db_fetch_optional, db_tx_execute, db_tx_fetch_optional,
 };
 use token_service::db::{run_rust_step, RustMigrationStep};

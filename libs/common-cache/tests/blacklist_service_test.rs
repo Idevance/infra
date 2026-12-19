@@ -10,8 +10,8 @@
 //! 逻辑过期/隔离语义，以及存储错误如实传播（不吞错、不谎报撤销状态）。
 
 use async_trait::async_trait;
-use digua_common_cache::{blacklist_key, Cache, MemoryCache, NowMsFn, TokenBlacklistService};
-use digua_common_error::{AppError, AppResult};
+use idevance_common_cache::{blacklist_key, Cache, MemoryCache, NowMsFn, TokenBlacklistService};
+use idevance_common_error::{AppError, AppResult};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

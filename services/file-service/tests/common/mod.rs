@@ -70,7 +70,7 @@ async fn spawn_shared(
     let url = format!("mysql://root@{host}:{port}/{db_name}");
     // ensure_schema 吃 DbPool（方言无关入口）；MySQL URL 建的就是 MySQL 池，
     // 取回底层 MySqlPool 让既有断言（MySQL 方言 SQL）原样可用。
-    let dbpool = digua_common_db::init_pool_with(&url, 5)
+    let dbpool = idevance_common_db::init_pool_with(&url, 5)
         .await
         .expect("connect to test database");
     db::ensure_schema(&dbpool)
@@ -97,7 +97,7 @@ async fn spawn_local(
     let host = c.get_host().await.expect("mysql host");
     let port = c.get_host_port_ipv4(3306).await.expect("mysql port");
     let url = format!("mysql://root@{host}:{port}/test");
-    let dbpool = digua_common_db::init_pool_with(&url, 5)
+    let dbpool = idevance_common_db::init_pool_with(&url, 5)
         .await
         .expect("connect local mysql");
     db::ensure_schema(&dbpool)
@@ -126,10 +126,10 @@ pub fn local_storage() -> (std::sync::Arc<file_service::storage::LocalStorage>, 
 /// address with a short acquire timeout. Nothing in the request path should
 /// touch it (every read/write goes through the injected store); if something
 /// does, the test fails fast instead of silently reaching a real database.
-pub fn inert_pool() -> digua_common_db::DbPool {
+pub fn inert_pool() -> idevance_common_db::DbPool {
     let pool = sqlx::mysql::MySqlPoolOptions::new()
         .acquire_timeout(std::time::Duration::from_millis(500))
         .connect_lazy("mysql://root@127.0.0.1:1/inert")
         .expect("connect_lazy only parses the URL");
-    digua_common_db::DbPool::from(pool)
+    idevance_common_db::DbPool::from(pool)
 }

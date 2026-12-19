@@ -20,10 +20,10 @@ use axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };
-use digua_common_cache::MemoryCache;
-use digua_common_db::{db_fetch_all, DbPool};
-use digua_common_event::MySqlOutboxRepo;
-use digua_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
+use idevance_common_cache::MemoryCache;
+use idevance_common_db::{db_fetch_all, DbPool};
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
 use iam_service::{
     config::{AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig},
     dto::{CreateRoleRequest, CreateTenantRequest, CreateUserRequest, UpdateOrgUnitRequest},
@@ -413,7 +413,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
 
     // 6. Tenant admin assigning platform-only permission to own role -> 403; writing global iam_permissions -> 403
     let role_svc = RoleService::new(state.clone());
-    let beta_scope = digua_jwt_ctx::TenantScope::Single(beta.tenant_id);
+    let beta_scope = idevance_jwt_ctx::TenantScope::Single(beta.tenant_id);
     let beta_role = role_svc
         .create(
             CreateRoleRequest {
@@ -456,7 +456,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
     );
 
     // 7. Reserved role cannot be disabled or deleted -> 403
-    let (beta_ta_role_id,): (String,) = digua_common_db::db_fetch_one!(
+    let (beta_ta_role_id,): (String,) = idevance_common_db::db_fetch_one!(
         &db,
         (String,),
         "SELECT id FROM iam_roles WHERE tenant_id = ? AND code = 'tenant_admin'",
@@ -498,7 +498,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
                 description: None,
                 data_scope: 0,
             },
-            &digua_jwt_ctx::TenantScope::Single(1),
+            &idevance_jwt_ctx::TenantScope::Single(1),
         )
         .await
         .expect("create t1 role");
@@ -551,7 +551,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
                 role_ids: Some(vec!["role-platform-admin-seed".into()]),
                 send_invitation: Some(false),
             },
-            &digua_jwt_ctx::TenantScope::Single(1),
+            &idevance_jwt_ctx::TenantScope::Single(1),
         )
         .await
         .unwrap_err();
@@ -570,7 +570,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
                 code: "t1_dept".into(),
                 sort_order: Some(1),
             },
-            &digua_jwt_ctx::TenantScope::Single(1),
+            &idevance_jwt_ctx::TenantScope::Single(1),
         )
         .await
         .expect("t1 org");
@@ -593,7 +593,7 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
             iam_service::dto::AssignUsersRequest {
                 user_ids: vec![beta.admin_user_id.clone()],
             },
-            &digua_jwt_ctx::TenantScope::Single(1),
+            &idevance_jwt_ctx::TenantScope::Single(1),
         )
         .await
         .unwrap_err();
@@ -652,7 +652,7 @@ async fn postgres_fix_a_rbac_and_tenant_boundaries() {
 
     let (base, _) = url.rsplit_once('/').expect("TEST_PG_URL /db");
     let test_url = format!("{base}/{db_name}");
-    let pool = digua_common_db::init_pool_with(&test_url, 5)
+    let pool = idevance_common_db::init_pool_with(&test_url, 5)
         .await
         .expect("connect pg test db");
     iam_service::db::ensure_schema(&pool)

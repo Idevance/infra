@@ -287,7 +287,7 @@ const JOBS = [
   {
     name: 'publish_packages',
     stage: 'publish', category: 'skip', ciRef: '.gitlab-ci.yml',
-    description: '@digua/contracts + @digua/http + @digua/cli 按 tag 版本发布到 npm.kudi.repos',
+    description: '@idevance/contracts + @idevance/http + @idevance/cli 按 tag 版本发布到 npm.kudi.repos',
     skipReason: '需 NPM_TOKEN/NPM_USERNAME + tag 触发',
     manualRepro: 'node packages/cli/bin/coder.js release publish npm --version <next-version> --dry-run',
   },

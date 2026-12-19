@@ -70,9 +70,9 @@ node scripts/contracts-gen.js
 ```
 
 生成产物：
-- `libs/digua_common-error/src/codes.rs`（错误码常量）
-- `libs/digua_authz/src/perms.rs`（权限码常量）
-- `libs/digua_common_event/src/events.rs`（事件 struct）
+- `libs/idevance_common-error/src/codes.rs`（错误码常量）
+- `libs/idevance_authz/src/perms.rs`（权限码常量）
+- `libs/idevance_common_event/src/events.rs`（事件 struct）
 - `frontend/src/contracts/*.ts`（TypeScript 类型，若前端已就绪）
 
 **禁止**：编辑 `contracts/*.yaml` 后不运行 contracts-gen 就提交；生成代码与 YAML 不一致是 CI 红的首要原因。
@@ -155,7 +155,7 @@ git add services/*/openapi.yaml
 **修复**：
 ```bash
 node scripts/contracts-gen.js
-git add libs/digua_common-error/src/codes.rs libs/digua_authz/src/perms.rs
+git add libs/idevance_common-error/src/codes.rs libs/idevance_authz/src/perms.rs
 git commit -m "contracts: regenerate from YAML"
 ```
 

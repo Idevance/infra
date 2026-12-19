@@ -5,9 +5,9 @@ pub mod placeholder;
 
 use std::time::Duration;
 
-use digua_common_db::DbPool;
-use digua_common_event::events::{IamUserCreated, NotificationAnnouncementPublished};
-use digua_common_event::{
+use idevance_common_db::DbPool;
+use idevance_common_event::events::{IamUserCreated, NotificationAnnouncementPublished};
+use idevance_common_event::{
     span_from_envelope_trace_id, Consumer, Envelope, MySqlOutboxRepo, RabbitMqConsumer,
 };
 use std::sync::Arc;

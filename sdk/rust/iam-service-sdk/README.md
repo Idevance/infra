@@ -1,6 +1,6 @@
-# digua_iam_sdk
+# idevance_iam_sdk
 
-Rust client SDK for the KudiCoder `iam-service`.
+Rust client SDK for the IdevanceCoder `iam-service`.
 
 Endpoint paths and request/response shapes are taken from
 `services/iam-service/openapi.yaml` (utoipa-generated single source of
@@ -12,14 +12,14 @@ need them.
 
 ```toml
 [dependencies]
-digua_iam_sdk = { path = "../digua_iam_sdk" }
+idevance_iam_sdk = { path = "../idevance_iam_sdk" }
 tokio = { version = "1", features = ["full"] }
 ```
 
 ## Usage — password login
 
 ```rust
-use digua_iam_sdk::IamClient;
+use idevance_iam_sdk::IamClient;
 
 let (client, login) = IamClient::login(
     "https://gw.kudi.repos",
@@ -30,7 +30,7 @@ let (client, login) = IamClient::login(
 println!("hello {}", login.user.nickname);
 
 let page = client
-    .list_users(&digua_iam_sdk::ListUsersQuery::new().page(0).size(20))
+    .list_users(&idevance_iam_sdk::ListUsersQuery::new().page(0).size(20))
     .await?;
 ```
 
@@ -38,7 +38,7 @@ let page = client
 
 ```rust
 use std::sync::{Arc, Mutex};
-use digua_iam_sdk::IamClient;
+use idevance_iam_sdk::IamClient;
 
 let token = Arc::new(Mutex::new(Some("user.jwt".to_string())));
 let client = IamClient::new("https://gw.kudi.repos", move || {
@@ -68,9 +68,9 @@ client.logout().await?;
 | `create_user(&CreateUserRequest)` | POST | `/iam/users` |
 | `update_user(user_id, &UpdateUserRequest)` | POST | `/iam/users/{user_id}` |
 
-DELETE on `/iam/users/{user_id}` is not wrapped — `digua_http_client`'s
+DELETE on `/iam/users/{user_id}` is not wrapped — `idevance_http_client`'s
 `HttpTransport` trait currently only exposes GET / POST. Add a `delete`
-method to `KudiWebClient` and a `delete_json` to `HttpTransport` first.
+method to `IdevanceWebClient` and a `delete_json` to `HttpTransport` first.
 
 ### Roles
 
@@ -89,7 +89,7 @@ method to `KudiWebClient` and a `delete_json` to `HttpTransport` first.
 
 ## Errors
 
-All methods return `Result<T, digua_http_client::SdkError>` (re-exported as
-`digua_iam_sdk::SdkError`). Five variants per
+All methods return `Result<T, idevance_http_client::SdkError>` (re-exported as
+`idevance_iam_sdk::SdkError`). Five variants per
 `docs/superpowers/specs/2026-06-08-multi-lang-sdk-design.md` §9:
 `Auth` / `Validation` / `RateLimit` / `Server` / `Network`.

@@ -34,7 +34,7 @@ description: |
 rg "X-User-" services/ --type rust
 ```
 
-**修复**：改用 `digua_jwt_ctx::Principal` extractor 从 JWT payload 取身份。
+**修复**：改用 `idevance_jwt_ctx::Principal` extractor 从 JWT payload 取身份。
 
 ---
 
@@ -56,7 +56,7 @@ rg 'FROM|JOIN|INTO|UPDATE|DELETE FROM' services/ --type rust | rg -v 'iam_|audit
 
 ### 3. 错误码必须先注册后引用
 
-**规则**：错误码常量在 `contracts/error-codes.yaml` 注册后由 `node scripts/contracts-gen.js` 生成到 `libs/digua_common-error/src/codes.rs`，Rust 代码必须 import 生成常量，禁止硬编码字符串。
+**规则**：错误码常量在 `contracts/error-codes.yaml` 注册后由 `node scripts/contracts-gen.js` 生成到 `libs/idevance_common-error/src/codes.rs`，Rust 代码必须 import 生成常量，禁止硬编码字符串。
 
 ```bash
 # 违规检测：硬编码错误码字符串（不含生成常量路径）
@@ -69,7 +69,7 @@ rg '"(IAM|AUD|NTF|CFG|FILE|GW|SYS)_[A-Z]+_[0-9]+"' services/ --type rust | rg -v
 
 ### 4. 权限码必须先注册后引用
 
-**规则**：权限码在 `contracts/permissions.yaml` 注册后由 `contracts-gen.js` 生成到 `libs/digua_authz/src/perms.rs`。
+**规则**：权限码在 `contracts/permissions.yaml` 注册后由 `contracts-gen.js` 生成到 `libs/idevance_authz/src/perms.rs`。
 
 ```bash
 # 违规检测：硬编码权限码字符串（不含 perms 模块路径）
@@ -82,7 +82,7 @@ rg '"(IAM|AUD|NTF|CFG|FILE|GW)_[A-Z]+"services/ --type rust | rg -v 'use.*perms:
 
 ### 5. 跨服务写操作必须走 RabbitMQ + Outbox
 
-**规则**：跨服务写库禁止直接 HTTP 调下游，必须用 transactional outbox（`digua_common_event::MySqlOutboxRepo::enqueue`）+ RabbitMQ。
+**规则**：跨服务写库禁止直接 HTTP 调下游，必须用 transactional outbox（`idevance_common_event::MySqlOutboxRepo::enqueue`）+ RabbitMQ。
 
 ```bash
 # 违规检测：直接 HTTP POST/PUT/DELETE 到下游服务写库
@@ -218,7 +218,7 @@ rg "command:.*\[\".*-.*\"\]" infrastructure/docker-compose-services.yml
 | # | 检查项 | 检测命令 | 修复方向 |
 |---|--------|----------|----------|
 | M1 | 直接 HTTP 调下游（应走 outbox） | `rg "http://(token\|iam\|audit\|config\|file\|notification)-service" services/ --type rust \| rg -v consul\|jwks` | 改用 outbox + RabbitMQ |
-| M2 | Outbox 表写入存在 | `rg "digua_common_event\|MySqlOutboxRepo::enqueue" services/ --type rust -l` | 生产者侧必须有此调用 |
+| M2 | Outbox 表写入存在 | `rg "idevance_common_event\|MySqlOutboxRepo::enqueue" services/ --type rust -l` | 生产者侧必须有此调用 |
 
 ## 性能/资源类必查
 

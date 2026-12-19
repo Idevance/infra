@@ -1,6 +1,6 @@
 use crate::storage::object_store::{ByteStream, ObjectStore};
 use bytes::Bytes;
-use digua_common_error::{AppError, AppResult};
+use idevance_common_error::{AppError, AppResult};
 use futures::StreamExt;
 use std::path::PathBuf;
 use tokio::fs;

@@ -13,8 +13,8 @@
 #![cfg(feature = "postgres")]
 
 use audit_service::consumer;
-use digua_common_db::DbPool;
-use digua_common_event::Envelope;
+use idevance_common_db::DbPool;
+use idevance_common_event::Envelope;
 use serde_json::json;
 
 fn test_pg_url() -> Option<String> {

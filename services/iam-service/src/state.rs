@@ -1,11 +1,11 @@
 use crate::config::Config;
 use crate::mail::Mailer;
 use crate::service::TokenForwardClient;
-use digua_common_cache::MemoryCache;
-use digua_common_db::DbPool;
-use digua_common_event::MySqlOutboxRepo;
-use digua_common_jwt::{JWKSCache, ServiceJwtCache};
-use digua_jwt_ctx::PrincipalStateProvider;
+use idevance_common_cache::MemoryCache;
+use idevance_common_db::DbPool;
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::{JWKSCache, ServiceJwtCache};
+use idevance_jwt_ctx::PrincipalStateProvider;
 use std::sync::Arc;
 
 #[derive(Clone)]

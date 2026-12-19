@@ -1,4 +1,4 @@
-use digua_common::password::{hash, verify};
+use idevance_common::password::{hash, verify};
 
 #[test]
 fn hash_and_verify_roundtrip() {

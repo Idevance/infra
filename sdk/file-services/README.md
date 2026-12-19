@@ -7,7 +7,7 @@ LMMS file-service 的 TypeScript 服务端 SDK：multipart 上传、二进制下
 ## 快速上手
 
 ```ts
-import { createFileServices } from "@digua/file-services";
+import { createFileServices } from "@idevance/file-services";
 
 const file = createFileServices({
   // 内部网络中的 file-service 地址，不是 api-gateway 公共地址
@@ -76,9 +76,9 @@ SDK 抛出 `FileServicesError`（`status` / `message`）。上传超限返回 41
 ## 开发
 
 ```bash
-pnpm --filter @digua/file-services test
-pnpm --filter @digua/file-services typecheck
-pnpm --filter @digua/file-services build
+pnpm --filter @idevance/file-services test
+pnpm --filter @idevance/file-services typecheck
+pnpm --filter @idevance/file-services build
 ```
 
 发布走仓库统一管线（见根目录 `AGENTS.md) 的 npm 包发布规则）。

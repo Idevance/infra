@@ -10,7 +10,7 @@ Cross-repository communication contracts are indexed in the [Idevance Protocol R
 
 LMMS is Idevance's shared model-management and platform-services Project. It provides Rust microservices and SDKs for service identity/token (JWT), IAM, notifications, audit and file storage capabilities.
 
-**本框架不随附前端控制台**（PRISM console 已移除）。前端项目在各自业务仓中，通过 `packages/@digua/contracts` + `@digua/http` + `sdk/{iam,audit,file,notification}-services`（npm TS 包，发布到内部 registry `http://10.1.1.12:14873/`）或 `sdk/`（Java / Rust；C# 规划中）接入 api-gateway:3000 唯一公共入口。npm 包的新增与发布规则见 `AGENTS.md`「npm 包发布规则」。
+**本框架不随附前端控制台**（PRISM console 已移除）。前端项目在各自业务仓中，通过 `packages/@idevance/contracts` + `@idevance/http` + `sdk/{iam,audit,file,notification}-services`（npm TS 包，发布到内部 registry `http://10.1.1.12:14873/`）或 `sdk/`（Java / Rust；C# 规划中）接入 api-gateway:3000 唯一公共入口。npm 包的新增与发布规则见 `AGENTS.md`「npm 包发布规则」。
 
 **LMMS Project**: This repository is the implementation home for the LMMS Project in the Idevance product family. It is not the AI-PM business-authorization layer; consuming Projects retain their own business-domain authority.
 
@@ -18,7 +18,7 @@ LMMS is Idevance's shared model-management and platform-services Project. It pro
 
 **Platform user guide**: [`docs-site/platform-user-guide/`](docs-site/platform-user-guide/) — LMMS 使用方与业务系统集成手册，覆盖用户鉴权、RBAC/租户、服务鉴权、文件对象、通知、审计、Rust SDK、Java SDK，以及 AI-PM 集成边界。
 
-**AI entry point**: [`docs-site/ai-context.md`](docs-site/ai-context.md) — service map, known pitfalls, digua_common commands (read first when starting work in this repo).
+**AI entry point**: [`docs-site/ai-context.md`](docs-site/ai-context.md) — service map, known pitfalls, idevance_common commands (read first when starting work in this repo).
 
 ## 快速开始（本地开发与测试）
 
@@ -564,7 +564,7 @@ pnpm --filter token-service run build
 pnpm --filter token-service run test
 pnpm --filter token-service run run
 
-# packages/（前端 TS 集成包：@digua/contracts + @digua/http）+ sdk/*-services（npm TS SDK）
+# packages/（前端 TS 集成包：@idevance/contracts + @idevance/http）+ sdk/*-services（npm TS SDK）
 pnpm run packages:build      # 构建全部包
 pnpm run release:sdk -- npm  # 发布到私有 registry（含构建；版本在各自 package.json）
 ```

@@ -2,7 +2,7 @@ use crate::models::file_info::FileInfo;
 use crate::models::presign_url::PresignUrl;
 use crate::store::{FileListPage, FileMetadataQuery, FileMetadataStore, FileMetadataStoreError};
 use async_trait::async_trait;
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use std::sync::{Arc, RwLock};
 
 /// Emulate the production SQL predicate `filename LIKE '%{filter}%'`

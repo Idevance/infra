@@ -6,16 +6,16 @@ lmms IAM SDK：**登录 / 用户管理 / token 管理**的 TypeScript 客户端�
 
 ## 安装
 
-公开发布到 npmjs.org（统一使用 `@digua/` scope）：
+公开发布到 npmjs.org（统一使用 `@idevance/` scope）：
 
 ```bash
-pnpm add @digua/iam-services
+pnpm add @idevance/iam-services
 ```
 
 ## 快速上手
 
 ```ts
-import { createIamServices } from "@digua/iam-services";
+import { createIamServices } from "@idevance/iam-services";
 
 const iam = createIamServices({
   // 默认 http://127.0.0.1:3000（本机 api-gateway）；浏览器同域反代可传相对路径如 "/api-gw"
@@ -78,7 +78,7 @@ try {
 
 ## 行为与陷阱（重要）
 
-1. **SDK 不做自动刷新**。单飞刷新（single-flight）留在消费方的 HTTP 层（如 `@digua/http` 的 `refreshToken` 钩子）；`auth.refresh()` 显式暴露，由应用层决定调用时机。
+1. **SDK 不做自动刷新**。单飞刷新（single-flight）留在消费方的 HTTP 层（如 `@idevance/http` 的 `refreshToken` 钩子）；`auth.refresh()` 显式暴露，由应用层决定调用时机。
 2. **iam 登录链路的 refresh token 不轮换**：`auth.refresh()` 响应中的 `refresh_token` 与传入值相同，**不要**用它覆盖已存储的 refresh token。`tokens.refresh()`（OAuth 链路）则相反——单次使用轮换 + 重放检测，新 token 必须采用。
 3. **access token 默认 900 秒**、iam 链路 refresh token 30 天（`expires_in` 以响应为准）。
 4. **会话端点用 `/v1/iam/auth/sessions`**。网关上 `/v1/iam/sessions` 路由指向不存在的下游路径，勿用。
@@ -89,9 +89,9 @@ try {
 
 ```bash
 pnpm install            # 仓库根
-pnpm --filter @digua/iam-services test      # vitest
-pnpm --filter @digua/iam-services typecheck
-pnpm --filter @digua/iam-services build     # 产物 dist/
+pnpm --filter @idevance/iam-services test      # vitest
+pnpm --filter @idevance/iam-services typecheck
+pnpm --filter @idevance/iam-services build     # 产物 dist/
 ```
 
 发布走仓库统一管线（git tag 为版本单一事实源）：`pnpm run packages:check`（守卫干跑）/ `pnpm run packages:publish --version <x.y.z>`（私有 Verdaccio）。

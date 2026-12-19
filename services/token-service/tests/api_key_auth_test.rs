@@ -13,7 +13,7 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_jwt::sign_token;
+use idevance_common_jwt::sign_token;
 use serde_json::json;
 use std::time::Duration;
 use tower::ServiceExt;

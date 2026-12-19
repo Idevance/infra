@@ -536,7 +536,7 @@ agent 会自动给 `java.net.http.HttpClient` / OkHttp / RestTemplate / WebClien
 
 ## 9. SDK 现状
 
-`sdk/java/` 共 6 个 Maven 模块（`digua_common` / `digua-user-user-sdk` / `digua-user-client-sdk` / `digua-token-user-sdk` / `digua-token-client-sdk` / `digua-http-client`）。**`0.2.0` 起已对齐当前 `api-gateway` 的 v1 路由与 JSON 请求体**，可以正式用于新接入。
+`sdk/java/` 共 6 个 Maven 模块（`idevance_common` / `idevance-user-user-sdk` / `idevance-user-client-sdk` / `idevance-token-user-sdk` / `idevance-token-client-sdk` / `idevance-http-client`）。**`0.2.0` 起已对齐当前 `api-gateway` 的 v1 路由与 JSON 请求体**，可以正式用于新接入。
 
 > 📦 **审计 / 通知 / 用户信息 / 文件 / 动态配置**等平台能力，在 **Spring Boot 服务内**的 Bean 装配与调用示例（`AuditServiceClient`、`NotificationServiceClient`、`UserServiceClientClient`、`/v1/file/*`、`/v1/config/*`），见 [新增 Java 服务 · §7 调用平台能力](./add-java-service#7-调用平台能力审计--通知--用户信息)。本节只讲客户端登录 / 拿 token / 发 HTTP 的基础接入。
 
@@ -551,8 +551,8 @@ agent 会自动给 `java.net.http.HttpClient` / OkHttp / RestTemplate / WebClien
 ### 9.2 快速接入示例
 
 ```java
-import io.digua.sdk.user.UserServiceUserClient;
-import io.digua.sdk.user.User;
+import io.idevance.sdk.user.UserServiceUserClient;
+import io.idevance.sdk.user.User;
 
 try (UserServiceUserClient c = UserServiceUserClient.login(
         "https://gw.example.com", "alice", "P@ssw0rd!")) {
@@ -585,7 +585,7 @@ node scripts/build-java-sdk-docker.js deploy
 node scripts/build-java-sdk-docker.js test --profile java17
 
 # 透传 mvn 参数
-node scripts/build-java-sdk-docker.js test -- -pl digua-user-user-sdk -am
+node scripts/build-java-sdk-docker.js test -- -pl idevance-user-user-sdk -am
 ```
 
 详见 `sdk/java/README.md` 「编译」节。

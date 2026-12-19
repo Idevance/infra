@@ -1,5 +1,5 @@
 use chrono::Utc;
-use digua_notification_sdk::{
+use idevance_notification_sdk::{
     CreateAnnouncement, ListAnnouncementsQuery, NotificationClient, ScopeInput, ScopeType,
 };
 use serde_json::json;
@@ -156,7 +156,7 @@ async fn revoke_parses_id_status_result_and_404_maps_to_not_found() {
         .mount(&server)
         .await;
     match client.revoke(99).await {
-        Err(digua_notification_sdk::SdkError::NotFound { .. }) => {}
+        Err(idevance_notification_sdk::SdkError::NotFound { .. }) => {}
         other => panic!("expected SdkError::NotFound, got {:?}", other.map(|_| ())),
     }
 }
@@ -196,7 +196,7 @@ async fn create_rejects_403_as_auth_error() {
     let err = client.create_announcement(&req).await.unwrap_err();
     assert!(matches!(
         err,
-        digua_notification_sdk::SdkError::Auth { status: 403, .. }
+        idevance_notification_sdk::SdkError::Auth { status: 403, .. }
     ));
 }
 

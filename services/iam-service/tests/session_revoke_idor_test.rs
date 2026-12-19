@@ -12,10 +12,10 @@ use axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };
-use digua_common_cache::MemoryCache;
-use digua_common_db::{db_execute, db_fetch_one, DbPool};
-use digua_common_event::MySqlOutboxRepo;
-use digua_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
+use idevance_common_cache::MemoryCache;
+use idevance_common_db::{db_execute, db_fetch_one, DbPool};
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
 use iam_service::{
     config::{AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig},
     dto::CreateTenantRequest,
@@ -286,7 +286,7 @@ async fn postgres_session_revoke_idor_blocked() {
 
     let (base, _) = url.rsplit_once('/').expect("TEST_PG_URL /db");
     let test_url = format!("{base}/{db_name}");
-    let pool = digua_common_db::init_pool_with(&test_url, 5)
+    let pool = idevance_common_db::init_pool_with(&test_url, 5)
         .await
         .expect("connect pg test db");
     iam_service::db::ensure_schema(&pool)

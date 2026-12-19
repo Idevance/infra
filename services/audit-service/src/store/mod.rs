@@ -46,7 +46,7 @@ pub trait AuditEventStore: Send + Sync {
     /// `ON DUPLICATE KEY UPDATE` / PG `ON CONFLICT DO UPDATE`, SQL verbatim).
     async fn persist(
         &self,
-        env: &digua_common_event::Envelope<serde_json::Value>,
+        env: &idevance_common_event::Envelope<serde_json::Value>,
     ) -> Result<(), AuditStoreError>;
 }
 

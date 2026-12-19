@@ -1,8 +1,8 @@
 [package]
-name = "digua_common_health"
+name = "idevance_common_health"
 version = "1.9.0"
 license = "Apache-2.0"
-description = "Health check endpoint types for KudiCoder services"
+description = "Health check endpoint types for IdevanceCoder services"
 edition = "2021"
 
 [dependencies]

@@ -23,7 +23,7 @@
 //! ```no_run
 //! #[tokio::main]
 //! async fn main() {
-//!     let guard = digua_common_consul::consul_guard();
+//!     let guard = idevance_common_consul::consul_guard();
 //!     // ... serve until SIGTERM ...
 //!     guard.deregister().await; // then exit
 //! }

@@ -119,7 +119,7 @@ docker run -d --name coder-test-pg -p 5434:5432 \
 
 # 跑 PG 方言集成测试
 TEST_PG_URL='postgres://postgres:coder@localhost:5434/coder_test' \
-  cargo test -p digua_common_db --features postgres
+  cargo test -p idevance_common_db --features postgres
 ```
 
 `TEST_PG_URL` 未设置时 PG 集成测试自动跳过（不失败）。PostgreSQL 自 2026-10-30 起

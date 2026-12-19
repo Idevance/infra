@@ -30,7 +30,7 @@ $ git push origin v1.3.0
 | `KELLNR_TOKEN` | Rust crates 发布 | ✅ | `cargo login --registry kellnr` 的 token |
 | `MAVEN_USERNAME` | Java SDK 发到 maven | ❌ | 默认 `reposilite`（Reposilite 默认账号） |
 | `MAVEN_PASSWORD` | Java SDK 发到 maven | ✅ | Reposilite 密码 |
-| `NPM_TOKEN` | `@digua/contracts` + `@digua/http` 发到 npm | ✅ | 内网 npm registry 的 access token |
+| `NPM_TOKEN` | `@idevance/contracts` + `@idevance/http` 发到 npm | ✅ | 内网 npm registry 的 access token |
 
 > 详细回填表见 `infrastructure/scripts/CI_VARIABLES.md` §2。
 
@@ -105,9 +105,9 @@ publish stage 4 个并行 job 的关键观察点：
 #   prue-admin-backend:1.3.0
 #   （frontend 镜像已随 PRISM console 移除，不再发布）
 #
-# Maven: io.digua.* / com.digua.* artifacts at v1.3.0
+# Maven: io.idevance.* / com.idevance.* artifacts at v1.3.0
 # kellnr (Rust crates): 17 个 libs/* + 7 个 sdk/rust/* at v1.3.0
-# npm (内网): @digua/contracts@1.3.0 + @digua/http@1.3.0（publish_packages；@digua/dist-tools/cms-sync 已停用不再发布）
+# npm (内网): @idevance/contracts@1.3.0 + @idevance/http@1.3.0（publish_packages；@idevance/dist-tools/cms-sync 已停用不再发布）
 ```
 
 ---
@@ -170,7 +170,7 @@ node packages/cli/bin/coder.js release publish maven --version 1.3.0
 node packages/cli/bin/coder.js release publish rust --targets libs 1.3.0 --registry kellnr
 node packages/cli/bin/coder.js release publish rust 1.3.0 --registry kellnr
 node packages/cli/bin/coder.js build images -v 1.3.0 --push
-pnpm run packages:build && pnpm run packages:publish  # @digua/contracts + @digua/http，token 在 ops 本地 ~/.npmrc
+pnpm run packages:build && pnpm run packages:publish  # @idevance/contracts + @idevance/http，token 在 ops 本地 ~/.npmrc
 ```
 
 ---
@@ -195,7 +195,7 @@ git push origin v1.3.0
 open http://192.168.2.16/template/low-memory-micro-services/-/pipelines?scope=tags
 
 # 6. 验证下游 artifact 出现
-curl -s http://mvn.kudi.repos/api/browse/io/digua/ | jq .  # 看到 v1.3.0
+curl -s http://mvn.kudi.repos/api/browse/io/idevance/ | jq .  # 看到 v1.3.0
 # 用 cargo search / npm view 之类验证
 
 # 7. 写入 announcement

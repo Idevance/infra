@@ -1,9 +1,9 @@
 use crate::consumer::placeholder::render_template;
 use chrono::{DateTime, Utc};
-use digua_common_db::db_fetch_optional;
-use digua_common_db::DbPool;
-use digua_common_event::events::{IamUserCreated, NotificationAnnouncementPublished};
-use digua_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
+use idevance_common_db::db_fetch_optional;
+use idevance_common_db::DbPool;
+use idevance_common_event::events::{IamUserCreated, NotificationAnnouncementPublished};
+use idevance_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
 use std::collections::HashMap;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn placeholder_defaults_kick_in_for_empty_payload() {
-        let payload = digua_common_event::events::IamUserCreated {
+        let payload = idevance_common_event::events::IamUserCreated {
             user_id: "u1".to_string(),
             username: String::new(),
             email: None,

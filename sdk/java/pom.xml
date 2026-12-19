@@ -2,7 +2,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.luqizheng</groupId>
-  <artifactId>digua-sdk-parent</artifactId>
+  <artifactId>idevance-sdk-parent</artifactId>
   <version>1.9.0</version>
   <packaging>pom</packaging>
   <name>LMMS Java SDK Parent</name>
@@ -16,9 +16,9 @@
     <url>https://github.com/luqizheng/lmms</url><tag>HEAD</tag>
   </scm>
   <modules>
-    <module>common</module><module>digua-user-user-sdk</module><module>digua-user-client-sdk</module>
-    <module>digua-token-user-sdk</module><module>digua-token-client-sdk</module><module>digua-http-client</module>
-    <module>digua-notification-sdk</module>
+    <module>common</module><module>idevance-user-user-sdk</module><module>idevance-user-client-sdk</module>
+    <module>idevance-token-user-sdk</module><module>idevance-token-client-sdk</module><module>idevance-http-client</module>
+    <module>idevance-notification-sdk</module>
   </modules>
   <properties>
     <maven.compiler.source>1.8</maven.compiler.source><maven.compiler.target>1.8</maven.compiler.target>
@@ -30,7 +30,7 @@
     <central.publishing.plugin.version>0.12.0</central.publishing.plugin.version>
   </properties>
   <dependencyManagement><dependencies>
-    <dependency><groupId>io.github.luqizheng</groupId><artifactId>digua-sdk-common</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.github.luqizheng</groupId><artifactId>idevance-sdk-common</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>${jackson.version}</version></dependency>
     <dependency><groupId>com.fasterxml.jackson.datatype</groupId><artifactId>jackson-datatype-jsr310</artifactId><version>${jackson.version}</version></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope></dependency>

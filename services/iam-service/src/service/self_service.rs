@@ -11,8 +11,8 @@ use crate::models::User;
 use crate::service::AuthService;
 use crate::state::AppState;
 use chrono::{Duration, Utc};
-use digua_common_crypto::password::hash;
-use digua_common_db::{db_execute, db_fetch_optional};
+use idevance_common_crypto::password::hash;
+use idevance_common_db::{db_execute, db_fetch_optional};
 use nanoid::nanoid;
 use sha2::{Digest, Sha256};
 

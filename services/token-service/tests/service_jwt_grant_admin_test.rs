@@ -15,8 +15,8 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional};
-use digua_common_jwt::verify_token;
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional};
+use idevance_common_jwt::verify_token;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -74,7 +74,7 @@ fn service_jwt_with_subject(subject: &str) -> String {
         "exp": now + 3600,
         "roles": ["service"],
     });
-    digua_common_jwt::sign_token_with_kid(
+    idevance_common_jwt::sign_token_with_kid(
         TEST_PRIVATE_PEM,
         "default",
         &claims,
@@ -974,7 +974,7 @@ async fn concurrent_create_succeeds_exactly_once() {
     );
 
     // 库里只有一行
-    let count: i64 = digua_common_db::db_fetch_scalar!(
+    let count: i64 = idevance_common_db::db_fetch_scalar!(
         &pool,
         i64,
         "SELECT COUNT(*) FROM token_service_jwt_grants WHERE owner = ?",
@@ -1101,7 +1101,7 @@ async fn grant_lifecycle_controls_issuance() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = json_body(resp).await;
-    let cache = digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(
         body["access_token"].as_str().unwrap(),
         &cache,
@@ -1672,14 +1672,14 @@ async fn concurrent_insert_race_resolves_via_unique_key() {
     }
 
     // 两个 INSERT 先后落库：恰一次成功，一次撞唯一键（V005 PK 兜底）
-    let first = digua_common_db::db_execute!(
+    let first = idevance_common_db::db_execute!(
         &pool,
         "INSERT INTO token_service_jwt_grants (owner, audience, status, system_managed) \
          VALUES (?, ?, 'active', FALSE)",
         "uniq-race",
         "iam-service"
     );
-    let second = digua_common_db::db_execute!(
+    let second = idevance_common_db::db_execute!(
         &pool,
         "INSERT INTO token_service_jwt_grants (owner, audience, status, system_managed) \
          VALUES (?, ?, 'active', FALSE)",
@@ -1698,7 +1698,7 @@ async fn concurrent_insert_race_resolves_via_unique_key() {
     );
 
     // 恰好一行
-    let count: i64 = digua_common_db::db_fetch_scalar!(
+    let count: i64 = idevance_common_db::db_fetch_scalar!(
         &pool,
         i64,
         "SELECT COUNT(*) FROM token_service_jwt_grants WHERE owner = ?",
@@ -1824,7 +1824,7 @@ async fn concurrent_http_creates_race_insert_after_both_preflights() {
     );
 
     // 恰好一行；且没有任何 500（DB 内部错误不泄露）
-    let count: i64 = digua_common_db::db_fetch_scalar!(
+    let count: i64 = idevance_common_db::db_fetch_scalar!(
         &pool,
         i64,
         "SELECT COUNT(*) FROM token_service_jwt_grants WHERE owner = ?",

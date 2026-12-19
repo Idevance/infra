@@ -73,15 +73,15 @@ fn path_matches(pattern: &str, path: &str) -> bool {
 
 #[derive(Clone)]
 pub struct RouteLimiterSet {
-    limiter: digua_common_ratelimit::RateLimiter,
+    limiter: idevance_common_ratelimit::RateLimiter,
     // ponytail: Box::leak at startup for static route strings — < 20 routes, acceptable.
-    limits: Arc<HashMap<String, digua_common_ratelimit::Limit>>,
-    default: digua_common_ratelimit::Limit,
+    limits: Arc<HashMap<String, idevance_common_ratelimit::Limit>>,
+    default: idevance_common_ratelimit::Limit,
 }
 
 impl RouteLimiterSet {
     pub fn new(conn: redis::aio::ConnectionManager, cfg: &RateLimitConfig) -> Self {
-        use digua_common_ratelimit::Limit;
+        use idevance_common_ratelimit::Limit;
         let mut limits: HashMap<String, Limit> = HashMap::new();
         for (pattern, rule) in &cfg.routes {
             let route: &'static str = Box::leak(format!("gateway:{}", pattern).into_boxed_str());
@@ -96,7 +96,7 @@ impl RouteLimiterSet {
         }
         let default_route: &'static str = Box::leak("gateway:default".to_string().into_boxed_str());
         Self {
-            limiter: digua_common_ratelimit::RateLimiter::new(conn, vec![]),
+            limiter: idevance_common_ratelimit::RateLimiter::new(conn, vec![]),
             limits: Arc::new(limits),
             default: Limit {
                 route: default_route,
@@ -110,7 +110,7 @@ impl RouteLimiterSet {
         &self,
         path: &str,
         identity: &str,
-    ) -> Result<(), digua_common_ratelimit::RateLimited> {
+    ) -> Result<(), idevance_common_ratelimit::RateLimited> {
         let limit = self
             .limits
             .iter()

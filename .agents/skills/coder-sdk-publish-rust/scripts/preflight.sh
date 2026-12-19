@@ -35,9 +35,9 @@ LIBS_CRATES=(
   common-db authz common
 )
 
-# digua-http-client + 6 service SDK
+# idevance-http-client + 6 service SDK
 SDK_CRATES=(
-  digua-http-client
+  idevance-http-client
   audit-service-sdk config-service-sdk file-service-sdk
   iam-service-sdk notification-service-sdk token-service-sdk
 )

@@ -1,7 +1,7 @@
 use crate::models::presign_url::{CreatePresignUrl, PresignUrlResponse};
 use crate::routes::AppState;
 use axum::{extract::State, http::StatusCode, Json};
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 
 pub fn routes(state: AppState) -> axum::Router<AppState> {
     axum::Router::new()

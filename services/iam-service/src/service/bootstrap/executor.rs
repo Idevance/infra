@@ -19,7 +19,7 @@
 //!   （MySQL 1205、PG 55P03/57014）分类——映射为可重试 409。
 
 use chrono::{DateTime, Utc};
-use digua_common_db::{db_execute, db_fetch_optional, db_tx_execute, DbPool, Transaction};
+use idevance_common_db::{db_execute, db_fetch_optional, db_tx_execute, DbPool, Transaction};
 use serde_json::Value;
 use sqlx::Error;
 

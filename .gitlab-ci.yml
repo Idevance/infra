@@ -213,8 +213,8 @@ packages_test:
     - npm install -g pnpm
     - pnpm install --no-frozen-lockfile
   script:
-    - pnpm --filter @digua/http run test
-    - pnpm --filter @digua/contracts run typecheck
+    - pnpm --filter @idevance/http run test
+    - pnpm --filter @idevance/contracts run typecheck
   rules:
     - changes:
         - packages/**/*

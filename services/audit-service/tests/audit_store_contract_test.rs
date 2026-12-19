@@ -9,7 +9,7 @@ use audit_service::store::{
     AuditEventStore, OperationLogStore, SqlAuditEventStore, SqlOperationLogStore,
 };
 use chrono::{Duration, Utc};
-use digua_common_event::Envelope;
+use idevance_common_event::Envelope;
 use serde_json::json;
 
 fn envelope(event_id: uuid::Uuid) -> Envelope<serde_json::Value> {

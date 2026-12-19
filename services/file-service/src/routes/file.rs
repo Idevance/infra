@@ -6,7 +6,7 @@ use axum::{
     Json,
 };
 use bytes::Bytes;
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 
 pub fn routes(state: AppState) -> axum::Router<AppState> {

@@ -4,8 +4,8 @@ pub mod presign;
 
 use crate::services::FileService;
 use axum::{middleware as axum_mw, routing::get, Router};
-use digua_common_jwt::JWKSCache;
-use digua_jwt_ctx::PrincipalStateProvider;
+use idevance_common_jwt::JWKSCache;
+use idevance_jwt_ctx::PrincipalStateProvider;
 use prometheus::{Encoder, TextEncoder};
 use std::sync::Arc;
 
@@ -32,7 +32,7 @@ pub fn routes(state: AppState) -> Router {
     // 归属身份由受信调用方在 metadata 中显式声明（见 contracts/http-conventions.md）。
     let file = axum_mw::from_fn_with_state(
         state.clone(),
-        digua_authz::verify_aud_principal_middleware::<AppState>("file-service"),
+        idevance_authz::verify_aud_principal_middleware::<AppState>("file-service"),
     );
     Router::new()
         .nest("/file", file::routes(state.clone()).layer(file.clone()))
@@ -40,13 +40,13 @@ pub fn routes(state: AppState) -> Router {
         .merge(
             migration_state::routes(state.clone()).layer(axum_mw::from_fn_with_state(
                 state.clone(),
-                digua_authz::verify_aud_principal_middleware::<AppState>("file-service"),
+                idevance_authz::verify_aud_principal_middleware::<AppState>("file-service"),
             )),
         )
         .route("/health", get(health))
         .route("/metrics", get(metrics))
         .route_layer(axum_mw::from_fn(
-            digua_common_telemetry_axum::trace_request_middleware,
+            idevance_common_telemetry_axum::trace_request_middleware,
         ))
         .with_state(state)
 }
@@ -65,7 +65,7 @@ async fn metrics() -> axum::response::Html<String> {
 }
 
 pub fn create_state(
-    pool: digua_common_db::DbPool,
+    pool: idevance_common_db::DbPool,
     storage: Arc<dyn crate::storage::object_store::ObjectStore>,
     base_url: String,
     max_file_size: u64,
@@ -78,7 +78,7 @@ pub fn create_state(
 /// wiring stays on [`create_state`] (SQL store); tests use this to run the
 /// HTTP layer against the in-memory store without a database.
 pub fn create_state_with_store(
-    pool: digua_common_db::DbPool,
+    pool: idevance_common_db::DbPool,
     metadata_store: Arc<dyn crate::store::FileMetadataStore>,
     storage: Arc<dyn crate::storage::object_store::ObjectStore>,
     base_url: String,

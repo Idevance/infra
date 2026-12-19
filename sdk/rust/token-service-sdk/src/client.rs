@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use digua_http_client::client::KudiWebClient;
-use digua_http_client::{transport::HttpResponse, SdkError};
+use idevance_http_client::client::IdevanceWebClient;
+use idevance_http_client::{transport::HttpResponse, SdkError};
 
 use crate::model::url_encode;
 use crate::model::{
@@ -23,7 +23,7 @@ type BearerSupplier = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct TokenClient {
     base_url: String,
     bearer: BearerSupplier,
-    http: KudiWebClient,
+    http: IdevanceWebClient,
 }
 
 impl TokenClient {
@@ -32,9 +32,9 @@ impl TokenClient {
         F: Fn() -> Option<String> + Send + Sync + 'static,
     {
         let base_url = base_url.into().trim_end_matches('/').to_string();
-        let http = KudiWebClient::builder()
+        let http = IdevanceWebClient::builder()
             .build()
-            .expect("kudi-http-client: reqwest build");
+            .expect("idevance-http-client: reqwest build");
         Self {
             base_url,
             bearer: Arc::new(bearer_supplier),
@@ -228,12 +228,12 @@ fn ensure_success(resp: &HttpResponse, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&resp.status) {
         return Ok(());
     }
-    // Single shared classifier from digua_http_client — the status-to-variant
+    // Single shared classifier from idevance_http_client — the status-to-variant
     // mapping must not be duplicated (or drifted) per service SDK. 404/409
     // now surface as NotFound/Conflict (platform-wide mapping), not
     // Validation; the original status stays available via message/details
     // for callers that need to distinguish the exact cause.
-    Err(digua_http_client::classify_status_error(
+    Err(idevance_http_client::classify_status_error(
         resp.status,
         &resp.body,
         op,

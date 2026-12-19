@@ -24,10 +24,10 @@ GitHub → Actions → `Public Release` → `Run workflow`，填写 `tag`（必�
 | 生态 | 发布内容 | 目标 |
 |---|---|---|
 | Rust | `libs/*`、`sdk/rust/*` | crates.io |
-| TypeScript | `@digua/contracts`、`@digua/http`、`@digua/{iam,audit,file,notification}-services` | npmjs.org |
+| TypeScript | `@idevance/contracts`、`@idevance/http`、`@idevance/{iam,audit,file,notification}-services` | npmjs.org |
 | Docker | 平台服务镜像 | Docker Hub |
 
-Java/Maven 不属于当前公开发布流程。所有公开 npm 包统一使用 `@digua/` scope（未加 scope 的 `file-services` / `notification-services` 在 npmjs.org 已被他人占用）。
+Java/Maven 不属于当前公开发布流程。所有公开 npm 包统一使用 `@idevance/` scope（未加 scope 的 `file-services` / `notification-services` 在 npmjs.org 已被他人占用）。
 
 公开发布的包必须声明真实开源许可证（`Apache-2.0`），**不得**使用 `UNLICENSED`：`UNLICENSED` 等价于“未授予任何权利”，与公开分发目标冲突。
 
@@ -57,7 +57,7 @@ Java/Maven 不属于当前公开发布流程。所有公开 npm 包统一使用 
 ## 6. 首次公开发布前必须确认
 
 - crates.io 中全部 crate 名称归本项目所有（`cargo owner --list`），且待发版本尚未被占用。
-- npmjs.org 中的 `@digua` scope（organization）归本项目所有，且 token 具备发布权限。
+- npmjs.org 中的 `@idevance` scope（organization）归本项目所有，且 token 具备发布权限。
 - Docker Hub namespace 与 `DOCKER_USER_NAME` 一致，且 token 具备 push 权限。
 - 四个 GitHub Secrets 均有效，且权限只覆盖对应发布目标。
 - 所有公开发布包声明 `Apache-2.0` 且仓库根存在 `LICENSE`。

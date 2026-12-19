@@ -13,8 +13,8 @@
 //! 连接零新增配置：直接读容器内已注入的 `DATABASE_URL`，无需 Redis / 网关 / RabbitMQ。
 
 use anyhow::Context;
-use digua_common_crypto::password::hash;
-use digua_common_db::{db_execute, db_fetch_optional, init_pool_with};
+use idevance_common_crypto::password::hash;
+use idevance_common_db::{db_execute, db_fetch_optional, init_pool_with};
 use nanoid::nanoid;
 
 const USAGE: &str = "\

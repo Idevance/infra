@@ -7,7 +7,7 @@ use axum::http::Request;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use digua_common_jwt;
+use idevance_common_jwt;
 use redis::aio::MultiplexedConnection;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -262,7 +262,7 @@ pub async fn auth_middleware(
         }
     };
 
-    let claims_value = match digua_common_jwt::verify_token(&token, &state.jwks_cache, None).await {
+    let claims_value = match idevance_common_jwt::verify_token(&token, &state.jwks_cache, None).await {
         Ok(v) => v,
         Err(e) => {
             tracing::warn!(error = %e, "jwt verification failed");
@@ -330,7 +330,7 @@ pub async fn auth_middleware(
     let epoch = if hit {
         cached_epoch
     } else {
-        match digua_common_event::perm_epoch::get_perm_epoch(
+        match idevance_common_event::perm_epoch::get_perm_epoch(
             &mut conn,
             &state.redis_prefix,
             &claims.sub,

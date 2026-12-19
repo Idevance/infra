@@ -6,10 +6,10 @@ use crate::{
     state::AppState,
 };
 use chrono::{Duration, Utc};
-use digua_common_crypto::password::{hash, verify};
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_optional};
-use digua_common_event::events::{IamLoginFailed, IamLoginSucceeded};
-use digua_common_event::{AnyTx, Envelope, OutboxRepo};
+use idevance_common_crypto::password::{hash, verify};
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_optional};
+use idevance_common_event::events::{IamLoginFailed, IamLoginSucceeded};
+use idevance_common_event::{AnyTx, Envelope, OutboxRepo};
 use nanoid::nanoid;
 use sha2::{Digest, Sha256};
 
@@ -147,7 +147,7 @@ impl AuthService {
         // 发布 iam.login.succeeded 事件（事务性 outbox）——事务双臂（prue 样板）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 let mut envelope = Envelope::new(
                     "iam-service",
@@ -167,7 +167,7 @@ impl AuthService {
                 tx.commit().await?;
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let mut envelope = Envelope::new(
                     "iam-service",
@@ -267,7 +267,7 @@ impl AuthService {
     ) -> Result<(), IamError> {
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW(), updated_at = NOW() \
@@ -287,7 +287,7 @@ impl AuthService {
                 tx.commit().await?;
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW(), updated_at = NOW() \
@@ -446,8 +446,8 @@ impl AuthService {
         // 自然过期（风险已在 WP-TEST-01-R1 报告备案）。
         if let Some(conn) = self.state.redis.as_ref() {
             if !jti.is_empty() {
-                let svc = digua_common_cache::TokenBlacklistService::new(
-                    std::sync::Arc::new(digua_common_cache::SharedRedisCache::new(conn.clone())),
+                let svc = idevance_common_cache::TokenBlacklistService::new(
+                    std::sync::Arc::new(idevance_common_cache::SharedRedisCache::new(conn.clone())),
                     self.state.redis_prefix.clone(),
                 );
                 let ttl = std::time::Duration::from_secs(
@@ -550,7 +550,7 @@ impl AuthService {
         let password_expired_at = Utc::now() + Duration::days(90);
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "UPDATE iam_users SET password_hash = ?, password_expired_at = ?, updated_at = NOW() WHERE id = ?",
@@ -580,7 +580,7 @@ impl AuthService {
                 tx.commit().await?;
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "UPDATE iam_users SET password_hash = $1, password_expired_at = $2, updated_at = NOW() WHERE id = $3",
@@ -705,7 +705,7 @@ impl AuthService {
         // 单 INSERT + outbox enqueue 的混合事务 → 双臂（prue 样板）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "INSERT INTO iam_login_logs (id, tenant_id, user_id, username, ip_address, user_agent, \
@@ -741,7 +741,7 @@ impl AuthService {
             }
             // PG 臂：$N 占位符 + 小写 false（PG 布尔字面量大小写不敏感）。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query(
                     "INSERT INTO iam_login_logs (id, tenant_id, user_id, username, ip_address, user_agent, \

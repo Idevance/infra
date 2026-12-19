@@ -5,9 +5,9 @@ mod common;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use digua_common_cache::MemoryCache;
-use digua_common_event::MySqlOutboxRepo;
-use digua_jwt_ctx::{Principal, TenantScope};
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_jwt_ctx::{Principal, TenantScope};
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -40,7 +40,7 @@ async fn tid_missing_returns_error() {
 
     let err = Principal::from_jwt_payload(&token).unwrap_err();
     assert!(
-        matches!(err, digua_jwt_ctx::PrincipalError::MissingTenantId),
+        matches!(err, idevance_jwt_ctx::PrincipalError::MissingTenantId),
         "expected MissingTenantId, got: {err:?}"
     );
 }
@@ -83,20 +83,20 @@ async fn cross_tenant_and_get_claims() {
     let cache = MemoryCache::new(10000);
     let outbox_repo = Arc::new(MySqlOutboxRepo::new(pool.clone()));
     let jwks = std::sync::Arc::new(
-        digua_common_jwt::JWKSCache::from_pem(include_str!(
+        idevance_common_jwt::JWKSCache::from_pem(include_str!(
             "../../token-service/tests/fixtures/test_token_public.pem"
         ))
         .expect("test public key must parse"),
     );
     let mut state = AppState::new(
-        digua_common_db::DbPool::from(pool.clone()),
+        idevance_common_db::DbPool::from(pool.clone()),
         MemoryCache::new(10000),
         config.clone(),
         None,
         outbox_repo.clone(),
         jwks.clone(),
-        std::sync::Arc::new(digua_common_jwt::ServiceJwtCache::new(
-            digua_common_jwt::ServiceJwtConfig {
+        std::sync::Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+            idevance_common_jwt::ServiceJwtConfig {
                 token_service_url: "http://placeholder".into(),
                 bootstrap_token: "test-bt".into(),
                 caller_service_name: "iam-service".into(),
@@ -108,8 +108,8 @@ async fn cross_tenant_and_get_claims() {
             String::new(),
         )),
         Arc::new(TokenForwardClient::new(
-            std::sync::Arc::new(digua_common_jwt::ServiceJwtCache::new(
-                digua_common_jwt::ServiceJwtConfig {
+            std::sync::Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+                idevance_common_jwt::ServiceJwtConfig {
                     token_service_url: "http://placeholder".into(),
                     bootstrap_token: "test-bt".into(),
                     caller_service_name: "iam-service".into(),
@@ -165,8 +165,8 @@ async fn cross_tenant_and_get_claims() {
     .unwrap();
 
     let (server_uri, _) = common::stub_token_service(&admin.id, 1, true).await;
-    let service_jwt = std::sync::Arc::new(digua_common_jwt::ServiceJwtCache::new(
-        digua_common_jwt::ServiceJwtConfig {
+    let service_jwt = std::sync::Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+        idevance_common_jwt::ServiceJwtConfig {
             token_service_url: server_uri.clone(),
             bootstrap_token: "test-bt".into(),
             caller_service_name: "iam-service".into(),
@@ -184,7 +184,7 @@ async fn cross_tenant_and_get_claims() {
     // 替换 placeholder service_jwt + token_forward 为 stub-server 指向的真实例。
     let outbox_repo = Arc::new(MySqlOutboxRepo::new(pool.clone()));
     state = AppState::new(
-        digua_common_db::DbPool::from(pool.clone()),
+        idevance_common_db::DbPool::from(pool.clone()),
         cache,
         config.clone(),
         None,

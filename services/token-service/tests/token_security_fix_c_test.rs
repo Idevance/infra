@@ -16,8 +16,8 @@ use axum::{
     http::{header, Request, StatusCode},
     Json,
 };
-use digua_common_cache::{MemoryCache, TokenBlacklistService};
-use digua_common_jwt::sign_token;
+use idevance_common_cache::{MemoryCache, TokenBlacklistService};
+use idevance_common_jwt::sign_token;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -396,7 +396,7 @@ async fn postgres_atomic_refresh_replay_protection() {
 
     let (base, _) = url.rsplit_once('/').expect("TEST_PG_URL /db");
     let test_url = format!("{base}/{db_name}");
-    let pool = digua_common_db::init_pool_with(&test_url, 5)
+    let pool = idevance_common_db::init_pool_with(&test_url, 5)
         .await
         .expect("connect pg db");
     token_service::db::ensure_schema(&pool)

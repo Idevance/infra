@@ -33,7 +33,7 @@ use crate::TokenServerState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use digua_common_db::Transaction;
+use idevance_common_db::Transaction;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -64,7 +64,7 @@ async fn rollback_internal(tx: Transaction<'_>, e: sqlx::Error) -> (StatusCode, 
 ///   **不参与**判定，改参数无法越权。
 fn require_grant_admin(
     state: &TokenServerState,
-    principal: &digua_jwt_ctx::Principal,
+    principal: &idevance_jwt_ctx::Principal,
 ) -> Result<(), (StatusCode, &'static str)> {
     if state.is_service_jwt_grant_admin(&principal.user_id) {
         return Ok(());
@@ -550,7 +550,7 @@ pub mod ops {
 )]
 pub async fn handle_list(
     State(state): State<TokenServerState>,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Query(q): Query<ListGrantsQuery>,
 ) -> Result<Json<ListServiceJwtGrantsResponse>, (StatusCode, &'static str)> {
     require_grant_admin(&state, &principal)?;
@@ -575,7 +575,7 @@ pub async fn handle_list(
 )]
 pub async fn handle_get(
     State(state): State<TokenServerState>,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Path((owner, audience)): Path<(String, String)>,
 ) -> Result<Json<ServiceJwtGrantDto>, (StatusCode, &'static str)> {
     require_grant_admin(&state, &principal)?;
@@ -601,7 +601,7 @@ pub async fn handle_get(
 pub async fn handle_create(
     State(state): State<TokenServerState>,
     headers: HeaderMap,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Json(req): Json<CreateServiceJwtGrantRequest>,
 ) -> Result<Json<ServiceJwtGrantDto>, (StatusCode, &'static str)> {
     let actor = Actor::Service {
@@ -649,7 +649,7 @@ pub async fn handle_create(
 pub async fn handle_set_status(
     State(state): State<TokenServerState>,
     headers: HeaderMap,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Path((owner, audience)): Path<(String, String)>,
     Json(req): Json<SetGrantStatusRequest>,
 ) -> Result<Json<ServiceJwtGrantDto>, (StatusCode, &'static str)> {
@@ -703,7 +703,7 @@ pub async fn handle_set_status(
 pub async fn handle_delete(
     State(state): State<TokenServerState>,
     headers: HeaderMap,
-    principal: digua_jwt_ctx::Principal,
+    principal: idevance_jwt_ctx::Principal,
     Path((owner, audience)): Path<(String, String)>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
     let actor = Actor::Service {
@@ -746,7 +746,7 @@ pub fn routes(state: crate::TokenServerState) -> axum::Router {
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
+            idevance_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
                 "token-service",
             ),
         ))

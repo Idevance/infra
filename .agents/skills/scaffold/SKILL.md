@@ -14,7 +14,7 @@ description: |
 
 - 壳的真源在上游仓库 `low-memory-micro-services`（本 skill 所在仓库）的 `frontend/`。
 - 业务系统是**独立仓库、独立构建、独立部署**（含 air-gap）。不要做巨石前端 / 微前端聚合。
-- 基础包 `@digua/http` 与 `@digua/contracts` 从内网 registry `http://npm.kudi.repos/` 安装。
+- 基础包 `@idevance/http` 与 `@idevance/contracts` 从内网 registry `http://10.1.1.12:14873/` 安装。
 
 ## 第 1 步：确认输入
 
@@ -57,8 +57,8 @@ frontend/locales/*.yaml          ← i18n（含 shell: 命名空间）
 ```json
 {
   "dependencies": {
-    "@digua/contracts": "^0.1.0",
-    "@digua/http": "^0.1.0",
+    "@idevance/contracts": "^0.1.0",
+    "@idevance/http": "^0.1.0",
     "vue": "^3.5.35",
     "vue-router": "^5.1.0",
     "pinia": "^3.0.4",
@@ -121,7 +121,7 @@ cd frontend && pnpm vitest run src/styles/prism/tokens.test.ts
 
 - `baseURL` 改成实际后端地址（默认 `/api`）。
 - `authWhiteList` 按后端公开端点补（登录、刷新、注册、setup-status）。
-- 错误码文案：`translateError` 已经用 `@digua/contracts` 的中英文映射，无需改。
+- 错误码文案：`translateError` 已经用 `@idevance/contracts` 的中英文映射，无需改。
 
 ## 第 6 步：换标题与 Logo
 

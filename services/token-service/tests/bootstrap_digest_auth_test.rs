@@ -14,8 +14,8 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_db::{db_execute, db_fetch_optional};
-use digua_common_jwt::verify_token;
+use idevance_common_db::{db_execute, db_fetch_optional};
+use idevance_common_jwt::verify_token;
 use serde_json::{json, Value};
 use token_service::models::bootstrap_token as bt;
 use token_service::routes::bootstrap_token_admin as admin;
@@ -81,7 +81,7 @@ async fn admin_create_stores_digest_and_plaintext_works_once() {
     let app = token_service::service_jwt_routes(common::build_state(pool.clone()));
     let (status, body) = exchange_jwt(app, &created.token, "file-service").await;
     assert_eq!(status, StatusCode::OK, "body: {body}");
-    let cache = digua_common_jwt::JWKSCache::from_pem(common::TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(common::TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(
         body["access_token"].as_str().expect("jwt present"),
         &cache,

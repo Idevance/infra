@@ -27,7 +27,7 @@ jobs:
       - name: Setup SQLite
         run: sudo apt-get install -y libsqlite3-dev
       - name: Run SQLite tests
-        run: cargo test --package digua_common_db --features sqlite
+        run: cargo test --package idevance_common_db --features sqlite
 
   # MySQL 测试 - PR 必跑
   test-mysql:
@@ -54,7 +54,7 @@ jobs:
       - name: Run MySQL tests
         run: |
           export DATABASE_URL="mysql://root:test@localhost:3306/test_db"
-          cargo test --package digua_common_db --features mysql
+          cargo test --package idevance_common_db --features mysql
 
   # PostgreSQL 测试 - PR 级别（基础方言，2026-10-30）
   test-postgres:
@@ -81,7 +81,7 @@ jobs:
       - name: Run PostgreSQL tests
         run: |
           export TEST_PG_URL="postgres://postgres:coder@localhost:5432/coder_test"
-          cargo test --package digua_common_db --features postgres
+          cargo test --package idevance_common_db --features postgres
 
   # 核心服务集成测试（MySQL 侧）
   # 包名用下划线（workspace 名是 audit_service 等，dash 包名会

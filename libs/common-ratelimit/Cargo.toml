@@ -1,8 +1,8 @@
 [package]
-name = "digua_common_ratelimit"
+name = "idevance_common_ratelimit"
 version = "1.9.0"
 license = "Apache-2.0"
-description = "Rate limiting utilities for KudiCoder services"
+description = "Rate limiting utilities for IdevanceCoder services"
 edition = "2021"
 
 [dependencies]

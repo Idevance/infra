@@ -1,18 +1,18 @@
 [package]
-name = "digua_common_event"
+name = "idevance_common_event"
 version = "1.9.0"
 license = "Apache-2.0"
-description = "Transactional outbox and event envelope types for KudiCoder services"
+description = "Transactional outbox and event envelope types for IdevanceCoder services"
 edition = "2021"
 
 [features]
-# 方言 feature：与 digua_common_db 同名并**转发**（锁步不变式）。
+# 方言 feature：与 idevance_common_db 同名并**转发**（锁步不变式）。
 # 宏/条件编译在**调用方 crate** 求值，因此本 crate 必须同名转发，
 # 否则「库有 PG 变体、本 crate 无 PG 分支」会编译失败。
 # default 只含 mysql（D-9：postgres 不进 default）。
 default = ["mysql"]
-mysql = ["sqlx/mysql", "digua_common_db/mysql"]
-postgres = ["sqlx/postgres", "digua_common_db/postgres"]
+mysql = ["sqlx/mysql", "idevance_common_db/mysql"]
+postgres = ["sqlx/postgres", "idevance_common_db/postgres"]
 
 [dependencies]
 async-trait = "0.1"
@@ -30,8 +30,8 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 redis = { workspace = true }
 opentelemetry = "0.24"
 tracing-opentelemetry = "0.25"
-digua_common_telemetry = { path = "../common-telemetry", default-features = false, version = "1.9.0" }
-digua_common_db = { path = "../common-db", version = "1.9.0" }
+idevance_common_telemetry = { path = "../common-telemetry", default-features = false, version = "1.9.0" }
+idevance_common_db = { path = "../common-db", version = "1.9.0" }
 
 [dev-dependencies]
 testcontainers = "0.20"

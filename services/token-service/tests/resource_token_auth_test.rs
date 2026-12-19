@@ -13,7 +13,7 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_jwt::verify_token;
+use idevance_common_jwt::verify_token;
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -86,7 +86,7 @@ async fn resource_token_with_token_service_audience_issues_resource_jwt() {
     let resource_token = parsed["resource_token"].as_str().unwrap();
 
     // resource token claims 与修复前一致（不含 aud/tid——契约变更须另行提案）
-    let cache = digua_common_jwt::JWKSCache::from_pem(common::TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(common::TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(resource_token, &cache, None).await.unwrap();
     assert_eq!(claims["sub"], "resource-service");
     assert_eq!(claims["scope"], "resource");

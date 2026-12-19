@@ -3,7 +3,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use digua_common_db::db_fetch_optional;
+use idevance_common_db::db_fetch_optional;
 use serde::Deserialize;
 use utoipa::IntoParams;
 
@@ -15,7 +15,7 @@ use crate::{
     service::UserService,
     state::AppState,
 };
-use digua_jwt_ctx::{Principal, TenantScope};
+use idevance_jwt_ctx::{Principal, TenantScope};
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct TenantIdQuery {

@@ -26,7 +26,7 @@ use axum::{
     extract::{Json, State},
     http::{header, Method, Request, StatusCode},
 };
-use digua_common_jwt::sign_token;
+use idevance_common_jwt::sign_token;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -78,7 +78,7 @@ fn user_jwt_app(state: token_service::TokenServerState) -> axum::Router {
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
+            idevance_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
                 "token-service",
             ),
         ))
@@ -102,7 +102,7 @@ fn bootstrap_app(state: token_service::TokenServerState) -> axum::Router {
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
+            idevance_authz::verify_aud_principal_middleware::<token_service::TokenServerState>(
                 "token-service",
             ),
         ))

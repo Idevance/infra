@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use digua_common_event::events::IamLoginFailed;
-use digua_common_event::{
+use idevance_common_event::events::IamLoginFailed;
+use idevance_common_event::{
     span_from_envelope_trace_id, Consumer, Envelope, HandlerError, RabbitMqConsumer,
 };
 use prometheus::{register_int_counter_vec, IntCounterVec};

@@ -7,9 +7,9 @@ edition = "2021"
 # Dialect features: default bundles mysql + postgres (selected at runtime via DB config).
 # `db_*!` macros evaluate `#[cfg(feature = ...)]` in the calling crate, so matching feature names are forwarded.
 default = ["mysql", "postgres"]
-mysql = ["sqlx/mysql", "digua_common_db/mysql", "digua_common/mysql"]
-postgres = ["sqlx/postgres", "digua_common_db/postgres", "digua_common/postgres"]
-sqlite = ["sqlx/sqlite", "digua_common_db/sqlite", "digua_common/sqlite"]
+mysql = ["sqlx/mysql", "idevance_common_db/mysql", "idevance_common/mysql"]
+postgres = ["sqlx/postgres", "idevance_common_db/postgres", "idevance_common/postgres"]
+sqlite = ["sqlx/sqlite", "idevance_common_db/sqlite", "idevance_common/sqlite"]
 # Explicit test-only feature exposing InMemory audit stores（store 模板）。
 test-kit = []
 
@@ -17,7 +17,7 @@ test-kit = []
 async-trait.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
-digua_common_consul = { path = "../../libs/common-consul" }
+idevance_common_consul = { path = "../../libs/common-consul" }
 anyhow = "1"
 axum.workspace = true
 tokio.workspace = true
@@ -35,15 +35,15 @@ utoipa = { version = "5", features = ["axum_extras", "chrono", "yaml"] }
 # github 下载，也无需 SWAGGER_UI_DOWNLOAD_URL。内嵌版本同为 5.17.14。
 # default-features = false：`url` feature 只服务 file:/http 分支，关掉。
 utoipa-swagger-ui = { version = "9", features = ["axum", "vendored"], default-features = false }
-digua_common_error = { path = "../../libs/common-error" }
-digua_common_event = { path = "../../libs/common-event" }
-digua_common_db = { path = "../../libs/common-db", features = ["mysql", "sqlite", "openapi"] }
-digua_authz = { path = "../../libs/authz" }
-digua_common = { path = "../../libs/common" }
-digua_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
-digua_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
-digua_common_jwt = { path = "../../libs/common-jwt" }
-digua_jwt_ctx = { path = "../../libs/jwt-ctx" }
+idevance_common_error = { path = "../../libs/common-error" }
+idevance_common_event = { path = "../../libs/common-event" }
+idevance_common_db = { path = "../../libs/common-db", features = ["mysql", "sqlite", "openapi"] }
+idevance_authz = { path = "../../libs/authz" }
+idevance_common = { path = "../../libs/common" }
+idevance_common_telemetry = { path = "../../libs/common-telemetry", features = ["otlp"] }
+idevance_common_telemetry_axum = { path = "../../libs/common-telemetry-axum", features = ["otlp"] }
+idevance_common_jwt = { path = "../../libs/common-jwt" }
+idevance_jwt_ctx = { path = "../../libs/jwt-ctx" }
 reqwest.workspace = true
 opentelemetry = "0.24"
 tracing-opentelemetry = "0.25"

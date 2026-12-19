@@ -1,5 +1,5 @@
 use crate::db::DbPool;
-use digua_common_db::{
+use idevance_common_db::{
     db_execute, db_fetch_optional, db_fetch_scalar, db_qb_fetch_all, db_tx_execute,
     db_tx_fetch_optional, Transaction,
 };
@@ -526,7 +526,7 @@ pub async fn seed_pairs(pool: &DbPool, pairs: Vec<SeedPair>) -> Result<u64, sqlx
 
 /// 列出全部 bootstrap token（**不返回明文 token**）。
 pub async fn list_all(pool: &DbPool) -> Result<Vec<BootstrapTokenRow>, sqlx::Error> {
-    let rows: Vec<BootstrapTokenRow> = digua_common_db::db_fetch_all!(
+    let rows: Vec<BootstrapTokenRow> = idevance_common_db::db_fetch_all!(
         pool,
         BootstrapTokenRow,
         "SELECT owner, token_hash, status, expires_at, last_used_at, created_at, updated_at \

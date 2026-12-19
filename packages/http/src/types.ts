@@ -1,5 +1,5 @@
 /**
- * @digua/http —— 框架无关的 HTTP 客户端。
+ * @idevance/http —— 框架无关的 HTTP 客户端。
  *
  * 设计要点：**不绑定任何 UI 框架**。
  * token 存取、刷新、错误文案翻译都由消费方通过 options 注入，

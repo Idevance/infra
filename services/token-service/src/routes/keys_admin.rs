@@ -24,7 +24,7 @@ use crate::TokenServerState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use digua_jwt_ctx::Principal;
+use idevance_jwt_ctx::Principal;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -37,7 +37,7 @@ fn now_sec() -> i64 {
 fn audit_ctx(principal: &Principal) -> crate::audit::AuditContext {
     crate::audit::AuditContext::new(
         principal.user_id.clone(),
-        digua_common_telemetry::current_trace_id(),
+        idevance_common_telemetry::current_trace_id(),
     )
 }
 
@@ -298,7 +298,7 @@ pub fn routes(state: crate::TokenServerState) -> axum::Router {
         ))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
+            idevance_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
                 "token-service",
             ),
         ))

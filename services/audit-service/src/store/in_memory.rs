@@ -2,7 +2,7 @@ use crate::models::OperationLog;
 use crate::store::{AuditEventStore, AuditStoreError, OperationLogStore, RetentionCounts};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use digua_common_event::Envelope;
+use idevance_common_event::Envelope;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 

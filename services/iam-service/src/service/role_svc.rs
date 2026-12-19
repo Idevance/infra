@@ -4,9 +4,9 @@ use crate::{
     state::AppState,
 };
 use chrono::Utc;
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_one, WithTenantScope};
-use digua_common_event::AnyTx;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_one, WithTenantScope};
+use idevance_common_event::AnyTx;
+use idevance_jwt_ctx::TenantScope;
 use nanoid::nanoid;
 use sqlx::{FromRow, QueryBuilder};
 use std::collections::{BTreeSet, HashSet};
@@ -69,9 +69,9 @@ impl RoleService {
         // QueryBuilder 方言泛型（push_bind 产出方言占位符）→ 双臂取池（prue 样板）。
         let role = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => fetch_role_mysql(p, role_id, scope).await?,
+            idevance_common_db::DbPool::Mysql(p) => fetch_role_mysql(p, role_id, scope).await?,
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => fetch_role_pg(p, role_id, scope).await?,
+            idevance_common_db::DbPool::Postgres(p) => fetch_role_pg(p, role_id, scope).await?,
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(
@@ -142,9 +142,9 @@ impl RoleService {
     ) -> Result<RoleResponse, IamError> {
         let role = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => fetch_role_mysql(p, role_id, scope).await?,
+            idevance_common_db::DbPool::Mysql(p) => fetch_role_mysql(p, role_id, scope).await?,
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => fetch_role_pg(p, role_id, scope).await?,
+            idevance_common_db::DbPool::Postgres(p) => fetch_role_pg(p, role_id, scope).await?,
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(
@@ -197,7 +197,7 @@ impl RoleService {
         // 事务（QueryBuilder UPDATE + same-tx outbox）→ 双臂。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::MySql>::new("UPDATE iam_roles SET name = ");
                 qb.push_bind(&name);
@@ -237,7 +237,7 @@ impl RoleService {
                 tx.commit().await?;
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::Postgres>::new("UPDATE iam_roles SET name = ");
                 qb.push_bind(&name);
@@ -316,7 +316,7 @@ impl RoleService {
         let tid = scope.tenant_id().unwrap_or(1);
         let affected = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::MySql>::new(
                     "UPDATE iam_roles SET deleted_at = NOW(), updated_at = NOW()",
@@ -353,7 +353,7 @@ impl RoleService {
                 result.rows_affected()
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::Postgres>::new(
                     "UPDATE iam_roles SET deleted_at = now(), updated_at = now()",
@@ -423,7 +423,7 @@ impl RoleService {
         if !dedup_perm_ids.is_empty() {
             let found_perms: Vec<(String, String)> = match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     let mut qb = QueryBuilder::<sqlx::MySql>::new(
                         "SELECT id, code FROM iam_permissions WHERE id IN (",
                     );
@@ -432,7 +432,7 @@ impl RoleService {
                     qb.build_query_as::<(String, String)>().fetch_all(p).await?
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     let mut qb = QueryBuilder::<sqlx::Postgres>::new(
                         "SELECT id, code FROM iam_permissions WHERE id IN (",
                     );
@@ -471,7 +471,7 @@ impl RoleService {
 
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query("DELETE FROM iam_role_permissions WHERE role_id = ?")
                     .bind(role_id)
@@ -498,7 +498,7 @@ impl RoleService {
             }
             // PG 臂：$N 占位符 + now()（NOW() → now()，TIMESTAMPTZ(3) 列语义等价）。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query("DELETE FROM iam_role_permissions WHERE role_id = $1")
                     .bind(role_id)
@@ -561,7 +561,7 @@ impl RoleService {
         if !dedup.is_empty() {
             let found: Vec<(String, String)> = match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     let mut qb = QueryBuilder::<sqlx::MySql>::new(
                         "SELECT id, code FROM iam_roles WHERE id IN (",
                     );
@@ -571,7 +571,7 @@ impl RoleService {
                     qb.build_query_as::<(String, String)>().fetch_all(p).await?
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     let mut qb = QueryBuilder::<sqlx::Postgres>::new(
                         "SELECT id, code FROM iam_roles WHERE id IN (",
                     );
@@ -604,7 +604,7 @@ impl RoleService {
         // 事务主体：user 锁定 → old set diff → 事件 → 全量替换 → outbox → commit。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 // 1) user existence + row lock
                 let mut qb = QueryBuilder::<sqlx::MySql>::new("SELECT id FROM iam_users");
@@ -683,7 +683,7 @@ impl RoleService {
                 tx.commit().await?;
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::Postgres>::new("SELECT id FROM iam_users");
                 qb.where_id(user_id);

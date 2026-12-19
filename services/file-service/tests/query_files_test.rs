@@ -14,8 +14,8 @@ use axum::{
     http::{Request, StatusCode},
 };
 use chrono::{Duration, Utc};
-use digua_common_jwt::JWKSCache;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_jwt::JWKSCache;
+use idevance_jwt_ctx::TenantScope;
 use file_service::models::file_info::PagedFiles;
 use file_service::models::file_info::{FileInfo, QueryFiles};
 use file_service::routes::{self, create_state_with_store};

@@ -35,41 +35,41 @@
         <dependencies>
             <dependency>
                 <groupId>io.github.luqizheng</groupId>
-                <artifactId>digua-sdk-common</artifactId>
+                <artifactId>idevance-sdk-common</artifactId>
                 <version>${lmms.sdk.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.github.luqizheng</groupId>
-                <artifactId>digua-user-user-sdk</artifactId>
+                <artifactId>idevance-user-user-sdk</artifactId>
                 <version>${lmms.sdk.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.github.luqizheng</groupId>
-                <artifactId>digua-user-client-sdk</artifactId>
+                <artifactId>idevance-user-client-sdk</artifactId>
                 <version>${lmms.sdk.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.github.luqizheng</groupId>
-                <artifactId>digua-token-user-sdk</artifactId>
+                <artifactId>idevance-token-user-sdk</artifactId>
                 <version>${lmms.sdk.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.github.luqizheng</groupId>
-                <artifactId>digua-token-client-sdk</artifactId>
+                <artifactId>idevance-token-client-sdk</artifactId>
                 <version>${lmms.sdk.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.github.luqizheng</groupId>
-                <artifactId>digua-http-client</artifactId>
+                <artifactId>idevance-http-client</artifactId>
                 <version>${lmms.sdk.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.github.luqizheng</groupId>
-                <artifactId>digua-notification-sdk</artifactId>
+                <artifactId>idevance-notification-sdk</artifactId>
                 <version>${lmms.sdk.version}</version>
             </dependency>
             <!-- Spring Boot 2.1.18 pins kotlin-stdlib 1.2.71, but okhttp 4.12 / okio 3.6
-                 shipped by digua-notification-sdk require Kotlin 1.9 APIs. Re-pin here
+                 shipped by idevance-notification-sdk require Kotlin 1.9 APIs. Re-pin here
                  (this example's BOM wins over the Spring Boot parent). -->
             <dependency>
                 <groupId>org.jetbrains.kotlin</groupId>

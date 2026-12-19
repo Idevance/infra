@@ -1,19 +1,19 @@
 [package]
-name = "digua_file_sdk"
+name = "idevance_file_sdk"
 version = "1.9.0"
 edition.workspace = true
-description = "Rust client SDK for the KudiCoder file-service"
+description = "Rust client SDK for the IdevanceCoder file-service"
 license = "Apache-2.0"
 
 [features]
-# TLS 后端轴与 digua_http_client 对齐（见其 Cargo.toml 的说明）：默认 rustls，
+# TLS 后端轴与 idevance_http_client 对齐（见其 Cargo.toml 的说明）：默认 rustls，
 # native-tls 消费方用 default-features = false + features = ["tls-native"]。
 default = ["tls-rustls"]
-tls-rustls = ["digua_http_client/tls-rustls"]
-tls-native = ["digua_http_client/tls-native"]
+tls-rustls = ["idevance_http_client/tls-rustls"]
+tls-native = ["idevance_http_client/tls-native"]
 
 [dependencies]
-digua_http_client = { path = "../digua-http-client", default-features = false, version = "1.9.0" }
+idevance_http_client = { path = "../idevance-http-client", default-features = false, version = "1.9.0" }
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

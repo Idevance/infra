@@ -88,21 +88,21 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 prometheus = "0.13"
-# DB-backed MySQL example only; omit sqlx and digua_common_db for no-DB services.
+# DB-backed MySQL example only; omit sqlx and idevance_common_db for no-DB services.
 sqlx = { workspace = true, features = ["mysql"] }
 utoipa = { version = "5", features = ["axum_extras", "chrono", "yaml"] }
 utoipa-swagger-ui = { version = "9", features = ["axum"] }
 # 平台基础设施 crate 已发布到 crates.io；不要依赖私有 Kellnr registry。
 # 版本必须与 crates.io 当前发布版本一致；当前仓库基线为 1.6.0。
-digua_common_error = "1.6.0"
-digua_common_consul = "1.6.0"
-digua_common_db = { version = "1.6.0", default-features = false, features = ["mysql"] }
-digua_common_log = "1.6.0"
-digua_common_cache = "1.6.0"
-digua_common = { version = "1.6.0", default-features = false }
+idevance_common_error = "1.6.0"
+idevance_common_consul = "1.6.0"
+idevance_common_db = { version = "1.6.0", default-features = false, features = ["mysql"] }
+idevance_common_log = "1.6.0"
+idevance_common_cache = "1.6.0"
+idevance_common = { version = "1.6.0", default-features = false }
 # 按需添加数据库 feature：mysql / postgres / sqlite；无数据库服务不添加 common-db。
 # OTel opt-in，声明时必须显式开启 otlp（resolver=2）。
-digua_common_telemetry = { version = "1.6.0", features = ["otlp"] }
+idevance_common_telemetry = { version = "1.6.0", features = ["otlp"] }
 
 [[bin]]
 name = "dump-openapi"
@@ -150,7 +150,7 @@ CMD ["{name}"]
 
 ```rust
 use {snake_name}::{config::AppConfig, routes, create_state};
-use digua_common_log::init_json;
+use idevance_common_log::init_json;
 use std::net::SocketAddr;
 use tracing::info;
 
@@ -183,11 +183,11 @@ async fn main() -> anyhow::Result<()> {
         )
     } else { app };
 
-    // Consul self-registration: digua_common_consul::consul_guard() reads the
+    // Consul self-registration: idevance_common_consul::consul_guard() reads the
     // SERVICE_* environment variables (set in docker-compose-services.yml),
     // registers this instance at startup, deregisters on SIGTERM, and
     // periodically re-registers if the Consul catalog loses it.
-    let _consul_guard = digua_common_consul::consul_guard();
+    let _consul_guard = idevance_common_consul::consul_guard();
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -436,7 +436,7 @@ will fail with "package not found in workspace".
 ### 2. Append to `infrastructure/docker-compose-services.yml`
 
 Insert a new service block following the existing pattern (service
-registration is by env vars + `digua_common_consul` self-registration — no
+registration is by env vars + `idevance_common_consul` self-registration — no
 Docker labels). Insert before the `volumes:` section:
 
 ```yaml

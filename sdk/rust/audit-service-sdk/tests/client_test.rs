@@ -1,5 +1,5 @@
-use digua_audit_sdk::{AuditClient, LoginLogQuery, OperationLogQuery, RetentionPolicy};
-use digua_http_client::SdkError;
+use idevance_audit_sdk::{AuditClient, LoginLogQuery, OperationLogQuery, RetentionPolicy};
+use idevance_http_client::SdkError;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use wiremock::matchers::{header, method, path, query_param};

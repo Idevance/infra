@@ -98,7 +98,7 @@ file-service validates audience and caller
 
 仓库 Rust 服务内部调用与面向外部的 SDK 是不同层次：
 
-- `libs/digua_common-http` 的 `ResilientClient`：服务端 HTTP 调用能力。
+- `libs/idevance_common-http` 的 `ResilientClient`：服务端 HTTP 调用能力。
 - `ServiceJwtCache`：面向目标 audience 的 service-jwt 缓存/获取。
 - 服务代码通过受控 client 发起内部调用。
 - 不应在每个业务 handler 中手写 token 获取、缓存、重试和 URL 拼接。

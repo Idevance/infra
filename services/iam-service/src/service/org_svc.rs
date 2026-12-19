@@ -4,9 +4,9 @@ use crate::{
     state::AppState,
 };
 use chrono::Utc;
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_one, WithTenantScope};
-use digua_common_event::AnyTx;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_one, WithTenantScope};
+use idevance_common_event::AnyTx;
+use idevance_jwt_ctx::TenantScope;
 use nanoid::nanoid;
 use sqlx::{FromRow, QueryBuilder};
 
@@ -45,9 +45,9 @@ impl OrgService {
         // QueryBuilder（and_tenant 条件过滤）→ 双臂（prue 样板）。
         let exists: Option<(String,)> = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => org_code_exists_mysql(p, &req.code, scope).await?,
+            idevance_common_db::DbPool::Mysql(p) => org_code_exists_mysql(p, &req.code, scope).await?,
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => org_code_exists_pg(p, &req.code, scope).await?,
+            idevance_common_db::DbPool::Postgres(p) => org_code_exists_pg(p, &req.code, scope).await?,
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(
@@ -63,11 +63,11 @@ impl OrgService {
         let level = if let Some(parent_id) = &req.parent_id {
             let parent: Option<OrgUnitRow> = match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     fetch_org_unit_mysql(p, parent_id, scope, false).await?
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     fetch_org_unit_pg(p, parent_id, scope, false).await?
                 }
                 #[allow(unreachable_patterns)]
@@ -101,11 +101,11 @@ impl OrgService {
         // 新建行回读（不过滤软删）→ 双臂。
         let org_unit: Option<OrgUnitRow> = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 fetch_org_unit_mysql(p, &org_unit_id, scope, true).await?
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 fetch_org_unit_pg(p, &org_unit_id, scope, true).await?
             }
             #[allow(unreachable_patterns)]
@@ -128,11 +128,11 @@ impl OrgService {
     ) -> Result<OrgUnitResponse, IamError> {
         let org_unit: Option<OrgUnitRow> = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 fetch_org_unit_mysql(p, org_unit_id, scope, false).await?
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 fetch_org_unit_pg(p, org_unit_id, scope, false).await?
             }
             #[allow(unreachable_patterns)]
@@ -179,11 +179,11 @@ impl OrgService {
         Box::pin(async move {
             let children: Vec<OrgUnitRow> = match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     fetch_children_mysql(p, parent_id, scope).await?
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     fetch_children_pg(p, parent_id, scope).await?
                 }
                 #[allow(unreachable_patterns)]
@@ -212,11 +212,11 @@ impl OrgService {
     ) -> Result<OrgUnitResponse, IamError> {
         let existing: Option<OrgUnitRow> = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 fetch_org_unit_mysql(p, org_unit_id, scope, false).await?
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 fetch_org_unit_pg(p, org_unit_id, scope, false).await?
             }
             #[allow(unreachable_patterns)]
@@ -243,7 +243,7 @@ impl OrgService {
         // QueryBuilder UPDATE（and_tenant 条件过滤）→ 双臂类型标注（NOW() 两侧通用）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut qb =
                     QueryBuilder::<sqlx::MySql>::new("UPDATE iam_org_units SET parent_id = ");
                 qb.push_bind(&parent_id);
@@ -263,7 +263,7 @@ impl OrgService {
             }
             // PG 臂：与 mysql 臂同构（push_bind 自动产出 $1..$N）。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut qb =
                     QueryBuilder::<sqlx::Postgres>::new("UPDATE iam_org_units SET parent_id = ");
                 qb.push_bind(&parent_id);
@@ -291,11 +291,11 @@ impl OrgService {
 
         let org_unit: Option<OrgUnitRow> = match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 fetch_org_unit_mysql(p, org_unit_id, scope, false).await?
             }
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 fetch_org_unit_pg(p, org_unit_id, scope, false).await?
             }
             #[allow(unreachable_patterns)]
@@ -330,7 +330,7 @@ impl OrgService {
         // 软删 + 解绑用户 + same-tx outbox（dept_changed）→ 双臂（PG 臂 $1）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::MySql>::new(
                     "UPDATE iam_org_units SET deleted_at = NOW(), updated_at = NOW()",
@@ -374,7 +374,7 @@ impl OrgService {
             }
             // PG 臂：裸 SQL $1；QueryBuilder 部分与 mysql 同构（push_bind 产出 $N）。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 let mut qb = QueryBuilder::<sqlx::Postgres>::new(
                     "UPDATE iam_org_units SET deleted_at = NOW(), updated_at = NOW()",
@@ -445,7 +445,7 @@ impl OrgService {
             // Ensure every user belongs to the same tenant scope and is not deleted.
             let found_count: usize = match &self.state.db {
                 #[cfg(feature = "mysql")]
-                digua_common_db::DbPool::Mysql(p) => {
+                idevance_common_db::DbPool::Mysql(p) => {
                     let mut qb =
                         QueryBuilder::<sqlx::MySql>::new("SELECT id FROM iam_users WHERE id IN (");
                     for (i, id) in dedup_user_ids.iter().enumerate() {
@@ -460,7 +460,7 @@ impl OrgService {
                     qb.build_query_as::<(String,)>().fetch_all(p).await?.len()
                 }
                 #[cfg(feature = "postgres")]
-                digua_common_db::DbPool::Postgres(p) => {
+                idevance_common_db::DbPool::Postgres(p) => {
                     let mut qb = QueryBuilder::<sqlx::Postgres>::new(
                         "SELECT id FROM iam_users WHERE id IN (",
                     );
@@ -490,7 +490,7 @@ impl OrgService {
         // 全量替换绑定 + same-tx outbox（dept_changed）→ 双臂（PG 臂 $N；is_primary=false 两侧布尔通用）。
         match &self.state.db {
             #[cfg(feature = "mysql")]
-            digua_common_db::DbPool::Mysql(p) => {
+            idevance_common_db::DbPool::Mysql(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query("DELETE FROM iam_user_org_units WHERE org_unit_id = ?")
                     .bind(org_unit_id)
@@ -523,7 +523,7 @@ impl OrgService {
             }
             // PG 臂：$1/$2 占位符。
             #[cfg(feature = "postgres")]
-            digua_common_db::DbPool::Postgres(p) => {
+            idevance_common_db::DbPool::Postgres(p) => {
                 let mut tx = p.begin().await?;
                 sqlx::query("DELETE FROM iam_user_org_units WHERE org_unit_id = $1")
                     .bind(org_unit_id)

@@ -1,5 +1,5 @@
 #![cfg(feature = "test-kit")]
-use digua_common_db::test_kit::SqliteFixture;
+use idevance_common_db::test_kit::SqliteFixture;
 use sqlx::Row;
 use std::path::Path;
 

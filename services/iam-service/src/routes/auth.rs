@@ -13,9 +13,9 @@ use axum::{
     routing::{delete, get, post, put},
     Json as AxumJson, Router,
 };
-use digua_common_db::db_fetch_one;
-use digua_common_error::AppError;
-use digua_jwt_ctx::{Principal, TenantScope};
+use idevance_common_db::db_fetch_one;
+use idevance_common_error::AppError;
+use idevance_jwt_ctx::{Principal, TenantScope};
 use serde_json;
 use validator::Validate;
 

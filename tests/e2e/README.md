@@ -7,7 +7,7 @@
 共享底层设施 `shared/`（环境配置、数据库重置、YAML 读取、报告）。
 
 > 历史说明：框架不再随附前端控制台（PRISM console 已移除），原 Playwright UI 测试套件已随
-> 之下线。业务方前端在自己的仓库里开发，用 `@digua/contracts` + `@digua/http`（`packages/`）
+> 之下线。业务方前端在自己的仓库里开发，用 `@idevance/contracts` + `@idevance/http`（`packages/`）
 > 或 `sdk/`（Java / Rust）访问本框架。
 
 ---

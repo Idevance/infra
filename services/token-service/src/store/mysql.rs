@@ -1,7 +1,7 @@
 use crate::db::DbPool;
 use crate::store::{TokenStore, TokenStoreError};
 use async_trait::async_trait;
-use digua_common_db::{db_execute, db_fetch_optional, db_fetch_scalar};
+use idevance_common_db::{db_execute, db_fetch_optional, db_fetch_scalar};
 
 /// SQL-backed `TokenStore` implementation (MySQL / PostgreSQL via `DbPool`).
 ///

@@ -1,6 +1,6 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use digua_common_health::{health_routes, HealthState};
+use idevance_common_health::{health_routes, HealthState};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 

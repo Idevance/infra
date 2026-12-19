@@ -15,8 +15,8 @@
 //! 避免并发污染。`tokio::sync::Mutex` 反而会拖慢 `#[tokio::test]` 调度且无实际收益。
 #![allow(clippy::await_holding_lock)]
 
-use digua_common_event::consumer::republish_with_incremented_count;
-use digua_common_event::{Consumer, Envelope, Event, HandlerError, RabbitMqConsumer};
+use idevance_common_event::consumer::republish_with_incremented_count;
+use idevance_common_event::{Consumer, Envelope, Event, HandlerError, RabbitMqConsumer};
 use lapin::{
     options::{
         BasicGetOptions, BasicPublishOptions, ExchangeDeclareOptions, QueueBindOptions,

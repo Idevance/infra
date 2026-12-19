@@ -16,7 +16,7 @@
 
 #![cfg(feature = "postgres")]
 
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, DbPool};
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, DbPool};
 
 fn test_pg_url() -> Option<String> {
     match std::env::var("TEST_PG_URL") {
@@ -52,7 +52,7 @@ async fn fresh_pg_db() -> Option<DbPool> {
         .expect("create test database");
     admin.close().await;
 
-    let pool = digua_common_db::init_pool_with(&with_db(&url, &db_name), 5)
+    let pool = idevance_common_db::init_pool_with(&with_db(&url, &db_name), 5)
         .await
         .expect("connect fresh pg db");
     iam_service::db::ensure_schema(&pool)

@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use digua_common_error::AppResult;
+use idevance_common_error::AppResult;
 use futures::Stream;
 use std::pin::Pin;
 

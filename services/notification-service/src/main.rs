@@ -21,8 +21,8 @@ use axum::routing::get;
 use axum::Router;
 use config::AppConfig;
 use db::Db;
-use digua_common_http::{NoopObserver, ResilienceConfig, ResilientClient};
-use digua_common_jwt::{JWKSCache, JwksConfig, ServiceJwtCache, ServiceJwtConfig};
+use idevance_common_http::{NoopObserver, ResilienceConfig, ResilientClient};
+use idevance_common_jwt::{JWKSCache, JwksConfig, ServiceJwtCache, ServiceJwtConfig};
 use iam_client::IamMemberClient;
 use prometheus::{Encoder, TextEncoder};
 use redis_cli::RedisCli;
@@ -34,8 +34,8 @@ use ws_hub::WsHub;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    digua_common_telemetry::init_tracing("notification-service");
-    digua_common_ratelimit::init_metrics("notification-service");
+    idevance_common_telemetry::init_tracing("notification-service");
+    idevance_common_ratelimit::init_metrics("notification-service");
     // Tell rate-limit middleware which service it is (for metric labels)
     std::env::set_var("SERVICE_NAME", "notification-service");
 
@@ -121,7 +121,7 @@ async fn main() -> anyhow::Result<()> {
 
     let rest_state = rest::RestState {
         db: db.clone(),
-        rate_limiter: digua_common_ratelimit::RateLimiter::new(
+        rate_limiter: idevance_common_ratelimit::RateLimiter::new(
             redis.conn.clone(),
             rest::default_limits(),
         ),
@@ -150,7 +150,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(migration_state_route::routes(rest_state.clone()).layer(
             axum::middleware::from_fn_with_state(
                 rest_state.clone(),
-                digua_authz::verify_aud_principal_middleware::<rest::RestState>(
+                idevance_authz::verify_aud_principal_middleware::<rest::RestState>(
                     "notification-service",
                 ),
             ),
@@ -162,7 +162,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/metrics", get(metrics))
         .layer(axum::middleware::from_fn(
-            digua_common_telemetry_axum::trace_request_middleware,
+            idevance_common_telemetry_axum::trace_request_middleware,
         ));
 
     if swagger_enabled {
@@ -213,11 +213,11 @@ async fn main() -> anyhow::Result<()> {
     });
 
     // 自注册（libs/common-consul）：SERVICE_NAME 未设时为 no-op。
-    let consul_guard = digua_common_consul::consul_guard();
+    let consul_guard = idevance_common_consul::consul_guard();
     tokio::spawn(async move {
         // SIGINT + SIGTERM（docker stop 走 SIGTERM；旧代码只听 ctrl_c，
         // SIGTERM 无人消费 → 超时 SIGKILL，注销路径从未真正执行）。
-        digua_common_consul::wait_for_shutdown_signal().await;
+        idevance_common_consul::wait_for_shutdown_signal().await;
         tracing::info!("received shutdown signal");
         let _ = jwks_shutdown.send(true);
         consul_guard.deregister().await;

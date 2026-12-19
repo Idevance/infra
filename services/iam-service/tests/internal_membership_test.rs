@@ -13,9 +13,9 @@ use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
 };
-use digua_common_cache::MemoryCache;
-use digua_common_event::MySqlOutboxRepo;
-use digua_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -91,7 +91,7 @@ async fn setup() -> Ctx {
     ));
     let token_forward = Arc::new(TokenForwardClient::new(service_jwt.clone(), String::new()));
     let state = AppState::new(
-        digua_common_db::DbPool::from(pool.clone()),
+        idevance_common_db::DbPool::from(pool.clone()),
         cache,
         config,
         None,

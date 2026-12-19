@@ -26,7 +26,7 @@ pub mod ws_hub;
 /// exits on channel closure instead of spinning (Phase A finding N-1),
 /// so this is defense in depth, not the normal stop path.
 pub fn start_service_jwt_refresh_loop(
-    service_jwt: std::sync::Arc<digua_common_jwt::ServiceJwtCache>,
+    service_jwt: std::sync::Arc<idevance_common_jwt::ServiceJwtCache>,
     shutdown: &tokio::sync::watch::Sender<bool>,
 ) -> tokio::task::JoinHandle<()> {
     let rx = shutdown.subscribe();
@@ -110,9 +110,9 @@ mod service_jwt_refresh_wiring_tests {
         Ok(())
     }
 
-    fn cache(uri: &str, skew: Duration) -> Arc<digua_common_jwt::ServiceJwtCache> {
-        Arc::new(digua_common_jwt::ServiceJwtCache::new(
-            digua_common_jwt::ServiceJwtConfig {
+    fn cache(uri: &str, skew: Duration) -> Arc<idevance_common_jwt::ServiceJwtCache> {
+        Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+            idevance_common_jwt::ServiceJwtConfig {
                 token_service_url: uri.to_string(),
                 bootstrap_token: "test-bootstrap".into(),
                 caller_service_name: "notification-service".into(),

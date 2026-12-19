@@ -15,7 +15,15 @@
   Cargo.lock、两处 `.image.env`、4 个 openapi.yaml（token/iam/audit/file，
   走 `CARGO_PKG_VERSION`）同步再生成。
 - **SDK / libs 包版本不动**（release.toml 既定解耦原则，下游按包升级）：
-  `digua_http_client` / `digua_file_sdk` 维持 1.10.0，其余 libs/* 与 npm / java 包维持 1.9.0。
+  `idevance_http_client` / `idevance_file_sdk` 维持 1.10.0，其余 libs/* 与 npm / java 包维持 1.9.0。
+- **品牌迁移 digua/kudi → idevance**（Owner 指示，2026-12-19）：24 个 Rust crate 包名
+  （`digua_common_*` → `idevance_common_*` 等）、目录 `digua-http-client` → `idevance-http-client`、
+  公开类型 `KudiWebClient`/`KudiHttpError`/`KudiHttpOptions` → `IdevanceWebClient` 等
+  （旧名保留为 deprecated 类型别名，源兼容）；Java `io.digua` → `io.idevance`、
+  `KudiHttpClient` 族 → `IdevanceHttpClient` 族、Maven 坐标同步；npm scope `@digua/*` → `@idevance/*`。
+  **旧名发布物留在各 registry**（kellnr / Verdaccio / Reposilite），ai-pm 等下游按自身节奏迁移，
+  迁移前旧依赖继续可用。该决策取代 BRAND-01 评估的"方案 C 分阶段"路线
+  （评估以 crates.io 公网发布为约束；现发布已内网化，改名窗口不再受限）。
 - **发布目标随 2026-12-19 Idevance 内网迁移调整**（192.168.2.* → 10.1.1.*，末位不变）：
   服务镜像 → `harbor.kudi.inter:8000/idevance`（Harbor）；Rust crates →
   `crates.kudi.inter:16444`（Kellnr，原 192.168.2.12:16444）；npm → `http://10.1.1.12:14873/`；

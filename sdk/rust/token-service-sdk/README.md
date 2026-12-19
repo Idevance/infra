@@ -1,13 +1,13 @@
-# digua_token_sdk
+# idevance_token_sdk
 
-Rust client SDK for the KudiCoder `token-service`. Endpoint paths and
+Rust client SDK for the IdevanceCoder `token-service`. Endpoint paths and
 request/response shapes come from `services/token-service/openapi.yaml`.
 
 ## Install
 
 ```toml
 [dependencies]
-digua_token_sdk = { path = "../digua_token_sdk" }
+idevance_token_sdk = { path = "../idevance_token_sdk" }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -15,7 +15,7 @@ tokio = { version = "1", features = ["full"] }
 
 ```rust
 use std::sync::{Arc, Mutex};
-use digua_token_sdk::{TokenClient, AccessRequest};
+use idevance_token_sdk::{TokenClient, AccessRequest};
 
 let token = Arc::new(Mutex::new(Some("user.jwt".to_string())));
 let client = TokenClient::new("https://gw.kudi.repos", move || {
@@ -47,8 +47,8 @@ Not wrapped: `/tokens/user-jwt`, `/admin/oauth-clients/*` admin endpoints
 
 ## Errors
 
-All methods return `Result<T, digua_http_client::SdkError>` (re-exported as
-`digua_token_sdk::SdkError`). Five variants per the multi-lang SDK
+All methods return `Result<T, idevance_http_client::SdkError>` (re-exported as
+`idevance_token_sdk::SdkError`). Five variants per the multi-lang SDK
 design spec §9: `Auth` / `Validation` / `RateLimit` / `Server` /
 `Network`.
 

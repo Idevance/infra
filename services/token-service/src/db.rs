@@ -3,7 +3,7 @@
 //! # 本轮改造要点
 //!
 //! 1. **删掉本 crate 自建的 `DbPool` 枚举**（历史遗留的重复定义，只有 `Mysql` 一个变体），
-//!    统一使用 `digua_common_db::DbPool`。为不打断调用方（含 5 个测试文件）的
+//!    统一使用 `idevance_common_db::DbPool`。为不打断调用方（含 5 个测试文件）的
 //!    `use crate::db::DbPool` / `token_service::db::DbPool` 路径，这里用 `pub use` 重导出
 //!    同一类型——**类型只有一份**，只是路径保持稳定。
 //! 2. 迁移脚本按方言选择（`migrations/mysql/` vs `migrations/postgres/`），
@@ -15,18 +15,18 @@
 //! 因此**迁移文件的注释里不能出现 ASCII 分号**。
 
 use anyhow::{Context, Result};
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::{
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::{
     db_execute, db_fetch_all, db_tx_execute, db_tx_fetch_optional, migration_state,
 };
 
 /// 重导出基座层的方言无关连接池。
 ///
 /// 本 crate 曾自建过一个只有 `Mysql` 变体的同名枚举，本轮删除并统一到基座层。
-/// 这里用 `pub use` 而不是让调用方改用 `digua_common_db::DbPool`，是为了让
+/// 这里用 `pub use` 而不是让调用方改用 `idevance_common_db::DbPool`，是为了让
 /// `crate::db::DbPool` / `token_service::db::DbPool` 这些既有路径继续可用——
 /// **类型只有一份**，只是导入路径保持稳定。
-pub use digua_common_db::DbPool;
+pub use idevance_common_db::DbPool;
 
 use std::time::Duration;
 use tracing::{info, warn};
@@ -442,7 +442,7 @@ async fn v005_rebuild_pk_mysql(p: &sqlx::MySqlPool) -> Result<()> {
 
 /// 建池。
 ///
-/// - **PostgreSQL**：直接委托 `digua_common_db::init_pool_with`——它的 PG 分支已用
+/// - **PostgreSQL**：直接委托 `idevance_common_db::init_pool_with`——它的 PG 分支已用
 ///   `after_connect` 把会话时区锁成 UTC。
 /// - **MySQL**：保留本服务历史上的 `SET time_zone = '+00:00'`（基座层的 MySQL 分支
 ///   没有 `after_connect` 钩子）。不锁 UTC 会让 `TIMESTAMP` 列的编解码随服务器时区漂移，
@@ -470,7 +470,7 @@ pub async fn init_pool(cfg: &DatabaseCfg) -> Result<DbPool> {
                 .with_context(|| format!("connect mysql {}", cfg.url))?;
             Ok(DbPool::Mysql(pool))
         }
-        DialectKind::Postgres => digua_common_db::init_pool_with(&cfg.url, cfg.max_connections)
+        DialectKind::Postgres => idevance_common_db::init_pool_with(&cfg.url, cfg.max_connections)
             .await
             .map_err(|e| anyhow::anyhow!("connect postgres {}: {e}", cfg.url)),
         other => anyhow::bail!("unsupported database dialect: {other:?}"),

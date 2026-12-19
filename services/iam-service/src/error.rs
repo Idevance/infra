@@ -1,4 +1,4 @@
-use digua_common_error::AppError;
+use idevance_common_error::AppError;
 use thiserror::Error;
 
 #[derive(Error, Debug)]

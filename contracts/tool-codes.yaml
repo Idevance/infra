@@ -1,7 +1,7 @@
 # 工具层错误码字典（coder CLI）
 #
 # 与 contracts/error-codes.yaml 职责分离：
-#   - error-codes.yaml  → 业务 API 错误码，进 Rust 侧 digua_common_error
+#   - error-codes.yaml  → 业务 API 错误码，进 Rust 侧 idevance_common_error
 #   - tool-codes.yaml   → 工具链错误码，进 packages/cli/lib/tool-codes.js
 #
 # 格式：<CATEGORY>_<SUBJECT>，全大写下划线。

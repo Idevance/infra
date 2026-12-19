@@ -11,7 +11,7 @@
 
 mod common;
 
-use digua_common_db::db_fetch_optional;
+use idevance_common_db::db_fetch_optional;
 use token_service::db::{run_rust_step, RustMigrationStep};
 use token_service::models::bootstrap_token as bt;
 
@@ -249,12 +249,12 @@ async fn v008_converts_plaintext_rows_to_digests_and_auth_still_works() {
     assert!(bt::is_sha256_digest(&stored));
 
     // 强制把两行改回明文，再跑 V008：必须转换且认证仍命中原明文。
-    digua_common_db::db_execute!(
+    idevance_common_db::db_execute!(
         &pool,
         "UPDATE token_bootstrap_tokens SET token_hash = 'legacy-plain' WHERE owner = 'ai-pm'"
     )
     .expect("revert to plaintext");
-    digua_common_db::db_execute!(
+    idevance_common_db::db_execute!(
         &pool,
         "UPDATE token_bootstrap_tokens SET token_hash = 'legacy-plain-2' WHERE owner = 'artifact-service'"
     )
@@ -300,7 +300,7 @@ async fn pre_v008_plaintext_row_still_authenticates_via_fallback() {
     // 迁移失败 / MIGRATIONS_REQUIRED=false 的存量库：明文行必须仍可认证
     //（兜底读），保证升级期间不留无法认证的状态。
     let pool = common::spawn_mysql().await;
-    digua_common_db::db_execute!(
+    idevance_common_db::db_execute!(
         &pool,
         "INSERT INTO token_bootstrap_tokens (owner, token_hash, status) \
          VALUES ('ai-pm', 'plaintext-not-migrated', 'active')"
@@ -353,7 +353,7 @@ async fn missing_file_writable_dir_seed_flow_end_to_end() {
 async fn v008_converts_legacy_64_hex_plaintext_without_format_ambiguity() {
     let pool = common::spawn_mysql().await;
     let plain = "a".repeat(64);
-    digua_common_db::db_execute!(
+    idevance_common_db::db_execute!(
         &pool,
         "INSERT INTO token_bootstrap_tokens (owner, token_hash, status) VALUES (?, ?, 'active')",
         "hex-legacy-owner",

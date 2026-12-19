@@ -7,9 +7,9 @@
 //! the durable path (gateway consumer backfills); the direct write is a
 //! latency optimization only — failures are warned, never propagated.
 
-use digua_common_event::events::IamPermissionChanged;
-use digua_common_event::perm_epoch::set_perm_epoch_if_greater;
-use digua_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
+use idevance_common_event::events::IamPermissionChanged;
+use idevance_common_event::perm_epoch::set_perm_epoch_if_greater;
+use idevance_common_event::{AnyTx, Envelope, MySqlOutboxRepo, OutboxRepo};
 
 use crate::error::IamError;
 use crate::state::AppState;

@@ -2,7 +2,7 @@
 pub mod provider;
 
 use config::{Config, Environment, File};
-use digua_common_error::{AppError, AppResult};
+use idevance_common_error::{AppError, AppResult};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;

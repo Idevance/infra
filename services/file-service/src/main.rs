@@ -1,5 +1,5 @@
-use digua_common_jwt::{JWKSCache, JwksConfig};
-use digua_common_telemetry::init_tracing;
+use idevance_common_jwt::{JWKSCache, JwksConfig};
+use idevance_common_telemetry::init_tracing;
 use file_service::{
     config::{AppConfig, StorageBackend},
     db::{ensure_schema, init_pool},
@@ -114,9 +114,9 @@ async fn main() -> anyhow::Result<()> {
         .expect("failed to bind");
     tracing::info!("file-service listening on {}", addr);
 
-    let consul_guard = digua_common_consul::consul_guard();
+    let consul_guard = idevance_common_consul::consul_guard();
     tokio::spawn(async move {
-        digua_common_consul::wait_for_shutdown_signal().await;
+        idevance_common_consul::wait_for_shutdown_signal().await;
         tracing::info!("received shutdown signal");
         let _ = jwks_shutdown.send(true);
         consul_guard.deregister().await;

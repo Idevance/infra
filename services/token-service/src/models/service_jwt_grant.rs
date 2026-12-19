@@ -10,7 +10,7 @@
 //! 后缀），与 Bootstrap Token 密钥值解耦——rotate 不影响授权。
 
 use crate::db::{is_duplicate_key, DbPool};
-use digua_common_db::{
+use idevance_common_db::{
     db_execute, db_fetch_all, db_fetch_optional, db_fetch_scalar, db_qb_fetch_all, db_qb_fetch_one,
     db_tx_execute, db_tx_fetch_optional, Transaction,
 };

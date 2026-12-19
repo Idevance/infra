@@ -5,8 +5,8 @@
 
 #![cfg(feature = "postgres")]
 
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::{init_pool, DbPool};
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::{init_pool, DbPool};
 
 fn test_pg_url() -> Option<String> {
     match std::env::var("TEST_PG_URL") {
@@ -82,12 +82,12 @@ async fn pg_marker_probe_detects_existing_table() {
         .await
         .expect("create marker table");
 
-    let found = digua_common_db::migration_state::probe_marker(&pool, "pg_probe_marker")
+    let found = idevance_common_db::migration_state::probe_marker(&pool, "pg_probe_marker")
         .await
         .expect("probe_marker");
     assert!(found, "刚建的 marker table 必须被探测到");
 
-    let missing = digua_common_db::migration_state::probe_marker(&pool, "pg_no_such_marker_table")
+    let missing = idevance_common_db::migration_state::probe_marker(&pool, "pg_no_such_marker_table")
         .await
         .expect("probe_marker");
     assert!(!missing, "不存在的 marker table 必须返回 false");
@@ -113,7 +113,7 @@ async fn pg_placeholder_style_is_numbered() {
     let pool = init_pool(&url).await.expect("init_pool");
     assert_eq!(
         pool.placeholder_style(),
-        digua_common_db::PlaceholderStyle::Numbered
+        idevance_common_db::PlaceholderStyle::Numbered
     );
     assert_eq!(pool.dialect(), DialectKind::Postgres);
 }

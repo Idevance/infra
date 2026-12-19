@@ -1,4 +1,4 @@
-# @digua/contracts
+# @idevance/contracts
 
 后端契约的编译产物。
 

@@ -1,6 +1,6 @@
 //! Env-contract parsing and the registration lifecycle against a mock Consul.
 
-use digua_common_consul::{consul_guard, deregister, is_registered, register, RegistrationConfig};
+use idevance_common_consul::{consul_guard, deregister, is_registered, register, RegistrationConfig};
 use std::sync::Mutex;
 use std::time::Duration;
 use wiremock::matchers::{body_partial_json, method, path};

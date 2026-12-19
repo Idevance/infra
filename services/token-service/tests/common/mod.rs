@@ -205,7 +205,7 @@ pub fn build_state_with_stores(
     )
     .expect("test keystore");
     let jwks = std::sync::Arc::new(
-        digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).expect("jwks from pem"),
+        idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).expect("jwks from pem"),
     );
     token_service::TokenServerState {
         db: pool,
@@ -214,10 +214,10 @@ pub fn build_state_with_stores(
         ),
         issuer_str: "test-issuer".into(),
         default_resource_ttl_sec: 3600,
-        http_client: std::sync::Arc::new(digua_common_http::ResilientClient::new(
+        http_client: std::sync::Arc::new(idevance_common_http::ResilientClient::new(
             reqwest::Client::new(),
-            digua_common_http::ResilienceConfig::default(),
-            std::sync::Arc::new(digua_common_http::NoopObserver),
+            idevance_common_http::ResilienceConfig::default(),
+            std::sync::Arc::new(idevance_common_http::NoopObserver),
         )),
         user_service_url: "http://iam-service:8081".into(),
         keys: std::sync::Arc::new(std::sync::RwLock::new(keystore)),
@@ -235,8 +235,8 @@ pub fn build_state_with_stores(
         cross_tenant_service_callers: std::sync::Arc::new(vec!["iam-service".to_string()]),
         token_store,
         oauth_client_store,
-        blacklist: Some(digua_common_cache::TokenBlacklistService::new(
-            std::sync::Arc::new(digua_common_cache::MemoryCache::new(1024)),
+        blacklist: Some(idevance_common_cache::TokenBlacklistService::new(
+            std::sync::Arc::new(idevance_common_cache::MemoryCache::new(1024)),
             "superpowers:",
         )),
     }

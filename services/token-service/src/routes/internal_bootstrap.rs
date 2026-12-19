@@ -22,7 +22,7 @@
 //! 约束冲突：并发窗口下本次请求失败，调用方重试即命中 Check-first 幂等。
 
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
-use digua_common_db::Transaction;
+use idevance_common_db::Transaction;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 

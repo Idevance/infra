@@ -1,4 +1,4 @@
-package io.digua.shared;
+package io.idevance.shared;
 
 import org.junit.jupiter.api.Test;
 

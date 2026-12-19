@@ -11,7 +11,7 @@ use serde_json::json;
 use utoipa::ToSchema;
 
 /// 统一的 token 请求体。表单（SDK 的 client_credentials 格式，
-/// 见 sdk/rust/digua-http-client/src/fetcher.rs）与 JSON 两种编码都解析到它。
+/// 见 sdk/rust/idevance-http-client/src/fetcher.rs）与 JSON 两种编码都解析到它。
 #[derive(Debug, Deserialize)]
 pub struct TokenRequest {
     pub grant_type: String,

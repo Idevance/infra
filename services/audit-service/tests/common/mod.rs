@@ -1,7 +1,7 @@
 //! Integration test helper (WP-1C-S5 contract MySQL arm): connect shared
 //! MySQL, create unique `test_<pkg>_<pid>_<uuid>` DB, run audit ensure_schema.
 #![allow(dead_code)]
-use digua_common_db::DbPool;
+use idevance_common_db::DbPool;
 use sqlx::MySqlPool;
 use std::time::Duration;
 

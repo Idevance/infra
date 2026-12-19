@@ -1,7 +1,7 @@
 //! WP-IAM-SECURITY-01 FIX-C (IAM-P0-5): Principal must reject refresh and resource tokens.
 
-use digua_common_jwt::{sign_token, JWKSCache};
-use digua_jwt_ctx::{Principal, PrincipalError, PrincipalVerifyError};
+use idevance_common_jwt::{sign_token, JWKSCache};
+use idevance_jwt_ctx::{Principal, PrincipalError, PrincipalVerifyError};
 use serde_json::json;
 use std::time::Duration;
 

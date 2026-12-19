@@ -14,7 +14,7 @@
 //! - deleted_at IS NULL 的 user 才返回
 
 use axum::{extract::State, Json};
-use digua_jwt_ctx::Principal;
+use idevance_jwt_ctx::Principal;
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -52,9 +52,9 @@ pub async fn membership_bootstrap(
     // 臂内直接解成元组（MySqlRow/PgRow 的 try_get 无法跨方言共用）。
     let rows: Vec<(String, Option<String>, Option<String>)> = match &state.db {
         #[cfg(feature = "mysql")]
-        digua_common_db::DbPool::Mysql(p) => fetch_membership_rows_mysql(p, tenant_id).await?,
+        idevance_common_db::DbPool::Mysql(p) => fetch_membership_rows_mysql(p, tenant_id).await?,
         #[cfg(feature = "postgres")]
-        digua_common_db::DbPool::Postgres(p) => fetch_membership_rows_pg(p, tenant_id).await?,
+        idevance_common_db::DbPool::Postgres(p) => fetch_membership_rows_pg(p, tenant_id).await?,
         #[allow(unreachable_patterns)]
         _ => {
             return Err((

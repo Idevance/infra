@@ -5,7 +5,7 @@
 //!    建独立 `test_<svc>_<pid>_<uuid>` database，跑 `iam_service::db::ensure_schema`。
 //!    用于 `scripts/run-tests-docker.js` 的共享模式（一个 mysql 容器供所有 service）。
 //! 2. 否则回退到本地 testcontainers 自己起一个 mysql 容器（保留 `cargo test` 单跑体验）。
-use digua_common_jwt::sign_token;
+use idevance_common_jwt::sign_token;
 use iam_service::db;
 use sqlx::mysql::MySqlPool;
 use std::time::Duration;
@@ -130,7 +130,7 @@ async fn spawn_shared(host: String, port: String) -> MysqlHandle {
     let url = format!("mysql://root@{host}:{port}/{db_name}");
     // ensure_schema 现在吃 DbPool（方言无关入口）；MySQL URL 建的就是 MySQL 池，
     // 取回底层 MySqlPool 让既有断言（MySQL 方言 SQL）原样可用。
-    let dbpool = digua_common_db::init_pool_with(&url, 5)
+    let dbpool = idevance_common_db::init_pool_with(&url, 5)
         .await
         .expect("connect to test database");
     db::ensure_schema(&dbpool).await.expect("ensure iam schema");
@@ -152,7 +152,7 @@ async fn spawn_local() -> MysqlHandle {
     let host = c.get_host().await.expect("mysql host");
     let port = c.get_host_port_ipv4(3306).await.expect("mysql port");
     let url = format!("mysql://root@{host}:{port}/test");
-    let dbpool = digua_common_db::init_pool_with(&url, 5)
+    let dbpool = idevance_common_db::init_pool_with(&url, 5)
         .await
         .expect("connect local mysql");
     db::ensure_schema(&dbpool).await.expect("ensure iam schema");

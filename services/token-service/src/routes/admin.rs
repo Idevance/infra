@@ -349,7 +349,7 @@ pub fn routes(state: crate::TokenServerState) -> axum::Router {
         ))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            digua_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
+            idevance_authz::verify_aud_principal_middleware::<crate::TokenServerState>(
                 "token-service",
             ),
         ))

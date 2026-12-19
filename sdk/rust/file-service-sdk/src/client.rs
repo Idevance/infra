@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use digua_http_client::client::KudiWebClient;
-use digua_http_client::{
+use idevance_http_client::client::IdevanceWebClient;
+use idevance_http_client::{
     transport::HttpResponse, HeaderName, HttpRequestOptions, MultipartForm, MultipartPart, SdkError,
 };
 
@@ -15,7 +15,7 @@ type BearerSupplier = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct FileClient {
     base_url: String,
     bearer: BearerSupplier,
-    http: KudiWebClient,
+    http: IdevanceWebClient,
 }
 
 impl FileClient {
@@ -26,7 +26,7 @@ impl FileClient {
         let base_url = base_url.into().trim_end_matches('/').to_string();
         // Preserve the previous bytes client's 5s connect and 60s total timeout.
         // ReqwestTransport owns the no-proxy policy for mesh-internal requests.
-        let http = KudiWebClient::builder()
+        let http = IdevanceWebClient::builder()
             .connect_timeout_ms(5_000)
             .read_timeout_ms(60_000)
             .build()
@@ -170,19 +170,19 @@ impl FileClient {
 }
 
 /// Status gate for every request path in this SDK: JSON calls, multipart
-/// upload, and binary download all use the shared KudiWebClient transport.
+/// upload, and binary download all use the shared IdevanceWebClient transport.
 /// Transport errors never reach
 /// this function — they already surface as `SdkError::Network` from the
 /// transport layer — so a status-derived error is always distinguishable
 /// from a network failure. Classification itself is delegated to the single
-/// shared `digua_http_client::classify_status_error` (FIX1 kept the exact
+/// shared `idevance_http_client::classify_status_error` (FIX1 kept the exact
 /// same mapping: 404→NotFound, 409→Conflict, unknown→HttpStatus), with the
 /// response body deliberately excluded from public errors to prevent credential or sensitive-data leakage.
 fn ensure_status(status: u16, body: &str, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&status) {
         return Ok(());
     }
-    Err(digua_http_client::classify_status_error(status, body, op))
+    Err(idevance_http_client::classify_status_error(status, body, op))
 }
 
 /// Parse `filename*=UTF-8''...` (RFC 5987, prioritized for Unicode/CJK names)

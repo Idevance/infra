@@ -20,8 +20,8 @@ use axum::{
     routing::get,
     Router,
 };
-use digua_common_cache::{MemoryCache, TokenBlacklistService};
-use digua_common_jwt::{sign_token, JWKSCache};
+use idevance_common_cache::{MemoryCache, TokenBlacklistService};
+use idevance_common_jwt::{sign_token, JWKSCache};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{
@@ -172,10 +172,10 @@ async fn build_gateway_app(redis_url: &str) -> (Router, Arc<AppState>) {
         redis_prefix: "superpowers:".into(),
         blacklist: TokenBlacklistService::new(Arc::new(MemoryCache::new(1024)), "superpowers:"),
         router_cfg: Arc::new(RouterConfig {
-            resilient: Arc::new(digua_common_http::ResilientClient::new(
+            resilient: Arc::new(idevance_common_http::ResilientClient::new(
                 reqwest::Client::new(),
-                digua_common_http::ResilienceConfig::default(),
-                Arc::new(digua_common_http::NoopObserver),
+                idevance_common_http::ResilienceConfig::default(),
+                Arc::new(idevance_common_http::NoopObserver),
             )),
             egress_map: Arc::new(HashMap::new()),
         }),

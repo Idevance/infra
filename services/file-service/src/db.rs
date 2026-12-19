@@ -1,15 +1,15 @@
 //! file-service 的方言无关 DB 层。
 //!
 //! 迁移脚本按方言选择（`migrations/mysql/` vs `migrations/postgres/`），
-//! marker 探测统一走 `digua_common_db::migration_state::probe_marker`
+//! marker 探测统一走 `idevance_common_db::migration_state::probe_marker`
 //! （内部对 PG 用 `current_schema()`、MySQL 用 `DATABASE()`）。
 //!
 //! ⚠️ 执行器是「先按 ASCII 分号切分、再剥离 `--` 注释行」，
 //! 因此**迁移文件的注释里不能出现 ASCII 分号**——切分点会落在注释中间，
 //! 剩余片段不以 `--` 开头，会被当成可执行 SQL。
 
-use digua_common_db::dialect::DialectKind;
-use digua_common_db::{db_execute, migration_state, DbPool};
+use idevance_common_db::dialect::DialectKind;
+use idevance_common_db::{db_execute, migration_state, DbPool};
 use tracing::{info, warn};
 
 const INIT_SQL_MYSQL: &str = include_str!("../migrations/mysql/V001__init.sql");
@@ -27,7 +27,7 @@ const V003_MARKER_TABLE: &str = "file_migration_v003_applied";
 
 /// 按 URL 判定方言并建池（PG 分支由 `init_pool_with` 锁定会话时区为 UTC）。
 pub async fn init_pool(database_url: &str) -> anyhow::Result<DbPool> {
-    digua_common_db::init_pool_with(database_url, 10)
+    idevance_common_db::init_pool_with(database_url, 10)
         .await
         .map_err(|e| anyhow::anyhow!("DB_CONNECT: {e}"))
 }

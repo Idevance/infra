@@ -1,7 +1,7 @@
 //! 单测：HandlerError display + get_redelivery_count 各 header 类型解析。
 //! 不起 RabbitMQ，纯单元测。
 
-use digua_common_event::HandlerError;
+use idevance_common_event::HandlerError;
 use lapin::types::{AMQPValue, FieldTable, LongString, ShortString};
 
 #[test]
@@ -28,7 +28,7 @@ fn make_headers(entries: Vec<(&str, AMQPValue)>) -> Option<FieldTable> {
 fn count_zero_when_header_absent() {
     let headers: Option<FieldTable> = None;
     assert_eq!(
-        digua_common_event::consumer::get_redelivery_count(&headers),
+        idevance_common_event::consumer::get_redelivery_count(&headers),
         0
     );
 }
@@ -37,7 +37,7 @@ fn count_zero_when_header_absent() {
 fn count_zero_when_header_field_absent() {
     let headers = make_headers(vec![("other", AMQPValue::LongLongInt(99))]);
     assert_eq!(
-        digua_common_event::consumer::get_redelivery_count(&headers),
+        idevance_common_event::consumer::get_redelivery_count(&headers),
         0
     );
 }
@@ -46,7 +46,7 @@ fn count_zero_when_header_field_absent() {
 fn count_parses_long_long_int() {
     let headers = make_headers(vec![("x-redelivery-count", AMQPValue::LongLongInt(2))]);
     assert_eq!(
-        digua_common_event::consumer::get_redelivery_count(&headers),
+        idevance_common_event::consumer::get_redelivery_count(&headers),
         2
     );
 }
@@ -55,7 +55,7 @@ fn count_parses_long_long_int() {
 fn count_parses_long_int() {
     let headers = make_headers(vec![("x-redelivery-count", AMQPValue::LongInt(3))]);
     assert_eq!(
-        digua_common_event::consumer::get_redelivery_count(&headers),
+        idevance_common_event::consumer::get_redelivery_count(&headers),
         3
     );
 }
@@ -67,7 +67,7 @@ fn count_zero_on_unexpected_type() {
         AMQPValue::LongString(LongString::from("not-a-number")),
     )]);
     assert_eq!(
-        digua_common_event::consumer::get_redelivery_count(&headers),
+        idevance_common_event::consumer::get_redelivery_count(&headers),
         0
     );
 }

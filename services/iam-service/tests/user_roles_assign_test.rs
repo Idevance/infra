@@ -7,10 +7,10 @@
 
 mod common;
 
-use digua_common_cache::MemoryCache;
-use digua_common_event::perm_epoch::{get_perm_epoch, perm_epoch_key};
-use digua_common_event::MySqlOutboxRepo;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_cache::MemoryCache;
+use idevance_common_event::perm_epoch::{get_perm_epoch, perm_epoch_key};
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_jwt_ctx::TenantScope;
 use iam_service::config::{
     AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig,
 };
@@ -75,16 +75,16 @@ async fn setup() -> Ctx {
 
     let cache = MemoryCache::new(10000);
     let outbox_repo = Arc::new(MySqlOutboxRepo::new(pool.clone()));
-    let jwks = std::sync::Arc::new(digua_common_jwt::JWKSCache::new(
-        digua_common_jwt::JwksConfig {
+    let jwks = std::sync::Arc::new(idevance_common_jwt::JWKSCache::new(
+        idevance_common_jwt::JwksConfig {
             url: "http://localhost:0/.well-known/jwks.json".into(),
             refresh_interval: std::time::Duration::from_secs(3600),
             request_timeout: std::time::Duration::from_secs(5),
         },
         reqwest::Client::new(),
     ));
-    let service_jwt = std::sync::Arc::new(digua_common_jwt::ServiceJwtCache::new(
-        digua_common_jwt::ServiceJwtConfig {
+    let service_jwt = std::sync::Arc::new(idevance_common_jwt::ServiceJwtCache::new(
+        idevance_common_jwt::ServiceJwtConfig {
             token_service_url: "http://localhost:0".into(),
             bootstrap_token: "test-bt".into(),
             caller_service_name: "iam-service".into(),
@@ -97,7 +97,7 @@ async fn setup() -> Ctx {
     ));
     let token_forward = Arc::new(TokenForwardClient::new(service_jwt.clone(), String::new()));
     let state = AppState::new(
-        digua_common_db::DbPool::from(pool.clone()),
+        idevance_common_db::DbPool::from(pool.clone()),
         cache,
         config,
         Some(mgr.clone()),

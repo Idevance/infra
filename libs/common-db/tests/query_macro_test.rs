@@ -13,7 +13,7 @@
 //! `Result<_, E>` 且 `E: From<sqlx::Error>`**——`sqlx::Error` 与 `AppError` 都满足，
 //! 调用点不需要改错误类型。
 
-use digua_common_db::{
+use idevance_common_db::{
     db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, db_fetch_scalar, db_qb_execute,
     db_qb_fetch_all, db_qb_fetch_one, db_qb_fetch_optional,
 };
@@ -25,7 +25,7 @@ struct Row {
 }
 
 /// 建一张测试表并插入若干行（走 `db_execute!`，顺带验证写宏）。
-async fn seed(pool: &digua_common_db::DbPool) -> Result<(), sqlx::Error> {
+async fn seed(pool: &idevance_common_db::DbPool) -> Result<(), sqlx::Error> {
     db_execute!(
         pool,
         "CREATE TABLE IF NOT EXISTS macro_users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
@@ -50,14 +50,14 @@ async fn seed(pool: &digua_common_db::DbPool) -> Result<(), sqlx::Error> {
 mod sqlite_backend {
     use super::*;
 
-    async fn memory_pool() -> digua_common_db::DbPool {
+    async fn memory_pool() -> idevance_common_db::DbPool {
         // `max_connections(1)`：内存库每个连接独立，锁到单连接才能保证表可见。
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
             .await
             .expect("open in-memory sqlite");
-        digua_common_db::DbPool::Sqlite(pool)
+        idevance_common_db::DbPool::Sqlite(pool)
     }
 
     #[tokio::test]
@@ -288,10 +288,10 @@ mod postgres_backend {
         let Some(url) = test_pg_url() else {
             return Ok(());
         };
-        let pool = digua_common_db::init_pool(&url).await.expect("init_pool");
+        let pool = idevance_common_db::init_pool(&url).await.expect("init_pool");
         assert_eq!(
             pool.dialect(),
-            digua_common_db::dialect::DialectKind::Postgres
+            idevance_common_db::dialect::DialectKind::Postgres
         );
 
         db_execute!(

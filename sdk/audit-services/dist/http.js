@@ -1,6 +1,6 @@
 // 请求核：零依赖 fetch，浏览器 / Node ≥18 通用（iam-services 同款内核 +
 // 原始文本体 / 文本与字节响应模式扩展）。
-// SDK 不做自动刷新——单飞刷新留在消费方的 HTTP 层（如 @digua/http）；
+// SDK 不做自动刷新——单飞刷新留在消费方的 HTTP 层（如 @idevance/http）；
 // 受保护端点通过 getToken() 注入 Bearer，由应用层决定 token 来源。
 import { AuditServicesError } from "./errors.js";
 /** api-gateway 默认基地址（本机联调）。 */

@@ -1,6 +1,6 @@
-# digua_audit_sdk
+# idevance_audit_sdk
 
-Rust client SDK for the KudiCoder `audit-service`.
+Rust client SDK for the IdevanceCoder `audit-service`.
 
 Endpoint paths are taken from `services/audit-service/openapi.yaml` — the
 single source of truth. The Java SDK's paths (`/v1/audit/events`,
@@ -12,7 +12,7 @@ exposed.
 
 ```toml
 [dependencies]
-digua_audit_sdk = { path = "../digua_audit_sdk" }
+idevance_audit_sdk = { path = "../idevance_audit_sdk" }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -20,7 +20,7 @@ tokio = { version = "1", features = ["full"] }
 
 ```rust
 use std::sync::{Arc, Mutex};
-use digua_audit_sdk::{AuditClient, LoginLogQuery};
+use idevance_audit_sdk::{AuditClient, LoginLogQuery};
 
 let token = Arc::new(Mutex::new(Some("user.jwt".to_string())));
 let client = AuditClient::new("https://gw.kudi.repos", move || {
@@ -51,8 +51,8 @@ Not covered (extend the SDK on demand): `export_*_csv/json` endpoints under
 
 ## Errors
 
-All methods return `Result<T, digua_http_client::SdkError>` (re-exported as
-`digua_audit_sdk::SdkError`):
+All methods return `Result<T, idevance_http_client::SdkError>` (re-exported as
+`idevance_audit_sdk::SdkError`):
 
 - `Auth { status, message, details }` — HTTP 401/403
 - `Validation { status, message, details }` — HTTP 400/422

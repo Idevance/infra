@@ -34,7 +34,7 @@ Producer DB事务 ──▶ outbox表 ──▶ outbox_publisher ──▶ Rabbi
 **数据落点**：MySQL `superpowers` 库，`iam_outbox_events` 或 `ntf_outbox_events` 表。
 
 **关键代码位置**：
-- `libs/digua_common_event/src/outbox.rs` — `MySqlOutboxRepo::enqueue`
+- `libs/idevance_common_event/src/outbox.rs` — `MySqlOutboxRepo::enqueue`
 - `services/iam-service/src/service/perm_change.rs` — `MySqlOutboxRepo::enqueue` 调用处
 - `services/notification-service/src/service/announcement_service.rs` — `publish_announcement` 内 enqueue
 
@@ -83,7 +83,7 @@ GROUP BY event_type;
 **关键代码位置**：
 - `services/iam-outbox-publisher/src/main.rs` — `iam_outbox_publisher` 主循环
 - `services/notification-service/src/bin/outbox_publisher.rs` — `ntf_outbox_publisher` 主循环
-- `libs/digua_common_event/src/outbox.rs` — `claim_batch`（`FOR UPDATE SKIP LOCKED`）、`mark_published`
+- `libs/idevance_common_event/src/outbox.rs` — `claim_batch`（`FOR UPDATE SKIP LOCKED`）、`mark_published`
 
 **故障症状**：outbox 表中 `published_at` 始终为 NULL；publisher 进程不存在或崩溃重启。
 
@@ -125,7 +125,7 @@ LIMIT 10;
 
 **关键代码位置**：
 - `infrastructure/infra-mysql/config/rabbitmq/definitions.json` — exchange/queue/binding 拓扑（预声明；PG 方言对应 `infrastructure/infra-postgres/`，部署单元钉版拷贝在 `examples/docker-deploy-full/config/infra/rabbitmq/`）
-- `libs/digua_common_event/src/publisher.rs` — `RabbitMqPublisher::publish_raw`
+- `libs/idevance_common_event/src/publisher.rs` — `RabbitMqPublisher::publish_raw`
 
 **RabbitMQ 拓扑（来自 definitions.json）**：
 
@@ -184,7 +184,7 @@ docker compose -f infrastructure/docker-compose.yml exec rabbitmq \
 **关键代码位置**：
 - `services/notification-service/src/consumer/iam_events.rs` — `iam.user.*` 事件处理（`IamEventConsumer`）
 - `services/audit-service/src/` — 审计事件消费者（订阅 `audit.iam-events` / `audit.login-risk`）
-- `libs/digua_common_event/src/consumer.rs` — `RabbitMqConsumer` 实现
+- `libs/idevance_common_event/src/consumer.rs` — `RabbitMqConsumer` 实现
 
 **故障症状**：队列有消息（`messages > 0`）但业务未生效；consumer 报错退出。
 
@@ -322,8 +322,8 @@ SELECT * FROM ntf_user_projection WHERE user_id=? ORDER BY updated_at DESC LIMIT
 
 | 资源 | 路径 |
 |---|---|
-| outbox 表结构 + enqueue 实现 | `libs/digua_common_event/src/outbox.rs` |
-| envelope 结构（event_id, trace_id, payload） | `libs/digua_common_event/src/envelope.rs` |
+| outbox 表结构 + enqueue 实现 | `libs/idevance_common_event/src/outbox.rs` |
+| envelope 结构（event_id, trace_id, payload） | `libs/idevance_common_event/src/envelope.rs` |
 | iam outbox publisher 主循环 | `services/iam-outbox-publisher/src/main.rs` |
 | ntf outbox publisher 主循环 | `services/notification-service/src/bin/outbox_publisher.rs` |
 | RabbitMQ 拓扑（exchange/queue/binding） | `infrastructure/infra-mysql/config/rabbitmq/definitions.json` |

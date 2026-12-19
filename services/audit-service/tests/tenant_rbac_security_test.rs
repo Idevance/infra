@@ -18,9 +18,9 @@ use axum::{
     body::{to_bytes, Body},
     http::{Method, Request, StatusCode},
 };
-use digua_common_db::{db_execute, db_fetch_one, DbPool};
-use digua_common_event::Envelope;
-use digua_common_jwt::{sign_token, JWKSCache};
+use idevance_common_db::{db_execute, db_fetch_one, DbPool};
+use idevance_common_event::Envelope;
+use idevance_common_jwt::{sign_token, JWKSCache};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -296,7 +296,7 @@ async fn mysql_audit_tenant_isolation_and_rbac() {
     .expect("create test db");
     admin.close().await;
 
-    let pool = digua_common_db::init_pool_with(&format!("mysql://root@{host}:{port}/{db_name}"), 5)
+    let pool = idevance_common_db::init_pool_with(&format!("mysql://root@{host}:{port}/{db_name}"), 5)
         .await
         .expect("connect audit mysql db");
     ensure_schema(&pool).await.expect("ensure audit schema");
@@ -326,7 +326,7 @@ async fn postgres_audit_tenant_isolation_and_rbac() {
     admin.close().await;
 
     let (base, _) = url.rsplit_once('/').expect("TEST_PG_URL /db");
-    let pool = digua_common_db::init_pool_with(&format!("{base}/{db_name}"), 5)
+    let pool = idevance_common_db::init_pool_with(&format!("{base}/{db_name}"), 5)
         .await
         .expect("connect pg test db");
     ensure_schema(&pool)

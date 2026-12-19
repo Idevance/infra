@@ -8,8 +8,8 @@ use crate::store::{
     FileMetadataQuery, FileMetadataStore, NormalizedFileQuery, SqlFileMetadataStore,
 };
 use bytes::Bytes;
-use digua_common_db::DbPool;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_db::DbPool;
+use idevance_jwt_ctx::TenantScope;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -340,7 +340,7 @@ pub struct FileService {
     storage: Arc<dyn ObjectStore>,
     max_file_size: u64,
     /// JWKS cache used by the service-JWT audience middleware.
-    pub jwks: Arc<digua_common_jwt::JWKSCache>,
+    pub jwks: Arc<idevance_common_jwt::JWKSCache>,
 }
 
 impl FileService {
@@ -349,7 +349,7 @@ impl FileService {
         storage: Arc<dyn ObjectStore>,
         base_url: String,
         max_file_size: u64,
-        jwks: Arc<digua_common_jwt::JWKSCache>,
+        jwks: Arc<idevance_common_jwt::JWKSCache>,
     ) -> Self {
         let metadata_store: Arc<dyn FileMetadataStore> =
             Arc::new(SqlFileMetadataStore::new(pool.clone()));
@@ -366,7 +366,7 @@ impl FileService {
         storage: Arc<dyn ObjectStore>,
         _base_url: String,
         max_file_size: u64,
-        jwks: Arc<digua_common_jwt::JWKSCache>,
+        jwks: Arc<idevance_common_jwt::JWKSCache>,
     ) -> Self {
         Self {
             pool,
@@ -464,7 +464,7 @@ impl FileService {
 mod tests {
     use super::normalize_file_query;
     use crate::models::file_info::QueryFiles;
-    use digua_jwt_ctx::TenantScope;
+    use idevance_jwt_ctx::TenantScope;
 
     fn empty_query() -> QueryFiles {
         QueryFiles {

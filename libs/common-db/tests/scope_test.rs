@@ -4,8 +4,8 @@
 //! 写出同时满足 `Encode<'a, DB> + Type<DB>` 的约束），因此这里逐方言各测一遍，
 //! 确保「同构复制」不会随时间漂移。
 
-use digua_common_db::WithTenantScope;
-use digua_jwt_ctx::TenantScope;
+use idevance_common_db::WithTenantScope;
+use idevance_jwt_ctx::TenantScope;
 
 #[cfg(feature = "mysql")]
 mod mysql_backend {

@@ -126,7 +126,7 @@ pub async fn handle_service_jwt(
     }
     // kid-strict verifiers need the header kid to match the JWKS entry —
     // sign with the active keystore kid, not the legacy hard-coded "default".
-    let access_token = digua_common_jwt::sign_token_with_kid(
+    let access_token = idevance_common_jwt::sign_token_with_kid(
         &state.active_private_pem(),
         &state
             .keys

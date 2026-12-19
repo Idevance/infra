@@ -5,7 +5,7 @@
 //!
 //! HTTP 级测试走 `tower::ServiceExt::oneshot` 直接打 Router（service_jwt_test.rs 房规）；
 //! 表单编码（application/x-www-form-urlencoded）是 SDK 的实际格式
-//! （sdk/rust/digua-http-client/src/fetcher.rs），必须与 JSON 并存接受。
+//! （sdk/rust/idevance-http-client/src/fetcher.rs），必须与 JSON 并存接受。
 
 mod common;
 
@@ -13,7 +13,7 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_jwt::verify_token;
+use idevance_common_jwt::verify_token;
 use serde_json::{json, Value};
 use token_service::models::oauth_client::Client;
 use tower::ServiceExt;
@@ -99,7 +99,7 @@ async fn client_credentials_issues_token_for_bound_user() {
 
     // 方案 A 核心：token 的 sub = API Key 绑定的 user_id
     let at = v["access_token"].as_str().unwrap();
-    let cache = digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(at, &cache, None)
         .await
         .expect("verify access token");

@@ -4,7 +4,7 @@
 mod common;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
-use digua_jwt_ctx::TenantScope;
+use idevance_jwt_ctx::TenantScope;
 use file_service::models::file_info::{FileInfo, QueryFiles};
 use file_service::models::presign_url::PresignUrl;
 use file_service::services::file::{get_file_info_with_store, query_files_with_store};
@@ -290,7 +290,7 @@ async fn contract_mysql_file_metadata_store() {
         .expect("seed contract file row into mysql");
     }
 
-    let store = SqlFileMetadataStore::new(digua_common_db::DbPool::Mysql(handle.pool));
+    let store = SqlFileMetadataStore::new(idevance_common_db::DbPool::Mysql(handle.pool));
     assert_file_metadata_store_contract(&store).await;
 }
 
@@ -438,7 +438,7 @@ async fn contract_mysql_like_wildcards() {
         .expect("seed like contract file row into mysql");
     }
 
-    let store = SqlFileMetadataStore::new(digua_common_db::DbPool::Mysql(handle.pool));
+    let store = SqlFileMetadataStore::new(idevance_common_db::DbPool::Mysql(handle.pool));
     assert_like_wildcard_contract(&store).await;
 }
 
@@ -633,6 +633,6 @@ async fn contract_inmemory_file_write_store() {
 #[tokio::test]
 async fn contract_mysql_file_write_store() {
     let handle = common::spawn_mysql().await;
-    let store = SqlFileMetadataStore::new(digua_common_db::DbPool::Mysql(handle.pool));
+    let store = SqlFileMetadataStore::new(idevance_common_db::DbPool::Mysql(handle.pool));
     assert_file_write_store_contract(&store).await;
 }

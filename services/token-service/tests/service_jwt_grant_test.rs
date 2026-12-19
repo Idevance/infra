@@ -10,8 +10,8 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use digua_common_db::{db_execute, db_fetch_all, db_fetch_scalar};
-use digua_common_jwt::verify_token;
+use idevance_common_db::{db_execute, db_fetch_all, db_fetch_scalar};
+use idevance_common_jwt::verify_token;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -141,7 +141,7 @@ async fn iam_service_can_obtain_token_service_jwt() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let cache = digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(
         body["access_token"].as_str().unwrap(),
         &cache,
@@ -185,7 +185,7 @@ async fn claims_tid_and_ct_unchanged_by_grant_gate() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let cache = digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(
         body["access_token"].as_str().unwrap(),
         &cache,
@@ -443,7 +443,7 @@ async fn grants_survive_restart_and_seed_does_not_reactivate_disabled() {
     token_service::models::service_jwt_grant::ensure_system_grants(&pool)
         .await
         .expect("restart ensure");
-    let status: (String,) = digua_common_db::db_fetch_optional!(
+    let status: (String,) = idevance_common_db::db_fetch_optional!(
         &pool,
         (String,),
         "SELECT status FROM token_service_jwt_grants WHERE owner = 'iam-service'"
@@ -550,7 +550,7 @@ async fn grace_period_token_resolves_to_canonical_owner_grants() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let cache = digua_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
+    let cache = idevance_common_jwt::JWKSCache::from_pem(TEST_PUBLIC_PEM).unwrap();
     let claims = verify_token(
         body["access_token"].as_str().unwrap(),
         &cache,

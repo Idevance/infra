@@ -3,7 +3,7 @@ use crate::TokenServerState;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use digua_jwt_ctx::Principal;
+use idevance_jwt_ctx::Principal;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use utoipa::ToSchema;
