@@ -490,7 +490,6 @@ async fn client_level_builder_exposes_retry_policy() {
     );
 }
 
-
 // HTTP-04 F1: token-style POST requests must not follow redirects.
 #[tokio::test]
 async fn post_form_does_not_follow_redirects() {
