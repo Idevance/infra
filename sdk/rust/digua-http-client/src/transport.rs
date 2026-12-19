@@ -140,6 +140,9 @@ impl ReqwestTransport {
         // calls (same recipe as the JWKS clients in iam/api-gateway).
         let client = Client::builder()
             .no_proxy()
+            // Credential-bearing form requests (notably token acquisition) must
+            // never be replayed to a redirect target.
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(options.connect_timeout)
             .timeout(options.read_timeout)
             .user_agent(options.user_agent.clone())
@@ -449,28 +452,49 @@ impl ReqwestTransport {
             )
             .await?;
         let redacted = redact_url(url);
-        let text = match tokio::time::timeout_at(deadline, response.text()).await {
-            Ok(Ok(t)) => t,
-            Ok(Err(e)) => {
-                // deadline 已过（reqwest 自身的 client timeout 与本 deadline
-                // 时长相同、起点略晚，可能先返回错误）——统一按规范 deadline
-                // 语义输出；否则按 F-03 以 Network + 操作上下文浮出，绝不
-                // 静默替换为空字符串。
+        // Bound text response memory while consuming chunks. Content-Length is
+        // only an early rejection hint; the incremental check is authoritative.
+        const MAX_TEXT_RESPONSE_BYTES: usize = 1024 * 1024;
+        if response
+            .content_length()
+            .is_some_and(|length| length > MAX_TEXT_RESPONSE_BYTES as u64)
+        {
+            return Err(KudiHttpError::Network(format!(
+                "{} {}: response body exceeds {} byte limit",
+                method, redacted, MAX_TEXT_RESPONSE_BYTES
+            )));
+        }
+        let mut collected = Vec::new();
+        let read_result = tokio::time::timeout_at(deadline, async {
+            let mut response = response;
+            while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+                if collected.len().saturating_add(chunk.len()) > MAX_TEXT_RESPONSE_BYTES {
+                    return Err(());
+                }
+                collected.extend_from_slice(&chunk);
+            }
+            Ok::<(), ()>(())
+        })
+        .await;
+        match read_result {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => {
                 if tokio::time::Instant::now() >= deadline {
                     return Err(KudiHttpError::Network(REQUEST_TIMED_OUT.into()));
                 }
                 return Err(KudiHttpError::Network(format!(
-                    "{} {}: read response body (HTTP {}): {}",
-                    method,
-                    redacted,
-                    status,
-                    e.without_url()
+                    "{} {}: read response body failed or exceeded {} byte limit (HTTP {})",
+                    method, redacted, MAX_TEXT_RESPONSE_BYTES, status
                 )));
             }
-            Err(_elapsed) => {
-                return Err(KudiHttpError::Network(REQUEST_TIMED_OUT.into()));
-            }
-        };
+            Err(_elapsed) => return Err(KudiHttpError::Network(REQUEST_TIMED_OUT.into())),
+        }
+        // reqwest's `response.text()` (this crate does not enable the
+        // `charset` feature) decodes via `String::from_utf8_lossy`: invalid
+        // bytes become U+FFFD and no BOM/charset conversion is applied.
+        // Keep that exact compatibility inside the 1 MiB bound — `collected`
+        // is already capped above, so lossy decoding cannot grow it.
+        let text = String::from_utf8_lossy(&collected).into_owned();
         Ok(HttpResponse { status, body: text })
     }
 
