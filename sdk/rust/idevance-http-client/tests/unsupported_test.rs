@@ -50,7 +50,8 @@ impl idevance_http_client::transport::HttpTransport for LegacyTransport {
 
 #[tokio::test]
 async fn new_capabilities_return_unsupported_not_network() {
-    let transport: Arc<dyn idevance_http_client::transport::HttpTransport> = Arc::new(LegacyTransport);
+    let transport: Arc<dyn idevance_http_client::transport::HttpTransport> =
+        Arc::new(LegacyTransport);
     let client = IdevanceWebClient::with_transport(transport, IdevanceHttpOptions::default());
 
     let options = HttpRequestOptions::default();
@@ -105,7 +106,8 @@ async fn new_capabilities_return_unsupported_not_network() {
 
 #[tokio::test]
 async fn existing_methods_still_work_on_legacy_transport() {
-    let transport: Arc<dyn idevance_http_client::transport::HttpTransport> = Arc::new(LegacyTransport);
+    let transport: Arc<dyn idevance_http_client::transport::HttpTransport> =
+        Arc::new(LegacyTransport);
     let client = IdevanceWebClient::with_transport(transport, IdevanceHttpOptions::default());
 
     let resp = client

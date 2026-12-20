@@ -12,10 +12,6 @@ use axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };
-use idevance_common_cache::MemoryCache;
-use idevance_common_db::{db_execute, db_fetch_one, DbPool};
-use idevance_common_event::MySqlOutboxRepo;
-use idevance_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
 use iam_service::{
     config::{AppConfig, Config, ConsulConfig, DatabaseConfig, JwtConfig, RedisConfig},
     dto::CreateTenantRequest,
@@ -23,6 +19,10 @@ use iam_service::{
     service::{TenantService, TokenForwardClient},
     state::AppState,
 };
+use idevance_common_cache::MemoryCache;
+use idevance_common_db::{db_execute, db_fetch_one, DbPool};
+use idevance_common_event::MySqlOutboxRepo;
+use idevance_common_jwt::{sign_token, JWKSCache, ServiceJwtCache, ServiceJwtConfig};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;

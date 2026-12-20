@@ -182,7 +182,9 @@ fn ensure_status(status: u16, body: &str, op: &str) -> Result<(), SdkError> {
     if (200..300).contains(&status) {
         return Ok(());
     }
-    Err(idevance_http_client::classify_status_error(status, body, op))
+    Err(idevance_http_client::classify_status_error(
+        status, body, op,
+    ))
 }
 
 /// Parse `filename*=UTF-8''...` (RFC 5987, prioritized for Unicode/CJK names)

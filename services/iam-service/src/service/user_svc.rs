@@ -8,7 +8,9 @@ use crate::{
 };
 use chrono::Utc;
 use idevance_common_crypto::password::hash;
-use idevance_common_db::{db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, WithTenantScope};
+use idevance_common_db::{
+    db_execute, db_fetch_all, db_fetch_one, db_fetch_optional, WithTenantScope,
+};
 use idevance_common_event::events::{IamUserCreated, IamUserDeleted};
 use idevance_common_event::{AnyTx, Envelope, OutboxRepo};
 use idevance_jwt_ctx::TenantScope;
@@ -389,9 +391,13 @@ impl UserService {
         // QueryBuilder 方言泛型（push_bind 产出方言占位符）→ 双臂子函数（prue 样板）。
         let user = match &self.state.db {
             #[cfg(feature = "mysql")]
-            idevance_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Mysql(p) => {
+                fetch_user_mysql(p, user_id, scope, true).await?
+            }
             #[cfg(feature = "postgres")]
-            idevance_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Postgres(p) => {
+                fetch_user_pg(p, user_id, scope, true).await?
+            }
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(
@@ -463,9 +469,13 @@ impl UserService {
     ) -> Result<UserResponse, IamError> {
         let existing = match &self.state.db {
             #[cfg(feature = "mysql")]
-            idevance_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Mysql(p) => {
+                fetch_user_mysql(p, user_id, scope, true).await?
+            }
             #[cfg(feature = "postgres")]
-            idevance_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Postgres(p) => {
+                fetch_user_pg(p, user_id, scope, true).await?
+            }
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(
@@ -605,9 +615,13 @@ impl UserService {
 
         let user = match &self.state.db {
             #[cfg(feature = "mysql")]
-            idevance_common_db::DbPool::Mysql(p) => fetch_user_mysql(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Mysql(p) => {
+                fetch_user_mysql(p, user_id, scope, true).await?
+            }
             #[cfg(feature = "postgres")]
-            idevance_common_db::DbPool::Postgres(p) => fetch_user_pg(p, user_id, scope, true).await?,
+            idevance_common_db::DbPool::Postgres(p) => {
+                fetch_user_pg(p, user_id, scope, true).await?
+            }
             #[allow(unreachable_patterns)]
             _ => {
                 return Err(IamError::Internal(

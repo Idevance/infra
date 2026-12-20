@@ -137,7 +137,9 @@ impl Stream for DeadlineStream {
         // already-expired timeout on its next poll"）。
         if tokio::time::Instant::now() >= this.deadline {
             this.terminated = true;
-            return Poll::Ready(Some(Err(IdevanceHttpError::Network(REQUEST_TIMED_OUT.into()))));
+            return Poll::Ready(Some(Err(IdevanceHttpError::Network(
+                REQUEST_TIMED_OUT.into(),
+            ))));
         }
 
         // deadline 尚未到：先注册持久化 Sleep（幂等），保证到点唤醒；
@@ -150,7 +152,9 @@ impl Stream for DeadlineStream {
         if sleep_ready {
             // Sleep 在本次 poll 期间就绪（deadline 恰在本 poll 内到达）。
             this.terminated = true;
-            return Poll::Ready(Some(Err(IdevanceHttpError::Network(REQUEST_TIMED_OUT.into()))));
+            return Poll::Ready(Some(Err(IdevanceHttpError::Network(
+                REQUEST_TIMED_OUT.into(),
+            ))));
         }
 
         // 再 poll inner。Ready 路径在返回前复查 deadline（数据与过期同时
@@ -171,7 +175,9 @@ impl Stream for DeadlineStream {
                 // 错误。二者均恰好一个错误项然后终止。
                 this.terminated = true;
                 if tokio::time::Instant::now() >= this.deadline {
-                    Poll::Ready(Some(Err(IdevanceHttpError::Network(REQUEST_TIMED_OUT.into()))))
+                    Poll::Ready(Some(Err(IdevanceHttpError::Network(
+                        REQUEST_TIMED_OUT.into(),
+                    ))))
                 } else {
                     Poll::Ready(Some(Err(e)))
                 }

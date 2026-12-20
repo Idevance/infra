@@ -296,9 +296,10 @@ async fn mysql_audit_tenant_isolation_and_rbac() {
     .expect("create test db");
     admin.close().await;
 
-    let pool = idevance_common_db::init_pool_with(&format!("mysql://root@{host}:{port}/{db_name}"), 5)
-        .await
-        .expect("connect audit mysql db");
+    let pool =
+        idevance_common_db::init_pool_with(&format!("mysql://root@{host}:{port}/{db_name}"), 5)
+            .await
+            .expect("connect audit mysql db");
     ensure_schema(&pool).await.expect("ensure audit schema");
     run_audit_security_suite(pool).await;
 }
