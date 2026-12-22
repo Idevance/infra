@@ -53,7 +53,7 @@ docker run --rm --network host -v ${PWD}:/app \
   -v coder-cargo-target:/app/target \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -w /app \
-  zhcoder-docker-registry.com:8000/builder/rust:1.96-slim-musl \
+  zhcoder-docker-registry.com:8000/builder/rust:1.100.1-slim-musl-v4 \
   cargo test --target x86_64-unknown-linux-musl -p <svc> -- --nocapture
 ```
 

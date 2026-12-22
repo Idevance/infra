@@ -149,8 +149,8 @@ jobs:
           password: ${{ secrets.DOCKER_KEY }}
       - name: Build public musl Rust builder image (no intranet registry)
         run: |
-          docker build -t lmms-public-rust-builder:1.96-musl - <<'EOF'
-          FROM docker.io/library/rust:1.96-slim
+          docker build -t lmms-public-rust-builder:1.100.1-musl - <<'EOF'
+          FROM docker.io/library/rust:1.100.1-slim
           RUN apt-get update && apt-get install -y --no-install-recommends \
               musl-tools pkg-config cmake make perl g++ ca-certificates \
               && rm -rf /var/lib/apt/lists/* \
@@ -167,4 +167,4 @@ jobs:
             --repo "$DOCKER_USER_NAME" \
             --no-pin \
             --build-arg BASE_REGISTRY=docker.io/library \
-            --build-arg BUILDER_IMAGE=lmms-public-rust-builder:1.96-musl
+            --build-arg BUILDER_IMAGE=lmms-public-rust-builder:1.100.1-musl
