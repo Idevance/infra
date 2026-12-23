@@ -1035,8 +1035,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserSimpleListResponse'
-        '403':
-          description: permission denied
       security:
       - bearer_auth: []
   /iam/users/{user_id}:

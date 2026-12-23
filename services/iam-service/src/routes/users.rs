@@ -272,21 +272,21 @@ pub async fn delete_user(
     get,
     path = "/iam/users/simple",
     params(UserSimpleQuery),
-    responses(
-        (status = 200, body = UserSimpleListResponse),
-        (status = 403, description = "permission denied"),
-    ),
+    responses((status = 200, body = UserSimpleListResponse)),
     security(("bearer_auth" = [])),
     tag = "users"
 )]
 // check-tenant-scope: delegated
+// 显示名目录读端点（Owner 裁决 2026-12-23，DEV-TASK-130 user-label）：任何已认证
+// 主体可读本租户 `id + nickname` 精简目录，不再要求 `IAM_USER_READ`（原仅
+// platform_admin / tenant_admin 可用，普通成员 403）。鉴权仍由 `TenantScope`
+// 提取器内部的 Principal 解析强制（未认证 401），租户隔离不变——普通成员
+// 只见本租户精简字段，不含 email / phone 等 PII。
 pub async fn list_users_simple(
     State(state): State<AppState>,
-    principal: Principal,
     scope: TenantScope,
     Query(query): Query<UserSimpleQuery>,
 ) -> Result<Json<UserSimpleListResponse>, (axum::http::StatusCode, &'static str)> {
-    require_permission(&principal, perms::IAM_USER_READ)?;
     let service = UserService::new(state);
     let response = service.list_simple(query, &scope).await.map_err(|_| {
         (

@@ -290,9 +290,11 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
     );
 
     let zero_perm_tok = sign_user_jwt("low-user", beta.tenant_id, false, &[], &[]);
+    // `/iam/users/simple` 自 Owner 裁决（2026-12-23，DEV-TASK-130 user-label）起
+    // 是免 `IAM_USER_READ` 的显示名目录读端点：零权限用户 200 而非 403，
+    // 断言移至下方 positive 块。
     let mgmt_calls: Vec<(Method, &str, Option<serde_json::Value>)> = vec![
         (Method::GET, "/iam/users?page=1&size=10", None),
-        (Method::GET, "/iam/users/simple?page=1&size=10", None),
         (
             Method::POST,
             "/iam/users",
@@ -375,6 +377,22 @@ async fn run_security_boundary_suite(db: DbPool, url: String) {
             "zero-perm user must get 403 on {method} {uri}"
         );
     }
+
+    // 4b. Owner 裁决（2026-12-23）：`/iam/users/simple` 免 `IAM_USER_READ`——
+    // 零权限（普通成员）用户可读本租户精简目录（id + nickname）。
+    let simple_st = send_json(
+        &app,
+        Method::GET,
+        "/iam/users/simple?page=1&size=10",
+        Some(&zero_perm_tok),
+        None,
+    )
+    .await;
+    assert_eq!(
+        simple_st,
+        StatusCode::OK,
+        "zero-perm user must be able to read the tenant display-name directory"
+    );
 
     // 5. Tenant admin trying to create reserved roles (platform_admin / Platform_Admin / tenant_admin) -> 403
     let beta_admin_tok = sign_user_jwt(
