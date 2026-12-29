@@ -1,5 +1,7 @@
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use sqlx::FromRow;
+use utoipa::{IntoParams, ToSchema};
 use validator::{Validate, ValidationError};
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -20,6 +22,45 @@ pub struct CreateTenantRequest {
 pub struct CreateTenantResponse {
     pub tenant_id: i64,
     pub admin_user_id: String,
+}
+
+/// 平台管理员租户（团队）列表查询参数（`GET /iam/tenants`）。
+#[derive(Debug, Deserialize, IntoParams, ToSchema)]
+pub struct TenantQuery {
+    /// 按 slug / display_name 模糊匹配
+    pub keyword: Option<String>,
+    /// 按状态过滤（如 active）
+    pub status: Option<String>,
+    #[serde(default = "default_page")]
+    pub page: u32,
+    #[serde(default = "default_size")]
+    pub size: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema, FromRow)]
+pub struct TenantResponse {
+    pub id: i64,
+    pub slug: String,
+    pub display_name: String,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TenantListResponse {
+    pub items: Vec<TenantResponse>,
+    pub total: u64,
+    pub page: u32,
+    pub size: u32,
+}
+
+fn default_page() -> u32 {
+    1
+}
+
+fn default_size() -> u32 {
+    20
 }
 
 fn validate_slug(s: &str) -> Result<(), ValidationError> {

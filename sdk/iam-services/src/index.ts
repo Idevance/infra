@@ -6,6 +6,7 @@ import { HttpCore, type IamServicesOptions } from "./http.js";
 import { OrgUnitsApi } from "./org-units.js";
 import { PermissionsApi } from "./permissions.js";
 import { RolesApi } from "./roles.js";
+import { TenantsApi } from "./tenants.js";
 import { TokensApi } from "./tokens.js";
 import { UsersApi } from "./users.js";
 
@@ -17,6 +18,7 @@ export { UsersApi } from "./users.js";
 export { RolesApi } from "./roles.js";
 export { PermissionsApi } from "./permissions.js";
 export { OrgUnitsApi } from "./org-units.js";
+export { TenantsApi } from "./tenants.js";
 export { TokensApi, ApiKeysApi } from "./tokens.js";
 
 export interface IamServices {
@@ -30,6 +32,8 @@ export interface IamServices {
   readonly permissions: PermissionsApi;
   /** 组织架构（iam-service，部门树）。 */
   readonly orgUnits: OrgUnitsApi;
+  /** 租户 / 团队管理（iam-service，仅平台管理员）。 */
+  readonly tenants: TenantsApi;
   /** token 签发 / 刷新 / 吊销 / JWKS / API Key（token-service）。 */
   readonly tokens: TokensApi;
 }
@@ -43,6 +47,7 @@ export function createIamServices(options: IamServicesOptions = {}): IamServices
     roles: new RolesApi(http),
     permissions: new PermissionsApi(http),
     orgUnits: new OrgUnitsApi(http),
+    tenants: new TenantsApi(http),
     tokens: new TokensApi(http),
   };
 }

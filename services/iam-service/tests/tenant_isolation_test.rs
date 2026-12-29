@@ -264,6 +264,7 @@ async fn users_are_tenant_isolated() {
                 keyword: None,
                 status: None,
                 org_unit_id: None,
+                tenant_id: None,
             },
             &TenantScope::Single(2),
         )
@@ -278,6 +279,7 @@ async fn users_are_tenant_isolated() {
                 keyword: None,
                 status: None,
                 org_unit_id: None,
+                tenant_id: None,
             },
             &TenantScope::Single(3),
         )

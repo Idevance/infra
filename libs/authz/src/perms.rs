@@ -46,6 +46,8 @@ pub mod perms {
     pub const IAM_ORG_DELETE: &str = "IAM_ORG_DELETE";
     /// 注册租户
     pub const IAM_TENANT_CREATE: &str = "IAM_TENANT_CREATE";
+    /// 查看租户
+    pub const IAM_TENANT_READ: &str = "IAM_TENANT_READ";
     /// 创建配置项
     pub const CFG_CONFIG_CREATE: &str = "CFG_CONFIG_CREATE";
     /// 查看配置项
@@ -145,6 +147,7 @@ pub fn is_valid(perm: &str) -> bool {
             | "IAM_ORG_UPDATE"
             | "IAM_ORG_DELETE"
             | "IAM_TENANT_CREATE"
+            | "IAM_TENANT_READ"
             | "CFG_CONFIG_CREATE"
             | "CFG_CONFIG_READ"
             | "CFG_CONFIG_UPDATE"

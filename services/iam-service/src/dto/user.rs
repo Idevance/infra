@@ -48,13 +48,34 @@ pub struct UserQuery {
     pub keyword: Option<String>,
     pub status: Option<String>,
     pub org_unit_id: Option<String>,
+    /// 仅平台管理员（CrossTenant）生效的租户过滤；单租户调用方忽略。
+    pub tenant_id: Option<i64>,
+    #[serde(default = "default_page")]
     pub page: u32,
+    #[serde(default = "default_size")]
     pub size: u32,
+}
+
+/// 平台管理员代重置用户密码（`POST /iam/users/{user_id}/reset-password`）。
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AdminResetPasswordRequest {
+    /// 可选的新密码（8-128 位）；省略时服务端生成 24 位随机密码并在响应返回一次。
+    pub new_password: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdminResetPasswordResponse {
+    pub user_id: String,
+    /// 生效的新密码（仅在本次响应中返回，不落库明文）。
+    pub new_password: String,
+    /// true = 服务端随机生成；false = 管理员显式指定。
+    pub generated: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct UserResponse {
     pub id: String,
+    pub tenant_id: i64,
     pub username: String,
     pub email: Option<String>,
     pub phone: Option<String>,

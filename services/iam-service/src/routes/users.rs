@@ -1,15 +1,16 @@
 use crate::{
-    authz::{require_permission, require_permission_app},
+    authz::{require_permission, require_permission_app, require_platform_permission},
     dto::{
-        CreateUserRequest, UpdateSelfRequest, UpdateUserRequest, UserListResponse, UserQuery,
-        UserResponse, UserSimpleListResponse, UserSimpleQuery,
+        AdminResetPasswordRequest, AdminResetPasswordResponse, CreateUserRequest,
+        UpdateSelfRequest, UpdateUserRequest, UserListResponse, UserQuery, UserResponse,
+        UserSimpleListResponse, UserSimpleQuery,
     },
     service::UserService,
     state::AppState,
 };
 use axum::{
     extract::{Json, Path, Query, State},
-    routing::get,
+    routing::{get, post},
     Router,
 };
 use idevance_authz::perms::perms;
@@ -24,6 +25,10 @@ pub fn routes(state: AppState) -> Router {
         .route(
             "/iam/users/{user_id}",
             get(get_user).put(update_user).delete(delete_user),
+        )
+        .route(
+            "/iam/users/{user_id}/reset-password",
+            post(reset_user_password),
         )
         .route("/iam/users/simple", get(list_users_simple))
         .with_state(state)
@@ -219,6 +224,53 @@ pub async fn update_user(
     let service = UserService::new(state);
     let response = service
         .update(&user_id, req, &scope)
+        .await
+        .map_err(|e| match e {
+            crate::error::IamError::UserNotFound => {
+                (axum::http::StatusCode::NOT_FOUND, "user not found")
+            }
+            _ => (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal error",
+            ),
+        })?;
+    Ok(Json(response))
+}
+
+#[utoipa::path(
+    post,
+    path = "/iam/users/{user_id}/reset-password",
+    params(("user_id" = String, Path,)),
+    request_body = AdminResetPasswordRequest,
+    responses(
+        (status = 200, body = AdminResetPasswordResponse),
+        (status = 400, description = "invalid password"),
+        (status = 403, description = "permission denied"),
+        (status = 404, description = "user not found"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "users"
+)]
+// check-tenant-scope: delegated — 平台管理员跨租户操作，scope 不适用（require_platform_permission 门禁）
+pub async fn reset_user_password(
+    State(state): State<AppState>,
+    Path(user_id): Path<String>,
+    principal: Principal,
+    Json(req): Json<AdminResetPasswordRequest>,
+) -> Result<Json<AdminResetPasswordResponse>, (axum::http::StatusCode, &'static str)> {
+    require_platform_permission(&principal, perms::IAM_USER_UPDATE)?;
+    if let Some(pw) = &req.new_password {
+        let len = pw.chars().count();
+        if !(8..=128).contains(&len) {
+            return Err((
+                axum::http::StatusCode::BAD_REQUEST,
+                "password must be 8-128 characters",
+            ));
+        }
+    }
+    let service = UserService::new(state);
+    let response = service
+        .admin_reset_password(&user_id, req, &principal.user_id)
         .await
         .map_err(|e| match e {
             crate::error::IamError::UserNotFound => {
