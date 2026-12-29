@@ -48,10 +48,10 @@ variables:
   E2E_DB_NAME: superpowers
 
   # ─── CI 镜像：项目 builder 镜像（与 services/<svc>/Dockerfile 一致）──
-  # zhcoder-docker-registry.com:8000/builder/rust:1.96-slim-musl-v3 镜像预装
+  # zhcoder-docker-registry.com:8000/builder/rust:1.100.1-slim-musl-v4 镜像预装
   # 了 rustfmt + clippy + node 20.x + c build deps，CI 不再 apt-get 装。
   # 命名约定：见 .gitlab-ci.yml 顶部 CODER_BUILDER_REGISTRY。
-  BUILDER_RUST_IMAGE: "${CODER_BUILDER_REGISTRY}/rust:1.96-slim-musl-v3"
+  BUILDER_RUST_IMAGE: "${CODER_BUILDER_REGISTRY}/rust:1.100.1-slim-musl-v4"
 
   # ─── utoipa-swagger-ui build.rs 拉 zip：CI runner 直连 GitHub 不通，
   #     走 gh-proxy.org 代理（项目网络规则 AGENTS.md「网络规则」节）。
@@ -113,10 +113,8 @@ cleanup:buildx:
 # 单 job 内顺序跑 fmt check → clippy → dump_openapi → test，共享同一个 target/。
 # 节省：3 次 workspace 完整编译 → 1 次（critical path 砍掉 ~10-15min）。
 #
-# builder 镜像（zhcoder-docker-registry.com:8000/builder/rust:1.96-slim-musl）
-# 缺 rustfmt/clippy components，mirror crates.kudi.repos 上 404。
-# 绕过 mirror 走默认 upstream（static.rust-lang.org，runner 出网可达）
-# 临时装上两 component；后续 ops 把组件 bake 进镜像后可去掉这两行。
+# builder 镜像（zhcoder-docker-registry.com:8000/builder/rust:1.100.1-slim-musl-v4）
+# 已预装 rustfmt/clippy components + node 20.x + c build deps，无需临时安装。
 #
 # OpenAPI drift 检查现在是阻断式：历史的 iam/api-gateway openapi.yaml 行尾差异已解决，
 # 重新生成后 8 个服务 spec 与代码完全一致，`git diff --exit-code` 恢复拦截漂移。

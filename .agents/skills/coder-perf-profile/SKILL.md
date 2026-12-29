@@ -43,7 +43,7 @@ perf list 2>/dev/null || sudo sysctl kernel.perf_event_paranoid=-1
 
 ### musl 限制
 
-`rust:1.96-slim-musl` 无 perf。用 glibc target 在 host 上分析：
+`rust:1.100.1-slim-musl-v4` 无 perf。用 glibc target 在 host 上分析：
 
 ```bash
 CARGO_TARGET_DIR=/tmp/iam-target \

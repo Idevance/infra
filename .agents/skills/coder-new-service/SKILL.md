@@ -117,7 +117,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 ## Dockerfile Template
 
 ```dockerfile
-FROM rust:1.96-slim AS builder
+FROM rust:1.100.1-slim AS builder
 USER root
 WORKDIR /app
 

@@ -202,13 +202,13 @@ docker run --rm `
   -v coder-cargo-target:/app/target `
   -v /var/run/docker.sock:/var/run/docker.sock `
   -w /app `
-  zhcoder-docker-registry.com:8000/builder/rust:1.96-slim-musl `
+  zhcoder-docker-registry.com:8000/builder/rust:1.100.1-slim-musl-v4 `
   cargo test --target x86_64-unknown-linux-musl -p iam-service -- --nocapture
 ```
 
 要点：
 
-- 基础镜像复用 `zhcoder-docker-registry.com:8000/builder/rust:1.96-slim-musl`，无需 `Dockerfile.test`
+- 基础镜像复用 `zhcoder-docker-registry.com:8000/builder/rust:1.100.1-slim-musl-v4`，无需 `Dockerfile.test`
 - 源码用 bind mount 挂载，改代码**零 rebuild**
 - `registry` / `git` / `target` 用命名 volume 持久化，跨 service、跨次复用增量编译
 - `--network host`：部分 build.rs（如 `utoipa-swagger-ui`）需联网下载资源
