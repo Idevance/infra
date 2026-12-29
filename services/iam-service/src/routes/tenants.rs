@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Json, State},
+    extract::{Json, Query, State},
     http::StatusCode,
     routing::post,
     Json as AxumJson, Router,
@@ -10,7 +10,9 @@ use validator::Validate;
 
 use crate::{
     authz::require_platform_permission,
-    dto::{CreateTenantRequest, CreateTenantResponse},
+    dto::{
+        CreateTenantRequest, CreateTenantResponse, TenantListResponse, TenantQuery,
+    },
     error::IamError,
     service::TenantService,
     state::AppState,
@@ -18,8 +20,34 @@ use crate::{
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
-        .route("/iam/tenants", post(register_tenant))
+        .route("/iam/tenants", post(register_tenant).get(list_tenants))
         .with_state(state)
+}
+
+#[utoipa::path(
+    get,
+    path = "/iam/tenants",
+    params(TenantQuery),
+    responses(
+        (status = 200, body = TenantListResponse),
+        (status = 401, description = "unauthorized"),
+        (status = 403, description = "permission denied"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "tenants"
+)]
+pub async fn list_tenants(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<TenantQuery>,
+) -> Result<AxumJson<TenantListResponse>, (StatusCode, &'static str)> {
+    require_platform_permission(&principal, perms::IAM_TENANT_READ)?;
+    let svc = TenantService::new(state);
+    let resp = svc.list(query).await.map_err(|e| {
+        tracing::error!("list tenants failed: {:?}", e);
+        (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+    })?;
+    Ok(AxumJson(resp))
 }
 
 #[utoipa::path(

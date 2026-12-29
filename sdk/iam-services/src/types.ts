@@ -64,6 +64,7 @@ export interface SessionInfo {
 
 export interface UserResponse {
   id: string;
+  tenant_id: number;
   username: string;
   email: string | null;
   phone: string | null;
@@ -102,6 +103,8 @@ export interface UserQuery {
   keyword?: string;
   status?: string;
   org_unit_id?: string;
+  /** 仅平台管理员（跨租户）生效的租户过滤。 */
+  tenant_id?: number;
   page?: number;
   size?: number;
 }
@@ -136,6 +139,44 @@ export interface UpdateUserRequest {
 export interface AssignUserRolesResponse {
   user_id: string;
   role_ids: string[];
+}
+
+/** 平台管理员代重置密码请求：省略 new_password 则服务端生成随机密码。 */
+export interface AdminResetPasswordRequest {
+  /** 8-128 位；省略时生成 24 位随机密码并在响应返回一次。 */
+  new_password?: string;
+}
+
+/** POST /v1/iam/users/{user_id}/reset-password 的响应。 */
+export interface AdminResetPasswordResponse {
+  user_id: string;
+  new_password: string;
+  generated: boolean;
+}
+
+// ---------- 租户 / 团队（tenants，仅平台管理员） ----------
+
+export interface TenantResponse {
+  id: number;
+  slug: string;
+  display_name: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TenantListResponse {
+  items: TenantResponse[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface TenantQuery {
+  keyword?: string;
+  status?: string;
+  page?: number;
+  size?: number;
 }
 
 // ---------- 角色（roles，v1 只读） ----------

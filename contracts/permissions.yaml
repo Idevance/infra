@@ -57,6 +57,8 @@ permissions:
   # === 租户管理 ===
   IAM_TENANT_CREATE:
     description: "注册租户"
+  IAM_TENANT_READ:
+    description: "查看租户"
 
   # === 配置管理 ===
   CFG_CONFIG_CREATE:

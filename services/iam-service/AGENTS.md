@@ -89,14 +89,22 @@
 
 | 端点 | 方法 | 说明 |
 |------|------|------|
-| /iam/users | GET | 查询用户列表 |
+| /iam/users | GET | 查询用户列表（平台管理员跨租户，可按 `tenant_id`/`status`/`keyword` 过滤）|
 | /iam/users | POST | 创建用户（`password` 缺省时发邀请邮件）|
 | /iam/users/me | GET | 当前登录用户资料 |
 | /iam/users/me | PUT | 修改本人 `nickname` / `avatar`（邮箱手机号只读）|
 | /iam/users/:id | GET | 获取用户详情 |
-| /iam/users/:id | PUT | 更新用户 |
+| /iam/users/:id | PUT | 更新用户（`status=disabled` 即禁止登录，同事务撤销会话并广播权限变更）|
 | /iam/users/:id | DELETE | 删除用户 |
 | /iam/users/:id/roles | PUT | 全量替换用户角色，触发 iam.permission.changed（Phase 4.4-fu1）|
+| /iam/users/:id/reset-password | POST | 平台管理员代重置密码（`IAM_USER_UPDATE`，可选自定密码或生成 24 位随机密码，明文仅返回一次）|
+
+### 租户（团队） /iam/tenants/*
+
+| 端点 | 方法 | 说明 |
+|------|------|------|
+| /iam/tenants | GET | 平台管理员查询租户列表（`IAM_TENANT_READ`，支持 `keyword`/`status`/`page`/`size`）|
+| /iam/tenants | POST | 注册租户 |
 
 ### 角色 /iam/roles/*
 

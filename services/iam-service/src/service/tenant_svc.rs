@@ -1,11 +1,15 @@
 use crate::{
-    dto::{CreateTenantRequest, CreateTenantResponse},
+    dto::{
+        CreateTenantRequest, CreateTenantResponse, TenantListResponse, TenantQuery,
+        TenantResponse,
+    },
     error::IamError,
     state::AppState,
 };
 use idevance_common_crypto::password::hash;
 use idevance_common_event::events::IamTenantCreated;
 use idevance_common_event::{AnyTx, Envelope, OutboxRepo};
+use sqlx::QueryBuilder;
 use uuid::Uuid;
 
 pub struct TenantService {
@@ -233,6 +237,148 @@ impl TenantService {
             admin_user_id: admin_id,
         })
     }
+
+    /// 平台管理员租户（团队）列表：分页 + 关键字 + 状态过滤（`GET /iam/tenants`）。
+    pub async fn list(&self, query: TenantQuery) -> Result<TenantListResponse, IamError> {
+        let page = query.page.max(1);
+        let size = query.size.clamp(1, 100);
+        let offset = (page as i64 - 1) * size as i64;
+        let limit = size as i64;
+        let keyword = query
+            .keyword
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let status = query
+            .status
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let (items, total) = match &self.state.db {
+            #[cfg(feature = "mysql")]
+            idevance_common_db::DbPool::Mysql(p) => {
+                list_tenants_mysql(p, keyword, status, limit, offset).await?
+            }
+            #[cfg(feature = "postgres")]
+            idevance_common_db::DbPool::Postgres(p) => {
+                list_tenants_pg(p, keyword, status, limit, offset).await?
+            }
+            #[allow(unreachable_patterns)]
+            _ => {
+                return Err(IamError::Internal(
+                    "tenant list: dialect feature not enabled".into(),
+                ))
+            }
+        };
+
+        Ok(TenantListResponse {
+            items,
+            total,
+            page,
+            size,
+        })
+    }
+}
+
+/// 租户列表读取（mysql 臂）；返回 (当前页, 总数)。
+#[cfg(feature = "mysql")]
+async fn list_tenants_mysql(
+    pool: &sqlx::MySqlPool,
+    keyword: Option<&str>,
+    status: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<TenantResponse>, u64), IamError> {
+    let pattern = keyword.map(|k| format!("%{k}%"));
+
+    let mut list_qb = QueryBuilder::<sqlx::MySql>::new(
+        "SELECT id, slug, display_name, status, created_at, updated_at FROM iam_tenants WHERE 1 = 1",
+    );
+    if let Some(p) = &pattern {
+        list_qb
+            .push(" AND (slug LIKE ")
+            .push_bind(p.clone())
+            .push(" OR display_name LIKE ")
+            .push_bind(p.clone())
+            .push(")");
+    }
+    if let Some(s) = status {
+        list_qb.push(" AND status = ").push_bind(s.to_string());
+    }
+    list_qb
+        .push(" ORDER BY id ASC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+    let items: Vec<TenantResponse> = list_qb.build_query_as().fetch_all(pool).await?;
+
+    let mut count_qb = QueryBuilder::<sqlx::MySql>::new(
+        "SELECT COUNT(*) FROM iam_tenants WHERE 1 = 1",
+    );
+    if let Some(p) = &pattern {
+        count_qb
+            .push(" AND (slug LIKE ")
+            .push_bind(p.clone())
+            .push(" OR display_name LIKE ")
+            .push_bind(p.clone())
+            .push(")");
+    }
+    if let Some(s) = status {
+        count_qb.push(" AND status = ").push_bind(s.to_string());
+    }
+    let (total,): (i64,) = count_qb.build_query_as().fetch_one(pool).await?;
+    Ok((items, total.max(0) as u64))
+}
+
+/// PG 臂：与 mysql 臂同构（QueryBuilder 泛型差异只在类型标注）。
+#[cfg(feature = "postgres")]
+async fn list_tenants_pg(
+    pool: &sqlx::PgPool,
+    keyword: Option<&str>,
+    status: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<TenantResponse>, u64), IamError> {
+    let pattern = keyword.map(|k| format!("%{k}%"));
+
+    let mut list_qb = QueryBuilder::<sqlx::Postgres>::new(
+        "SELECT id, slug, display_name, status, created_at, updated_at FROM iam_tenants WHERE 1 = 1",
+    );
+    if let Some(p) = &pattern {
+        list_qb
+            .push(" AND (slug LIKE ")
+            .push_bind(p.clone())
+            .push(" OR display_name LIKE ")
+            .push_bind(p.clone())
+            .push(")");
+    }
+    if let Some(s) = status {
+        list_qb.push(" AND status = ").push_bind(s.to_string());
+    }
+    list_qb
+        .push(" ORDER BY id ASC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+    let items: Vec<TenantResponse> = list_qb.build_query_as().fetch_all(pool).await?;
+
+    let mut count_qb = QueryBuilder::<sqlx::Postgres>::new(
+        "SELECT COUNT(*) FROM iam_tenants WHERE 1 = 1",
+    );
+    if let Some(p) = &pattern {
+        count_qb
+            .push(" AND (slug LIKE ")
+            .push_bind(p.clone())
+            .push(" OR display_name LIKE ")
+            .push_bind(p.clone())
+            .push(")");
+    }
+    if let Some(s) = status {
+        count_qb.push(" AND status = ").push_bind(s.to_string());
+    }
+    let (total,): (i64,) = count_qb.build_query_as().fetch_one(pool).await?;
+    Ok((items, total.max(0) as u64))
 }
 
 /// 唯一键冲突（slug）→ DuplicateTenant：MySQL 错误码 23000。

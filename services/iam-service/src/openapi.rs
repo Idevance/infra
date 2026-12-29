@@ -52,6 +52,7 @@ impl Modify for SecurityAddon {
         users::get_user,
         users::update_user,
         users::delete_user,
+        users::reset_user_password,
         users::list_users_simple,
 
         roles::assign_user_roles,
@@ -74,6 +75,7 @@ impl Modify for SecurityAddon {
         org_units::delete_org_unit,
         org_units::assign_users,
         tenants::register_tenant,
+        tenants::list_tenants,
         internal_users::list_users_by_role,
         internal_users::list_users_by_dept,
         internal_users::batch_get_users_by_ids,
@@ -100,6 +102,8 @@ impl Modify for SecurityAddon {
         dto::SessionInfo,
         dto::CreateUserRequest,
         dto::UpdateUserRequest,
+        dto::AdminResetPasswordRequest,
+        dto::AdminResetPasswordResponse,
         dto::UserResponse,
         dto::UserListResponse,
         dto::UserSimpleResponse,
@@ -115,6 +119,9 @@ impl Modify for SecurityAddon {
         dto::AssignUserRolesResponse,
         dto::CreateTenantRequest,
         dto::CreateTenantResponse,
+        dto::TenantQuery,
+        dto::TenantResponse,
+        dto::TenantListResponse,
         dto::UserIdListResponse,
         dto::BatchGetUsersRequest,
         dto::BatchGetUsersResponse,
@@ -139,7 +146,7 @@ impl Modify for SecurityAddon {
         (name = "roles", description = "Role management"),
         (name = "permissions", description = "Permission management"),
         (name = "org_units", description = "Organization unit management"),
-        (name = "tenants", description = "Tenant registration"),
+        (name = "tenants", description = "Tenant management"),
         (name = "internal", description = "Internal service-to-service endpoints"),
     )
 )]

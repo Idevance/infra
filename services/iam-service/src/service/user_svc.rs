@@ -1,7 +1,8 @@
 use crate::{
     dto::{
-        CreateUserRequest, UpdateUserRequest, UserClaimsResponse, UserListResponse, UserQuery,
-        UserResponse, UserSimpleListResponse, UserSimpleQuery, UserSimpleResponse,
+        AdminResetPasswordRequest, AdminResetPasswordResponse, CreateUserRequest,
+        UpdateUserRequest, UserClaimsResponse, UserListResponse, UserQuery, UserResponse,
+        UserSimpleListResponse, UserSimpleQuery, UserSimpleResponse,
     },
     error::IamError,
     state::AppState,
@@ -412,51 +413,73 @@ impl UserService {
         }
     }
 
+    // check-tenant-scope: delegated — 租户过滤/平台跨租户外键过滤在 list_users_* 的 and_tenant(scope)
     pub async fn list(
         &self,
         query: UserQuery,
         scope: &TenantScope,
     ) -> Result<UserListResponse, IamError> {
-        let offset = ((query.page - 1) * query.size) as i64;
-        let limit = query.size as i64;
-        let tid = scope.tenant_id().unwrap_or(1);
-
-        let users: Vec<UserRow> = if let Some(keyword) = &query.keyword {
-            let pattern = format!("%{}%", keyword);
-            db_fetch_all!(
-                &self.state.db,
-                UserRow,
-                "SELECT id, tenant_id, username, email, phone, password_hash, salt, nickname, avatar, status, email_verified, phone_verified, last_login_at, last_login_ip, password_expired_at, created_at, updated_at, deleted_at FROM iam_users WHERE tenant_id = ? AND deleted_at IS NULL AND (username LIKE ? OR nickname LIKE ? OR email LIKE ?) ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                tid,
-                &pattern,
-                &pattern,
-                &pattern,
-                limit,
-                offset
-            )?
-        } else {
-            db_fetch_all!(
-                &self.state.db,
-                UserRow,
-                "SELECT id, tenant_id, username, email, phone, password_hash, salt, nickname, avatar, status, email_verified, phone_verified, last_login_at, last_login_ip, password_expired_at, created_at, updated_at, deleted_at FROM iam_users WHERE tenant_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                tid,
-                limit,
-                offset
-            )?
+        let page = query.page.max(1);
+        let size = query.size.clamp(1, 100);
+        let offset = (page as i64 - 1) * size as i64;
+        let limit = size as i64;
+        let keyword = query
+            .keyword
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let pattern = keyword.map(|k| format!("%{k}%"));
+        let status = query
+            .status
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        // 仅跨租户（平台管理员）允许显式按 tenant_id 过滤；单租户由 scope 强制。
+        let tenant_filter = match scope {
+            TenantScope::CrossTenant => query.tenant_id,
+            TenantScope::Single(_) => None,
         };
 
-        let (total,): (i64,) = db_fetch_one!(
-            &self.state.db,
-            (i64,),
-            "SELECT COUNT(*) FROM iam_users WHERE tenant_id = ? AND deleted_at IS NULL",
-            tid
-        )?;
+        let (users, total) = match &self.state.db {
+            #[cfg(feature = "mysql")]
+            idevance_common_db::DbPool::Mysql(p) => {
+                list_users_mysql(
+                    p,
+                    scope,
+                    tenant_filter,
+                    status,
+                    pattern.as_deref(),
+                    limit,
+                    offset,
+                )
+                .await?
+            }
+            #[cfg(feature = "postgres")]
+            idevance_common_db::DbPool::Postgres(p) => {
+                list_users_pg(
+                    p,
+                    scope,
+                    tenant_filter,
+                    status,
+                    pattern.as_deref(),
+                    limit,
+                    offset,
+                )
+                .await?
+            }
+            #[allow(unreachable_patterns)]
+            _ => {
+                return Err(IamError::Internal(
+                    "user list: dialect feature not enabled".into(),
+                ))
+            }
+        };
 
         Ok(UserListResponse {
             items: users.into_iter().map(|u| self.to_response(&u)).collect(),
-            total: total as u64,
-            page: query.page,
-            size: query.size,
+            total,
+            page,
+            size,
         })
     }
 
@@ -634,6 +657,123 @@ impl UserService {
         Ok(self.to_response(&user))
     }
 
+    /// 平台管理员代重置用户密码（跨租户；路由层已做 platform_admin + 权限门禁）。
+    ///
+    /// - `new_password = Some(pw)`：管理员显式指定；`None`：生成 24 位随机密码并在响应返回一次。
+    /// - 同事务更新 `password_hash`、撤销全部 refresh token、入队 `iam.permission.changed`；
+    ///   commit 后写 Redis `perm_epoch` 使已签发 JWT 立即失效。
+    // check-tenant-scope: delegated — 平台管理员跨租户重置；目标定位不按租户过滤（require_platform_permission 门禁）
+    pub async fn admin_reset_password(
+        &self,
+        user_id: &str,
+        req: AdminResetPasswordRequest,
+        actor_id: &str,
+    ) -> Result<AdminResetPasswordResponse, IamError> {
+        const GENERATED_LEN: usize = 24;
+        const ALPHABET: &[char] = &[
+            'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'P', 'Q', 'R', 'S',
+            'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'j', 'k',
+            'm', 'n', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', '2', '3', '4', '5',
+            '6', '7', '8', '9',
+        ];
+        let (new_password, generated) = match req.new_password {
+            Some(pw) => (pw, false),
+            None => (nanoid!(GENERATED_LEN, ALPHABET), true),
+        };
+        let password_hash =
+            hash(&new_password).map_err(|e| IamError::Internal(e.to_string()))?;
+
+        // 目标用户必须存在且未软删（跨租户定位，不按租户过滤）。
+        let existing: Option<(String,)> = db_fetch_optional!(
+            &self.state.db,
+            (String,),
+            "SELECT id FROM iam_users WHERE id = ? AND deleted_at IS NULL",
+            user_id
+        )?;
+        if existing.is_none() {
+            return Err(IamError::UserNotFound);
+        }
+
+        match &self.state.db {
+            #[cfg(feature = "mysql")]
+            idevance_common_db::DbPool::Mysql(p) => {
+                let mut tx = p.begin().await?;
+                sqlx::query(
+                    "UPDATE iam_users SET password_hash = ?, salt = ?, password_expired_at = NULL, \
+                     updated_at = NOW() WHERE id = ? AND deleted_at IS NULL",
+                )
+                .bind(&password_hash)
+                .bind(nanoid!(32))
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW() \
+                     WHERE user_id = ? AND revoked = FALSE",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                crate::service::perm_change::enqueue_permission_changed(
+                    &mut AnyTx::Mysql(&mut tx),
+                    self.state.outbox_repo.as_ref(),
+                    &[user_id.to_string()],
+                    "password_reset",
+                    Some(actor_id),
+                )
+                .await?;
+                tx.commit().await?;
+            }
+            #[cfg(feature = "postgres")]
+            idevance_common_db::DbPool::Postgres(p) => {
+                let mut tx = p.begin().await?;
+                sqlx::query(
+                    "UPDATE iam_users SET password_hash = $1, salt = $2, password_expired_at = NULL, \
+                     updated_at = NOW() WHERE id = $3 AND deleted_at IS NULL",
+                )
+                .bind(&password_hash)
+                .bind(nanoid!(32))
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE iam_refresh_tokens SET revoked = TRUE, revoked_at = NOW() \
+                     WHERE user_id = $1 AND revoked = FALSE",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+
+                crate::service::perm_change::enqueue_permission_changed(
+                    &mut AnyTx::Postgres(&mut tx),
+                    self.state.outbox_repo.as_ref(),
+                    &[user_id.to_string()],
+                    "password_reset",
+                    Some(actor_id),
+                )
+                .await?;
+                tx.commit().await?;
+            }
+            #[allow(unreachable_patterns)]
+            _ => {
+                return Err(IamError::Internal(
+                    "admin reset password: dialect feature not enabled".into(),
+                ))
+            }
+        }
+        crate::service::perm_change::stamp_perm_epochs(&self.state, &[user_id.to_string()])
+            .await;
+
+        Ok(AdminResetPasswordResponse {
+            user_id: user_id.to_string(),
+            new_password,
+            generated,
+        })
+    }
+
     pub async fn delete(&self, user_id: &str, scope: &TenantScope) -> Result<(), IamError> {
         // tenant_id 统一 i64（PG 列即 BIGINT；MySQL UNSIGNED 列存正数无损）。
         let tenant_id = scope.tenant_id().unwrap_or(1);
@@ -798,6 +938,7 @@ impl UserService {
     fn to_response(&self, user: &UserRow) -> UserResponse {
         UserResponse {
             id: user.id.clone(),
+            tenant_id: user.tenant_id,
             username: user.username.clone(),
             email: user.email.clone(),
             phone: user.phone.clone(),
@@ -1256,4 +1397,128 @@ async fn fetch_claims_pg(
         .build_query_as::<UserClaimsRow>()
         .fetch_optional(pool)
         .await?)
+}
+
+/// 用户列表读取（mysql 臂）；`scope` 追加租户过滤（CrossTenant 为 no-op），
+/// `tenant_filter` 仅平台管理员显式过滤时生效。返回 (当前页, 总数)。
+#[cfg(feature = "mysql")]
+async fn list_users_mysql(
+    pool: &sqlx::MySqlPool,
+    scope: &TenantScope,
+    tenant_filter: Option<i64>,
+    status: Option<&str>,
+    pattern: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<UserRow>, u64), IamError> {
+    let mut list_qb = QueryBuilder::<sqlx::MySql>::new(format!(
+        "SELECT {USER_COLS} FROM iam_users WHERE deleted_at IS NULL"
+    ));
+    list_qb.and_tenant(scope);
+    if let Some(tid) = tenant_filter {
+        list_qb.push(" AND tenant_id = ").push_bind(tid);
+    }
+    if let Some(s) = status {
+        list_qb.push(" AND status = ").push_bind(s.to_string());
+    }
+    if let Some(p) = pattern {
+        list_qb
+            .push(" AND (username LIKE ")
+            .push_bind(p.to_string())
+            .push(" OR nickname LIKE ")
+            .push_bind(p.to_string())
+            .push(" OR email LIKE ")
+            .push_bind(p.to_string())
+            .push(")");
+    }
+    list_qb
+        .push(" ORDER BY created_at DESC, id ASC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+    let users: Vec<UserRow> = list_qb.build_query_as().fetch_all(pool).await?;
+
+    let mut count_qb =
+        QueryBuilder::<sqlx::MySql>::new("SELECT COUNT(*) FROM iam_users WHERE deleted_at IS NULL");
+    count_qb.and_tenant(scope);
+    if let Some(tid) = tenant_filter {
+        count_qb.push(" AND tenant_id = ").push_bind(tid);
+    }
+    if let Some(s) = status {
+        count_qb.push(" AND status = ").push_bind(s.to_string());
+    }
+    if let Some(p) = pattern {
+        count_qb
+            .push(" AND (username LIKE ")
+            .push_bind(p.to_string())
+            .push(" OR nickname LIKE ")
+            .push_bind(p.to_string())
+            .push(" OR email LIKE ")
+            .push_bind(p.to_string())
+            .push(")");
+    }
+    let (total,): (i64,) = count_qb.build_query_as().fetch_one(pool).await?;
+    Ok((users, total.max(0) as u64))
+}
+
+/// PG 臂：与 mysql 臂同构（QueryBuilder 泛型差异只在类型标注）。
+#[cfg(feature = "postgres")]
+async fn list_users_pg(
+    pool: &sqlx::PgPool,
+    scope: &TenantScope,
+    tenant_filter: Option<i64>,
+    status: Option<&str>,
+    pattern: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<UserRow>, u64), IamError> {
+    let mut list_qb = QueryBuilder::<sqlx::Postgres>::new(format!(
+        "SELECT {USER_COLS} FROM iam_users WHERE deleted_at IS NULL"
+    ));
+    list_qb.and_tenant(scope);
+    if let Some(tid) = tenant_filter {
+        list_qb.push(" AND tenant_id = ").push_bind(tid);
+    }
+    if let Some(s) = status {
+        list_qb.push(" AND status = ").push_bind(s.to_string());
+    }
+    if let Some(p) = pattern {
+        list_qb
+            .push(" AND (username LIKE ")
+            .push_bind(p.to_string())
+            .push(" OR nickname LIKE ")
+            .push_bind(p.to_string())
+            .push(" OR email LIKE ")
+            .push_bind(p.to_string())
+            .push(")");
+    }
+    list_qb
+        .push(" ORDER BY created_at DESC, id ASC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+    let users: Vec<UserRow> = list_qb.build_query_as().fetch_all(pool).await?;
+
+    let mut count_qb = QueryBuilder::<sqlx::Postgres>::new(
+        "SELECT COUNT(*) FROM iam_users WHERE deleted_at IS NULL",
+    );
+    count_qb.and_tenant(scope);
+    if let Some(tid) = tenant_filter {
+        count_qb.push(" AND tenant_id = ").push_bind(tid);
+    }
+    if let Some(s) = status {
+        count_qb.push(" AND status = ").push_bind(s.to_string());
+    }
+    if let Some(p) = pattern {
+        count_qb
+            .push(" AND (username LIKE ")
+            .push_bind(p.to_string())
+            .push(" OR nickname LIKE ")
+            .push_bind(p.to_string())
+            .push(" OR email LIKE ")
+            .push_bind(p.to_string())
+            .push(")");
+    }
+    let (total,): (i64,) = count_qb.build_query_as().fetch_one(pool).await?;
+    Ok((users, total.max(0) as u64))
 }

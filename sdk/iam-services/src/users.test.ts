@@ -99,6 +99,23 @@ describe("UsersApi", () => {
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ role_ids: ["r1", "r2"] });
     expect(res.role_ids).toEqual(["r1", "r2"]);
   });
+
+  it("resetPassword POST /reset-password，省略 new_password 时发送空对象", async () => {
+    const { impl, calls } = fakeFetch(() => ({
+      status: 200,
+      body: { user_id: "u1", new_password: "Abcdefgh2345", generated: true },
+    }));
+    const users = makeApi(UsersApi, impl);
+    const res = await users.resetPassword("u1");
+    expect(calls[0].url).toBe("http://127.0.0.1:3000/v1/iam/users/u1/reset-password");
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({});
+    expect(res.generated).toBe(true);
+    expect(res.new_password).toBe("Abcdefgh2345");
+
+    await users.resetPassword("u1", { new_password: "NewPass123" });
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({ new_password: "NewPass123" });
+  });
 });
 
 describe("PermissionsApi", () => {

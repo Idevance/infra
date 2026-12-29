@@ -3,6 +3,8 @@
 
 import type { HttpCore } from "./http.js";
 import type {
+  AdminResetPasswordRequest,
+  AdminResetPasswordResponse,
   AssignUserRolesResponse,
   CreateUserRequest,
   UpdateUserRequest,
@@ -49,5 +51,17 @@ export class UsersApi {
   /** 分配角色：PUT /v1/iam/users/{user_id}/roles，请求体 {role_ids: string[]}。 */
   assignRoles(userId: string, roleIds: string[]): Promise<AssignUserRolesResponse> {
     return this.http.put<AssignUserRolesResponse>(`/v1/iam/users/${encodeURIComponent(userId)}/roles`, { role_ids: roleIds }, { auth: true });
+  }
+
+  /** 平台管理员代重置密码：POST /v1/iam/users/{user_id}/reset-password。 */
+  resetPassword(
+    userId: string,
+    request: AdminResetPasswordRequest = {}
+  ): Promise<AdminResetPasswordResponse> {
+    return this.http.post<AdminResetPasswordResponse>(
+      `/v1/iam/users/${encodeURIComponent(userId)}/reset-password`,
+      request,
+      { auth: true }
+    );
   }
 }
