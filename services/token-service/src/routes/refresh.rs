@@ -208,10 +208,11 @@ pub async fn handle_refresh(
     // WP-IAM-SECURITY-01 FIX-C (IAM-P0-5): single-step atomic claim via PK uniqueness,
     // fail-closed (503) on any store error. The marker must stay until the refresh
     // token expires, so the TTL is the token's REMAINING lifetime (exp - now).
-    // NOTE: `iat` must never be used here — `issue_refresh_token` does not stamp
-    // `issued_at`, so `info.iat` is 0 and `exp - iat` would be an absolute
-    // timestamp (~1.8e9 s), overflowing the marker's DATETIME (the old code
-    // silently swallowed exactly this failure via `let _ =`).
+    // NOTE: remaining lifetime is computed as `exp - now` rather than
+    // `exp - iat`. Historically `issue_refresh_token` did not stamp
+    // `issued_at` (info.iat == 0 made `exp - iat` an absolute timestamp
+    // ~1.8e9 s that overflowed the marker's DATETIME); issuer.rs stamps
+    // `iat` now, but this path deliberately stays on wall-clock time.
     let now_sec = chrono::Utc::now().timestamp();
     let ttl = (info.exp - now_sec).max(1);
     let claimed = refresh_svc::try_mark_with_store(state.token_store.as_ref(), &info.jti, ttl)

@@ -78,9 +78,11 @@ async fn run(raw: &[String]) -> anyhow::Result<String> {
         .context("缺少 DATABASE_URL 环境变量（容器内由 compose 注入）")?;
     let pool = init_pool_with(&db_url, 2).await?;
 
-    let row: Option<(String, String)> = db_fetch_optional!(
+    // `tenant_id` is BIGINT/INT8 in both dialects — decode as i64 (a String
+    // decode fails on every Postgres deployment with "mismatched types").
+    let row: Option<(String, i64)> = db_fetch_optional!(
         &pool,
-        (String, String),
+        (String, i64),
         "SELECT id, tenant_id FROM iam_users WHERE username = ? AND deleted_at IS NULL",
         &args.username,
     )?;

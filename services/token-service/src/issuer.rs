@@ -115,6 +115,11 @@ impl TokenIssuer {
         claims.issuer = Some(self.issuer.clone());
         claims.audiences = Some(Audiences::AsString("coder-micro-services".to_string()));
         claims.expires_at = Some(Self::now() + Duration::from_secs(ttl_sec as u64));
+        // `iat` is REQUIRED by the gateway's perm_epoch check
+        // (middleware: `epoch > claims.iat` revokes); missing iat decodes
+        // as 0 there, which rejected every token minted before the most
+        // recent permission change for up to the epoch TTL (15 min).
+        claims.issued_at = Some(Self::now());
 
         let mut custom = HashMap::new();
         // Merge business claims FIRST, then stamp issuer-authoritative keys
@@ -160,6 +165,11 @@ impl TokenIssuer {
         claims.jwt_id = Some(Uuid::new_v4().to_string());
         claims.issuer = Some(self.issuer.clone());
         claims.expires_at = Some(Self::now() + Duration::from_secs(ttl_sec as u64));
+        // `iat` is REQUIRED by the gateway's perm_epoch check
+        // (middleware: `epoch > claims.iat` revokes); missing iat decodes
+        // as 0 there, which rejected every token minted before the most
+        // recent permission change for up to the epoch TTL (15 min).
+        claims.issued_at = Some(Self::now());
 
         let mut custom = HashMap::new();
         custom.insert(
@@ -202,6 +212,9 @@ impl TokenIssuer {
         claims.issuer = Some(self.issuer.clone());
         claims.audiences = Some(Audiences::AsString("coder-micro-services".to_string()));
         claims.expires_at = Some(Self::now() + Duration::from_secs(ttl_secs));
+        // `iat` is REQUIRED by the gateway's perm_epoch check (see
+        // issue_access_token); missing iat decodes as 0 there.
+        claims.issued_at = Some(Self::now());
 
         let mut custom = HashMap::new();
         custom.insert(
@@ -260,6 +273,11 @@ impl TokenIssuer {
         claims.jwt_id = Some(Uuid::new_v4().to_string());
         claims.issuer = Some(self.issuer.clone());
         claims.expires_at = Some(Self::now() + Duration::from_secs(ttl_sec as u64));
+        // `iat` is REQUIRED by the gateway's perm_epoch check
+        // (middleware: `epoch > claims.iat` revokes); missing iat decodes
+        // as 0 there, which rejected every token minted before the most
+        // recent permission change for up to the epoch TTL (15 min).
+        claims.issued_at = Some(Self::now());
 
         let mut custom = HashMap::new();
         custom.insert(
@@ -286,5 +304,68 @@ impl TokenIssuer {
 
         let token = self.sign_current(claims)?;
         Ok(token)
+    }
+}
+
+#[cfg(test)]
+mod iat_tests {
+    use super::*;
+
+    fn test_issuer() -> TokenIssuer {
+        let pem = RS256KeyPair::generate(2048)
+            .expect("keygen")
+            .to_pem()
+            .expect("pem");
+        TokenIssuer::new(&pem, "unit-test-issuer").expect("issuer")
+    }
+
+    /// Regression (2026-12-27): the gateway's perm_epoch check compares the
+    /// Redis epoch against `claims.iat`, and a MISSING iat decodes as 0 —
+    /// which revoked every token minted before the most recent permission
+    /// change for up to the epoch TTL (15 min). Every issuance path must
+    /// stamp `iat` (jwt_simple serializes `issued_at` as `iat`).
+    #[test]
+    fn every_issuance_path_stamps_iat() {
+        let pem = RS256KeyPair::generate(2048)
+            .expect("keygen")
+            .to_pem()
+            .expect("pem");
+        let key_pair = RS256KeyPair::from_pem(&pem).expect("parse key");
+        let public_key = key_pair.public_key();
+        let issuer = TokenIssuer::new(&pem, "unit-test-issuer").expect("issuer");
+
+        let tokens = vec![
+            issuer
+                .issue_user_jwt("u1", "admin", serde_json::json!({}), 900)
+                .expect("mint user jwt"),
+            issuer
+                .issue_access_token(
+                    "u1",
+                    "credential-login-service",
+                    Some(purpose::USER_LOGIN),
+                    serde_json::json!({}),
+                    900,
+                )
+                .expect("mint access token"),
+            issuer
+                .issue_refresh_token("u1", 1, None, 3600)
+                .expect("mint refresh token")
+                .0,
+            issuer
+                .issue_resource_token("u1", "doc", "d1", "FILE_READ", 300)
+                .expect("mint resource token"),
+        ];
+        assert_eq!(tokens.len(), 4);
+
+        for token in &tokens {
+            let claims = public_key
+                .verify_token::<HashMap<String, serde_json::Value>>(token, None)
+                .expect("verify token");
+            let issued_at = claims
+                .issued_at
+                .expect("iat must be present on every issued token")
+                .as_secs();
+            assert!(issued_at > 0, "iat must be a real timestamp");
+        }
     }
 }
