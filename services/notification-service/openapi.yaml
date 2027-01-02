@@ -199,6 +199,70 @@ paths:
               schema: {}
         '403':
           description: 无权限
+  /notification/internal/notifications:
+    post:
+      tags:
+      - internal
+      summary: Create and publish an internal notification (service-to-service, idempotent)
+      description: 'AI-PM outbox workers deliver business events as tenant announcements. Requires a service-jwt with aud=notification-service; tenant is taken from the token tid claim. Idempotent on (tenant, dedupe_key): 201 on create, 200 on identical replay, 409 when the payload fingerprint differs.'
+      operationId: create_internal_notification
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InternalNotificationRequest'
+        required: true
+      responses:
+        '200':
+          description: Idempotent replay of an existing dedupe_key with identical payload (created=false)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalNotificationResponse'
+        '201':
+          description: Created and published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalNotificationResponse'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorResponse'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorResponse'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorResponse'
+        '409':
+          description: DEDUPE_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorResponse'
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorResponse'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorResponse'
+      security:
+      - bearer_auth: []
   /notification/unread-count:
     get:
       tags:
@@ -311,6 +375,110 @@ components:
             $ref: '#/components/schemas/ScopeInput'
         title:
           type: string
+    InternalErrorDetail:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+          description: |-
+            稳定错误码：INVALID_ARGUMENT / UNAUTHENTICATED / FORBIDDEN /
+            DEDUPE_CONFLICT / INTERNAL / UNAVAILABLE。
+        message:
+          type: string
+    InternalErrorResponse:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          $ref: '#/components/schemas/InternalErrorDetail'
+    InternalNotificationRecipient:
+      type: object
+      required:
+      - user_id
+      properties:
+        user_id:
+          type: string
+          description: 租户内 IAM 用户主体标识（JWT `sub`），1..=32 字符。
+    InternalNotificationRequest:
+      type: object
+      required:
+      - dedupe_key
+      - title
+      - body
+      - recipients
+      properties:
+        body:
+          type: string
+          description: 纯文本正文，1..=4000 字符。
+        created_by:
+          type:
+          - string
+          - 'null'
+          description: 生产者归因标识（服务名），缺省 `"system"`；用于公告来源展示/审计。
+        dedupe_key:
+          type: string
+          description: 生产者生成的幂等键，1..=200 字符，租户内唯一。
+        expire_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: RFC 3339；必须晚于发布时间；null 表示不过期。
+        pinned:
+          type: boolean
+          description: 默认 false。
+        popover:
+          type: boolean
+          description: 默认 false。
+        publish_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: RFC 3339；缺省或早于现在 = 立即发布；v0.1 不支持未来时间。
+        recipients:
+          type: array
+          items:
+            $ref: '#/components/schemas/InternalNotificationRecipient'
+          description: 1..=500 项；v0.1 仅支持 user 收件人（重复项自动去重）。
+        title:
+          type: string
+          description: 纯文本标题，1..=200 字符。
+    InternalNotificationResponse:
+      type: object
+      required:
+      - id
+      - dedupe_key
+      - created
+      - status
+      - published_at
+      - recipient_count
+      properties:
+        created:
+          type: boolean
+          description: 201 时 true；200 幂等命中时 false。
+        dedupe_key:
+          type: string
+          description: 原样回显。
+        id:
+          type: integer
+          format: int64
+          description: 公告 id（`ntf_announcements.id`）。
+        published_at:
+          type: string
+          format: date-time
+          description: 实际生效发布时间（UTC，秒级 RFC 3339）。
+        recipient_count:
+          type: integer
+          format: int64
+          description: 本次生效的收件人数（去重后）。
+        status:
+          type: string
+          description: v0.1 恒为 `"published"`。
     ListQuery:
       type: object
       properties:

@@ -44,6 +44,11 @@ impl MigrationState for NotificationMigrationState {
                 name: "align_bigint_signed",
                 marker_table: "ntf_migration_v004_applied",
             },
+            MigrationDescriptor {
+                version: "V005",
+                name: "internal_notification_dedupe",
+                marker_table: "ntf_migration_v005_applied",
+            },
         ]
     }
 }
@@ -109,13 +114,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn notification_has_four_migrations() {
+    fn notification_has_five_migrations() {
         let s = NotificationMigrationState;
         assert_eq!(s.service_name(), "notification-service");
         assert_eq!(s.dialect(), "mysql");
-        assert_eq!(s.migrations().len(), 4);
+        assert_eq!(s.migrations().len(), 5);
         assert_eq!(s.migrations()[0].version, "V001");
         assert_eq!(s.migrations()[3].version, "V004");
+        assert_eq!(s.migrations()[4].version, "V005");
         assert_eq!(s.migrations()[0].marker_table, "ntf_announcements");
     }
 }

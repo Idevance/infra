@@ -1,6 +1,6 @@
 use utoipa::OpenApi;
 
-use crate::{migration_state_route, models, rest};
+use crate::{internal, migration_state_route, models, rest};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -20,6 +20,7 @@ use crate::{migration_state_route, models, rest};
         rest::read_all,
         rest::unread_count,
         migration_state_route::handler,
+        internal::create_internal_notification,
     ),
     components(
         schemas(
@@ -30,6 +31,11 @@ use crate::{migration_state_route, models, rest};
             models::Status,
             models::ScopeType,
             rest::ListQuery,
+            internal::InternalNotificationRequest,
+            internal::InternalNotificationRecipient,
+            internal::InternalNotificationResponse,
+            internal::InternalErrorResponse,
+            internal::InternalErrorDetail,
             idevance_common_db::migration_state::MigrationStateResponse,
             idevance_common_db::migration_state::MigrationInfo,
         )

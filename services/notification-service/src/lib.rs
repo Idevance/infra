@@ -6,6 +6,7 @@ pub mod consumer;
 pub mod db;
 pub mod error;
 pub mod iam_client;
+pub mod internal;
 pub mod migration_state_route;
 pub mod models;
 pub mod openapi;

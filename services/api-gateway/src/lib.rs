@@ -66,6 +66,7 @@ mod tests {
                 ws: false,
                 headers: Default::default(),
                 timeout_ms: None,
+                deny: false,
             }],
         }));
         let cur = swap.load();

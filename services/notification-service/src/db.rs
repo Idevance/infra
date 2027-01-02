@@ -42,6 +42,10 @@ const V003_SQL_POSTGRES: &str =
 const V004_SQL_MYSQL: &str = include_str!("../migrations/mysql/V004__align_bigint_signed.sql");
 const V004_SQL_POSTGRES: &str =
     include_str!("../migrations/postgres/V004__align_bigint_signed.sql");
+const V005_SQL_MYSQL: &str =
+    include_str!("../migrations/mysql/V005__internal_notification_dedupe.sql");
+const V005_SQL_POSTGRES: &str =
+    include_str!("../migrations/postgres/V005__internal_notification_dedupe.sql");
 
 /// V001 的 marker 表：它创建的第一张业务表（与 `migration_state` 端点自描述一致）。
 const SCHEMA_MARKER_TABLE: &str = "ntf_announcements";
@@ -50,6 +54,8 @@ const SCHEMA_MARKER_TABLE: &str = "ntf_announcements";
 const V002_MARKER_TABLE: &str = "ntf_migration_v002_applied";
 const V003_MARKER_TABLE: &str = "ntf_migration_v003_applied";
 const V004_MARKER_TABLE: &str = "ntf_migration_v004_applied";
+/// V005：内部服务投递幂等表（`POST /notification/internal/notifications`），哨兵表判定同 V002。
+const V005_MARKER_TABLE: &str = "ntf_migration_v005_applied";
 
 /// 单个迁移：版本号 + 双方言脚本 + marker table。
 pub struct Migration {
@@ -105,6 +111,13 @@ pub const MIGRATIONS: &[Migration] = &[
         marker_table: V004_MARKER_TABLE,
         sql_mysql: V004_SQL_MYSQL,
         sql_postgres: V004_SQL_POSTGRES,
+    },
+    Migration {
+        version: "V005",
+        name: "internal_notification_dedupe",
+        marker_table: V005_MARKER_TABLE,
+        sql_mysql: V005_SQL_MYSQL,
+        sql_postgres: V005_SQL_POSTGRES,
     },
 ];
 
@@ -206,6 +219,21 @@ impl Db {
             info!("V004 applied");
         } else {
             info!(marker = V004_MARKER_TABLE, "V004 already applied, skip");
+        }
+
+        // V005：内部服务投递幂等表（tenant_id + dedupe_key 唯一占位），哨兵表判定同 V002。
+        if !table_exists(&self.pool, V005_MARKER_TABLE).await? {
+            info!(marker = V005_MARKER_TABLE, "applying V005");
+            apply_script(
+                &self.pool,
+                script_for(dialect, V005_SQL_MYSQL, V005_SQL_POSTGRES),
+                "V005",
+            )
+            .await?;
+            db_execute!(&self.pool, marker_ddl(dialect, V005_MARKER_TABLE))?;
+            info!("V005 applied");
+        } else {
+            info!(marker = V005_MARKER_TABLE, "V005 already applied, skip");
         }
 
         Ok(())
@@ -1309,7 +1337,7 @@ mod tests {
     #[test]
     fn migrations_are_versioned_in_order() {
         let versions: Vec<&str> = MIGRATIONS.iter().map(|m| m.version).collect();
-        assert_eq!(versions, vec!["V001", "V002", "V003", "V004"]);
+        assert_eq!(versions, vec!["V001", "V002", "V003", "V004", "V005"]);
         let names: Vec<&str> = MIGRATIONS.iter().map(|m| m.name).collect();
         assert_eq!(
             names,
@@ -1317,7 +1345,8 @@ mod tests {
                 "init",
                 "ntf_tenant",
                 "ntf_membership_projection",
-                "align_bigint_signed"
+                "align_bigint_signed",
+                "internal_notification_dedupe"
             ]
         );
     }
@@ -1331,9 +1360,32 @@ mod tests {
                 "ntf_announcements",
                 "ntf_migration_v002_applied",
                 "ntf_migration_v003_applied",
-                "ntf_migration_v004_applied"
+                "ntf_migration_v004_applied",
+                "ntf_migration_v005_applied"
             ]
         );
+    }
+
+    #[test]
+    fn v005_creates_internal_notification_dedupe_table() {
+        for dialect in [DialectKind::Mysql, DialectKind::Postgres] {
+            let sql = executable_sql(MIGRATIONS[4].sql_for(dialect));
+            assert!(
+                sql.contains("CREATE TABLE IF NOT EXISTS NTF_INTERNAL_NOTIFICATION_DEDUPE"),
+                "V005 must create ntf_internal_notification_dedupe ({dialect:?})"
+            );
+            for col in [
+                "TENANT_ID",
+                "DEDUPE_KEY",
+                "PAYLOAD_FINGERPRINT",
+                "ANNOUNCEMENT_ID",
+                "RECIPIENT_COUNT",
+                "PUBLISHED_AT",
+                "PRIMARY KEY (TENANT_ID, DEDUPE_KEY)",
+            ] {
+                assert!(sql.contains(col), "V005 missing {col} ({dialect:?})");
+            }
+        }
     }
 
     /// 与 `apply_script` 同口径：剥离 `--` 注释行后再检查——注释永远不会到达
