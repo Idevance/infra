@@ -21,7 +21,6 @@ use api_gateway::{
 };
 use cli::{Cli, Cmd};
 use idevance_common_http::ResilientClient;
-
 fn find_and_render(routes: &[RouteConfig], path_and_query: &str) -> Option<(RouteConfig, String)> {
     for r in routes {
         let up = match Template::parse(&r.upstream) {
@@ -76,12 +75,16 @@ fn load_rate_limit_config() -> middleware::rate_limit::RateLimitConfig {
 fn print_routes(table: &RouteTable) {
     println!("routes:");
     for r in &table.routes {
+        let access = if r.deny {
+            "deny"
+        } else if r.public {
+            "public"
+        } else {
+            "protected"
+        };
         println!(
             "  - {}  ->  {} ({})  =>  {}",
-            r.upstream,
-            r.service,
-            if r.public { "public" } else { "protected" },
-            r.downstream,
+            r.upstream, r.service, access, r.downstream,
         );
     }
 }
@@ -410,6 +413,20 @@ async fn proxy_handler(State(state): State<Arc<AppState>>, mut request: Request)
         }
     };
 
+    // deny 路由（内部端点隔离）：网关层直接 404，不转发上游。
+    if route.deny {
+        tracing::warn!(
+            path = %path,
+            service = %route.service,
+            "denied route blocked at gateway"
+        );
+        return (
+            StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({ "error": "not_found" })),
+        )
+            .into_response();
+    }
+
     if let Some(q) = query {
         if !target.contains('?') {
             target.push('?');
@@ -493,5 +510,64 @@ mod resolve_routes_dir_tests {
         // empty RouteTable. Documented (not masked) so future operators
         // don't accidentally crash a deploy with `GW_ROUTES_DIR=`.
         assert_eq!(got, PathBuf::new());
+    }
+}
+
+#[cfg(test)]
+mod internal_route_isolation_tests {
+    //! DEV-TASK-188 / IVP-AI-PM-NOTIFICATION-001 §4：网关必须拒绝
+    //! `/v1/notification/internal` 与 `/v1/notification/internal/*`，
+    //! 且不得影响通知域其它用户面路由。
+    use super::find_and_render;
+    use api_gateway::routes_loader::load_routes;
+    use std::path::Path;
+
+    fn production_routes() -> Vec<api_gateway::RouteConfig> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("config/routes");
+        load_routes(&dir)
+            .expect("load production gateway routes")
+            .routes
+    }
+
+    #[test]
+    fn notification_internal_paths_hit_deny_routes() {
+        let routes = production_routes();
+        for path in [
+            "/v1/notification/internal",
+            "/v1/notification/internal/",
+            "/v1/notification/internal/notifications",
+            "/v1/notification/internal/notifications/extra",
+        ] {
+            let (route, _target) = find_and_render(&routes, path)
+                .unwrap_or_else(|| panic!("path {path} must match a deny route"));
+            assert!(
+                route.deny,
+                "path {path} must be denied at the gateway, matched {}",
+                route.upstream
+            );
+        }
+    }
+
+    #[test]
+    fn regular_notification_paths_are_not_denied() {
+        let routes = production_routes();
+        for path in [
+            "/v1/notification/announcements",
+            "/v1/notification/unread-count",
+            "/v1/notification/announcements/42/read",
+            "/v1/notification/health",
+            "/v1/notification/ws",
+        ] {
+            let (route, _target) =
+                find_and_render(&routes, path).unwrap_or_else(|| panic!("path {path} must route"));
+            assert!(
+                !route.deny,
+                "path {path} must stay reachable, matched deny route {}",
+                route.upstream
+            );
+        }
+        let (route, target) = find_and_render(&routes, "/v1/notification/unread-count").unwrap();
+        assert_eq!(route.upstream, "/v1/notification/{rest}");
+        assert_eq!(target, "/notification/unread-count");
     }
 }

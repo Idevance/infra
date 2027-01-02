@@ -19,6 +19,11 @@ pub struct RouteConfig {
     /// 覆盖单次发送与整体超时；缺省 `None` 时走全局 `ResilienceConfig.timeout_ms`。
     #[serde(default)]
     pub timeout_ms: Option<u64>,
+    /// 拒绝路由：匹配后网关直接返回 404，不转发上游。
+    /// 用于隔离不应暴露给浏览器的内部端点（如 `/v1/notification/internal/*`，
+    /// DEV-TASK-188 / IVP-AI-PM-NOTIFICATION-001 §4）。
+    #[serde(default)]
+    pub deny: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

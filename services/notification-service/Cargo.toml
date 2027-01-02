@@ -56,6 +56,8 @@ utoipa-swagger-ui = { version = "9", features = ["axum", "vendored"], default-fe
 opentelemetry = "0.24"
 tracing-opentelemetry = "0.25"
 rand.workspace = true
+# Payload fingerprint for internal notification dedupe conflict detection (V005).
+sha2.workspace = true
 
 [dev-dependencies]
 idevance_jwt_ctx = { path = "../../libs/jwt-ctx", version = "1.9.0" }

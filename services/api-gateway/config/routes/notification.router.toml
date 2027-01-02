@@ -14,3 +14,18 @@ public     = true
 upstream   = "/v1/notification/{rest}"
 downstream = "/notification/{rest}"
 service    = "notification-service"
+
+# DEV-TASK-188 / IVP-AI-PM-NOTIFICATION-001 §4：内部投递端点隔离。
+# 网关必须拒绝 /v1/notification/internal 与 /v1/notification/internal/*，
+# 不得转发给浏览器（deny 路由命中即 404，不访问上游）。
+[[route]]
+upstream   = "/v1/notification/internal"
+downstream = "/notification/internal"
+service    = "notification-service"
+deny       = true
+
+[[route]]
+upstream   = "/v1/notification/internal/{rest}"
+downstream = "/notification/internal/{rest}"
+service    = "notification-service"
+deny       = true

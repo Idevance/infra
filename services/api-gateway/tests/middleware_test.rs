@@ -10,6 +10,7 @@ fn route(upstream: &str, downstream: &str, service: &str, public: bool) -> Route
         ws: false,
         headers: Default::default(),
         timeout_ms: None,
+        deny: false,
     }
 }
 

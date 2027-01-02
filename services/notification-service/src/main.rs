@@ -6,6 +6,7 @@ mod consumer;
 mod db;
 mod error;
 mod iam_client;
+mod internal;
 mod migration_state_route;
 mod models;
 mod recipient_resolver;
@@ -147,6 +148,9 @@ async fn main() -> anyhow::Result<()> {
 
     let mut app = Router::new()
         .nest("/notification", rest::router(rest_state.clone()))
+        // 内部投递端点（service-jwt，独立于用户面：不套用户限流层）：
+        // POST /notification/internal/notifications（IVP-AI-PM-NOTIFICATION-001）。
+        .merge(internal::router(rest_state.clone()))
         .merge(migration_state_route::routes(rest_state.clone()).layer(
             axum::middleware::from_fn_with_state(
                 rest_state.clone(),
